@@ -1186,6 +1186,8 @@ module.OnDisable = function()
     watched, pricesPending, SkillUp.infoMissing, SkillUp.spellsMissing = {}, false, nil, nil
     SkillUp.route = nil
     if SkillUp.Check then SkillUp.Check.Stop() end
+    -- The trip ends: the pin stays on the map as it is, but is no longer kept or moved on.
+    if SkillUp.StopFollowing then SkillUp.StopFollowing() end
     if SkillUp.HidePanel then SkillUp.HidePanel() end
 end
 

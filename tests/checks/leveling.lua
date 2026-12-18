@@ -127,6 +127,11 @@ fire("MERCHANT_CLOSED"); runTimers()
 check(#pins == 2, "pin: another window closing doesn't move it")
 check(SkillUp.FollowStop(trip.stops[3]) and user and user.uiMapID == 3, "pin: the game's own pin on the stop's map")
 check(not ns.MapPin.Set(99, 0.5, 0.5, "x") and not ns.MapPin.Set(3, 1.5, 0.5), "pin: none where the map takes none, nor off the map")
+check(SkillUp.FollowStop(trip.stops[3]) and ns.MapPin.Kept() ~= nil, "pin: following a stop")
+disable(SkillUp.module)
+check(ns.MapPin.Kept() == nil and not SkillUp.Following(trip.stops[3]),
+  "pin: turning the module off ends the trip; the pin is no longer kept")
+enable(SkillUp.module); SkillUp.route = route
 SkillUp.StopFollowing()
 BAGS[1], BAGS[2] = nil, nil
 

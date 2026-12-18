@@ -24,6 +24,14 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Profession Leveling: turning it off ends the trip
+- Turning the module off while following a shopping trip left the map pin kept: Core/MapPin.lua
+  tracked it again after loading screens and put it back once if cleared, and turning the module
+  on again picked the old trip back up. OnDisable now stops following; the pin stays on the map as
+  a plain pin.
+- Reviewed Stockpile, its window, the auction house checks and the leveling panel; nothing else
+  found. Not verified in game.
+
 ### 2026-12-19: Hard-coded IDs checked against the client's tables
 - Checked every hard-coded spell and item ID in Buff Reminder and Trinkets against wago.tools'
   SpellName, Item and ItemSparse for build 1.60.1.71542.
