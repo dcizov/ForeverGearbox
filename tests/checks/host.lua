@@ -185,3 +185,21 @@ check(gb.enabled and started == 1 and ForeverGearboxDB.modules.GearboxHostTest.e
 ns.SetEnabled(gb, false)
 check(not gb.enabled and ForeverGearboxDB.modules.GearboxHostTest.enabled == nil, "host: turned off again, the default is saved as nothing")
 
+
+-- A hook added from OnEnable with a new function each time runs once, the latest function.
+do
+  local target = { Fn = function() end }
+  local m = ns.Register("TestHookTwice", "test", {})
+  local runs, last = 0, nil
+  m.OnEnable = function(self)
+    local mine = {}
+    self:Hook(target, "Fn", function() runs = runs + 1; last = mine end)
+    m.latest = mine
+  end
+  for _ = 1, 3 do _G.enable(m); disable(m) end
+  _G.enable(m)
+  target.Fn()
+  check(runs == 1 and last == m.latest, "host: a hook added on every enable runs once, the latest function")
+  disable(m); runs = 0; target.Fn()
+  check(runs == 0, "host: and not while the module is off")
+end

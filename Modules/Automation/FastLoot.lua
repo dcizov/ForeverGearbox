@@ -1,8 +1,9 @@
 -- Instant Loot: with auto loot on,
 -- requests every slot as soon as the loot is ready, each slot once, and again when the game
 -- reports a slot changed (a busy item, a second stack), so a corpse is usually empty before the
--- loot window would have drawn. Slots go from the last to the first, one
--- every PACE seconds (the first at once), so a big loot isn't sent to the server in one burst.
+-- loot window would have drawn. Money and currency go first, then items from the last slot to the
+-- first, one every PACE seconds (the first at once), so a big loot isn't sent to the server in one
+-- burst, and full bags never leave the coins behind.
 -- The window is kept invisible meanwhile and is made visible again if anything is left over:
 -- full bags, a bind confirmation, a locked slot.
 --
@@ -273,14 +274,25 @@ local function step()
     watch()
 end
 
--- Queues every slot not yet requested, last to first, and starts on them.
+-- Whether a slot holds money or currency, which never needs bag room.
+local function notItem(slot)
+    local itemType = Enum.LootSlotType and Enum.LootSlotType.Item
+    return GetLootSlotType ~= nil and itemType ~= nil and GetLootSlotType(slot) ~= itemType
+end
+
+-- Queues every slot not yet requested and starts on them: money and currency first (they never
+-- need room, so full bags stopping the items can't strand them), then items last to first.
 local function takeAll()
     if not active or stopped then return end
     pace:Cancel()
     wipe(queue)
+    local items = {}
     for slot = GetNumLootItems(), 1, -1 do
-        if LootSlotHasItem(slot) and not taken[slot] then queue[#queue + 1] = slot end
+        if LootSlotHasItem(slot) and not taken[slot] then
+            if notItem(slot) then queue[#queue + 1] = slot else items[#items + 1] = slot end
+        end
     end
+    for _, slot in ipairs(items) do queue[#queue + 1] = slot end
     step()
 end
 

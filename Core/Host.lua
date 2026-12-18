@@ -13,7 +13,8 @@
 -- several own secure frames.
 --
 -- Events, hooks and timers a module adds apply only while it is on: On/OnUnit handlers are
--- dropped and timers cancelled when it turns off; hooks can't be removed, so they do nothing then.
+-- dropped and timers cancelled when it turns off; hooks can't be removed, so they do nothing then
+-- (one per module and target, however often it turns on).
 local ADDON, ns = ...
 local Kit = ns.Kit
 
@@ -195,10 +196,11 @@ local function offAll(module)
 end
 
 -- Hooks -------------------------------------------------------------------------------------------
--- hooksecurefunc and HookScript can't be undone, so each (target, method, fn) is hooked once per
--- module and does nothing while the module is off.
+-- hooksecurefunc and HookScript can't be undone, so each (target, method) is hooked once per module
+-- and does nothing while the module is off. Hooking it again replaces the module's function: a
+-- module that passes a new function from each OnEnable (an inline closure) still runs it once.
 
-local hooked = setmetatable({}, { __mode = "k" }) -- target -> { [method .. module .. fn] = true }
+local hooked = setmetatable({}, { __mode = "k" }) -- target -> { [method .. module] = { fn } }
 
 local function hookOnce(module, target, method, fn, install)
     local done = hooked[target]
@@ -206,12 +208,17 @@ local function hookOnce(module, target, method, fn, install)
         done = {}
         hooked[target] = done
     end
-    local key = tostring(method) .. tostring(module) .. tostring(fn)
-    if done[key] then return end
-    done[key] = true
+    local key = tostring(method) .. tostring(module)
+    local slot = done[key]
+    if slot then
+        slot.fn = fn
+        return
+    end
+    slot = { fn = fn }
+    done[key] = slot
     local what = type(method) == "string" and method or "tooltip"
     install(function(...)
-        if module.enabled then Kit.Timed(module, what, call, fn, ...) end
+        if module.enabled then Kit.Timed(module, what, call, slot.fn, ...) end
     end)
 end
 

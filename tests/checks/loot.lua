@@ -103,7 +103,7 @@ C_Item.GetItemCount = function(x) return BAGS[linkID(x) or x] or 0 end
 local cloth = "|Hitem:2589::::::::|h[Linen Cloth]|h"
 SLOTINFO = { { 2, 0, 0 }, { 1, 4, 1, cloth } }
 BAGS[2589] = 17; LOOTSLOTS = { true, true }; LOOTED = {}
-fire("LOOT_READY", true)
+fire("LOOT_READY", true); paced()
 check(#LOOTED == 1 and LOOTED[1] == 1 and LootFrame._alpha == 1, "instant loot: money taken, cloth with no room left in a shown window")
 check(#SOUNDS == 1 and SOUNDS[1] == 139, "instant loot: the bags-full sound plays")
 fire("LOOT_SLOT_CHANGED", 1); runTimers()
@@ -121,6 +121,12 @@ check(#LOOTED == 1 and #SOUNDS == 0, "instant loot: a rare under group loot is l
 fire("LOOT_CLOSED"); INGROUP = nil; LOOTMETHOD = nil
 FREE = {}; SLOTINFO[2][3] = 1; fl.db.fullSound = false; SOUNDS = {}; LOOTSLOTS = { true, true }; LOOTED = {}
 fire("LOOT_READY", true); check(#SOUNDS == 0, "instant loot: no sound with the option off"); fire("LOOT_CLOSED")
+-- Money first, then items last to first: full bags stopping the items never strand the coins.
+SLOTINFO = { { 2, 0, 0 }, { 1, 1, 1, cloth }, { 1, 1, 1, cloth } }; FREE[0] = { 5, 0 }
+LOOTSLOTS = { true, true, true }; LOOTED = {}
+fire("LOOT_READY", true); paced()
+check(LOOTED[1] == 1 and LOOTED[2] == 3 and LOOTED[3] == 2, "instant loot: money first, then items last to first")
+fire("LOOT_CLOSED"); FREE = {}
 fl.db.fullSound = true; SOUNDS = {}; SLOTINFO = nil; Enum.LootSlotType = nil
 LOOTSLOTS = { true }; LOCKED = { [1] = true }; LOOTED = {}
 fire("LOOT_READY", true); fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL)

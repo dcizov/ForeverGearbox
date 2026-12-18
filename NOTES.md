@@ -24,6 +24,15 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Hooks no longer pile up; Instant Loot takes money first
+- Host: a hook was remembered by its function, so a module passing a new function from each
+  OnEnable (Trinkets' Escape hook, Cast Bar's two, Leave Channel's two, Track Quests by Level's
+  world map one) added another permanent copy on every off/on, and every copy ran. Hooks are now
+  one per module and target; hooking again replaces the module's function.
+- Instant Loot: money and currency are asked for first, then items last to first. Before, coins
+  (usually slot 1) came last, so full bags stopping the items left them in the window.
+- Reviewed Instant Loot, Drawer Macros and the Core files; nothing else found. Not verified in game.
+
 ### 2026-12-19: Profession Leveling: turning it off ends the trip
 - Turning the module off while following a shopping trip left the map pin kept: Core/MapPin.lua
   tracked it again after loading screens and put it back once if cleared, and turning the module
