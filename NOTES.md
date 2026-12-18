@@ -24,6 +24,19 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Hard-coded IDs checked against the client's tables
+- Checked every hard-coded spell and item ID in Buff Reminder and Trinkets against wago.tools'
+  SpellName, Item and ItemSparse for build 1.60.1.71542.
+- Spells: all there with the expected names, except Blessing of Salvation, Light and Sanctuary and
+  their Greater versions (1038, 19977, 20911, 25895, 25890, 25899): no spell of those names exists
+  for players in Forever's table. Removed from Buff Reminder's Blessing list (Might, Wisdom, Kings
+  and their Greater versions remain).
+- Items: Carrot on a Stick, The Desert Rose, the Commission, Seal of the Dawn (13209), Rune of the
+  Dawn (19812) are all in the Item table as trinkets, and the Night Watchman's Torch (279887) as a
+  one-hand weapon. The earlier note that the Seal and Rune are not in the client's table was wrong:
+  ItemSparse (names) lacks them, as it lacks the Carrot and many others.
+- Not verified in game.
+
 ### 2026-12-19: Buff Reminder group timing; Threat Plates in raids
 - Buff Reminder: the re-check timer never ran sooner than 15 s, so group members coming into range
   were seen up to 15 s late instead of within 5 s. The 15 s minimum now applies only to buffs

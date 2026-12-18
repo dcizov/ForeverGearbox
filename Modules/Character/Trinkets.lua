@@ -95,8 +95,9 @@ local BAR_GAP = 2 -- between them, the action bars' default padding
 local MENU = Flyout.BUTTON -- the menu's buttons, as big as the bar's
 
 -- Item IDs. Carrot on a Stick and The Desert Rose (Forever: mount speed in desert zones) as
--- Forever's dungeon data lists them; the Commission is in the client's item table, the Seal and
--- the Rune are Classic's IDs (not in the client's table of build 1.60.1.71542).
+-- Forever's dungeon data lists them. All five, and the torch below, are in the client's Item table
+-- (build 1.60.1.71542) as trinkets; ItemSparse, which holds names, lacks many of them, so a name
+-- may come late from the server.
 local CARROT, DESERT_ROSE = 11122, 274648
 local AUTO_MOUNT = { { CARROT, 14 }, { DESERT_ROSE, 13 } } -- item, the slot it goes in
 local COMMISSION, SEAL, RUNE = 12846, 13209, 19812

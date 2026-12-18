@@ -165,8 +165,10 @@ local CLASS = {
         { key = "aura", label = L.BUFFREM_AURA, last = "lastAura", mine = true,
           spells = { 465, 7294, 19746, 19876, 19888, 19891, 20218 } },
         { key = "blessing", label = L.BUFFREM_BLESSING, last = "lastBlessing", timed = true,
-          spells = { 19740, 19742, 20217, 1038, 19977, 20911 },
-          stronger = { 25782, 25894, 25898, 25895, 25890, 25899 } },
+          -- Might, Wisdom, Kings and their Greater versions: Salvation, Light and Sanctuary are not
+          -- in Forever's spell table (build 1.60.1.71542), so a Paladin can't have them.
+          spells = { 19740, 19742, 20217 },
+          stronger = { 25782, 25894, 25898 } },
         { key = "fury", label = nil, short = L.BUFFREM_FURY_SHORT, option = "fury", timed = true, spells = { 25780 } },
     },
     HUNTER = {
