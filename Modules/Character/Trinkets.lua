@@ -25,7 +25,8 @@
 --     an Argent Dawn trinket in slot `dawnSlot`, so the undead drop Scourgestones: the Rune of the
 --     Dawn for casters, else the Seal, else the Commission. The old one comes back on leaving.
 -- What a place replaced is saved per character (`saved`), so a /reload while mounted still knows.
--- A trinket the player puts on by hand while a place applies is kept: the place lets go of it.
+-- A trinket the player puts on by hand while a place applies is kept: the place lets go of it. The
+-- replaced one comes back only from the bags: moved to the other slot meanwhile, it stays there.
 --
 -- No automatic swap (rotation, places) while dead, casting, targeting a spell, holding something
 -- on the cursor, or holding a Night Watchman's Torch: changing gear puts the torch out. The
@@ -37,8 +38,10 @@
 --
 -- Events: BAG_UPDATE_COOLDOWN, BAG_UPDATE_DELAYED, PLAYER_EQUIPMENT_CHANGED, UNIT_AURA, the
 -- player's UNIT_SPELLCAST_STOP / _SUCCEEDED / _CHANNEL_STOP, PLAYER_REGEN_ENABLED,
--- PLAYER_MOUNT_DISPLAY_CHANGED, ZONE_CHANGED_NEW_AREA, PLAYER_ENTERING_WORLD, coalesced to 0.2 s;
--- a timer for when the next trinket gets ready; GLOBAL_MOUSE_DOWN closes the menu.
+-- PLAYER_MOUNT_DISPLAY_CHANGED, ZONE_CHANGED_NEW_AREA, PLAYER_ENTERING_WORLD, PLAYER_ALIVE,
+-- PLAYER_UNGHOST, coalesced to 0.2 s; a timer for when the next trinket gets ready, and a look again
+-- after 1 s while something out of combat is in the way; GLOBAL_MOUSE_DOWN and Escape
+-- (CloseSpecialWindows, hooked) close the menu.
 -- Settings: rotation, hover, mount, mountPvP, dawn, dawnSlot, chat, x, y, scale; per
 -- character: list13, list14, mount13, mount14, saved.
 local _, ns = ...
@@ -239,6 +242,8 @@ end
 -- Swapping ----------------------------------------------------------------------------------------
 
 local refresh -- below: redraws the bar and an open menu
+local recheck = Kit.Timer(module) -- when the next trinket gets ready, or something stops being in the way
+local tick -- below: rotate and redraw
 
 local function equip(slot, id)
     C_Item.EquipItemByName(id, slot)
@@ -251,6 +256,7 @@ local function choose(slot, id)
     elseif busy() then
         queued[slot] = id
         module:Print(L.TRINKETS_QUEUED:format(nameOf(id)))
+        if not InCombatLockdown() then recheck:Start(1, tick) end -- the cursor or a cast: soon
     else
         queued[slot] = nil
         equip(slot, id)
@@ -324,20 +330,24 @@ local function release(key, slot, placeIDs, bags, taken)
         saved[k] = nil -- the player changed it meanwhile
         return
     end
-    if back ~= 0 and (bags[back] or worn(OTHER[slot]) == back) and not taken[back] then
+    -- Only from the bags: one worn in the other slot was moved there by the player, and equipping
+    -- it here would swap the place's trinket across instead of taking it off.
+    if back ~= 0 and bags[back] and not taken[back] then
         equip(slot, back)
         taken[back] = true
         saved[k] = nil
-    elseif back == 0 or not (bags[back] or worn(OTHER[slot]) == back) then
+    elseif back == 0 or not bags[back] then
         saved[k] = nil -- nothing to give back
     end
 end
 
-local recheck = Kit.Timer(module)
-local tick -- below
-
 local function rotate()
-    if busy() then return end
+    if busy() then
+        -- Combat ends with PLAYER_REGEN_ENABLED; the cursor, targeting and death end with nothing we
+        -- hear, so look again in a moment.
+        if not InCombatLockdown() then recheck:Start(1, tick) end
+        return
+    end
     local _, bags = bagTrinkets()
     local taken, nextCheck = {}, nil
     -- The other slot's trinket can't go on here, and neither can one going on there.
@@ -639,7 +649,6 @@ end
 openMenu = function(button, asked)
     if not menu then
         menu = CreateFrame("Frame", "ForeverGearboxTrinketMenu", UIParent)
-        tinsert(UISpecialFrames, "ForeverGearboxTrinketMenu") -- Escape closes it
         menu:SetFrameStrata("DIALOG")
         menu:SetClampedToScreen(true)
         menu.background = Flyout.Strip(menu)
@@ -714,13 +723,17 @@ module.OnEnable = function(self)
         refresh()
     end)
     for _, event in ipairs({ "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED",
-        "PLAYER_REGEN_ENABLED", "PLAYER_MOUNT_DISPLAY_CHANGED", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }) do
+        "PLAYER_REGEN_ENABLED", "PLAYER_MOUNT_DISPLAY_CHANGED", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD",
+        "PLAYER_ALIVE", "PLAYER_UNGHOST" }) do
         if Kit.HasEvent(event) then self:On(event, tickSoon) end
     end
     self:OnUnit("UNIT_AURA", { "player" }, tickSoon)
     for _, event in ipairs({ "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_CHANNEL_STOP" }) do
         if Kit.HasEvent(event) then self:OnUnit(event, { "player" }, tickSoon) end
     end
+    -- Escape closes the menu. Not through UISpecialFrames: the menu opens in combat, and a table
+    -- entry of ours would be read by the game's own Escape handling there.
+    self:Hook("CloseSpecialWindows", function() closeMenu() end)
     -- A click anywhere but the menu or the bar closes the menu, as Blizzard's flyouts do.
     self:On("GLOBAL_MOUSE_DOWN", function()
         if not (menu and menu:IsShown()) then return end

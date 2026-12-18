@@ -43,7 +43,8 @@ COMBAT = true
 learn(145); sr.Update()
 check(slot(1) == 143, "ranks: nothing in combat")
 COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED")
-check(slot(1) == 145 and slot(5) == 145, "ranks: done when combat ends")
+check(slot(1) == 145, "ranks: done when combat ends")
+check(slot(5) == 133, "ranks: a rank 1 kept on purpose stays when the next rank is learned")
 
 busy = true
 learn(3140); sr.Update()

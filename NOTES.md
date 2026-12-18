@@ -24,6 +24,21 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Trinkets and Best Spell Rank fixes
+- Trinkets: a pick queued while the cursor held something (or during a cast, targeting, or dead)
+  waited for an unrelated event to go on: nothing tells us the cursor is free. Now it looks again
+  after 1 s while something out of combat is in the way; PLAYER_ALIVE and PLAYER_UNGHOST also wake it.
+- Trinkets: if the trinket a place (mount, Argent Dawn) replaced was moved to the other slot
+  meanwhile, getting off equipped it back into its old slot, which swapped the Carrot across and
+  left it on. Now it comes back only from the bags; moved, it stays where the player put it.
+- Trinkets: the menu left UISpecialFrames (a table the game's Escape handling reads, and this
+  menu opens in combat). Escape closes it through a hook on CloseSpecialWindows. If the menu was
+  the only thing open, the same Escape also opens the game menu.
+- Best Spell Rank: a new rank replaces only buttons holding the previous best rank; a lower rank
+  kept on purpose (rank 1 for its cost) stays when the next rank is learned too. It used to be
+  replaced as well.
+- Not verified in game.
+
 ### 2026-12-18: First profile's findings
 - The player's first /fgb profile (201 s, a group, a fight, looting): our slowest frame 7.5 ms,
   4 frames over 5 ms; login 43 ms for Drawer Macros, 36 ms loading files. The 232 ms peak didn't

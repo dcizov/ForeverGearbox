@@ -66,6 +66,18 @@ CASTING = nil; tr.Rotate()
 check(WORN[14] == 1003, "trinkets: after the cast")
 tr.Choose(14, 1005)
 
+-- Holding something on the cursor: queued, and put on a moment after it is let go, with no event.
+local oldCur = GetCursorInfo
+runUntil(now + 1) -- nothing left over from above
+local holding = true
+function GetCursorInfo() if holding then return "item", 6948 end end
+tr.Choose(14, 1003)
+check(WORN[14] == 1005, "trinkets: not while the cursor holds something")
+holding = false; runUntil(now + 1.5)
+check(WORN[14] == 1003, "trinkets: put on a moment after the cursor is let go")
+GetCursorInfo = oldCur
+tr.Choose(14, 1005)
+
 -- Rotation.
 tr.db.rotation = true
 tr.db.list13 = { 1001, 1002, 1003 }
@@ -150,6 +162,23 @@ check(WORN[14] == 1002, "trinkets: a trinket put on by hand while mounted stays"
 MOUNTED = false; tr.Rotate()
 check(WORN[14] == 1002 and next(tr.db.saved) == nil, "trinkets: and nothing is swapped back over it")
 tr.Choose(14, 1005)
+-- The replaced trinket moved to the other slot while mounted stays there; the Carrot just comes off
+-- by the next rotation's rules, never swapped across.
+MOUNTED = true; tr.Rotate()
+check(WORN[14] == 11122, "trinkets: mounted again, the Carrot is on")
+tr.Choose(13, 1005); tr.Rotate()
+EQUIPS = {}; MOUNTED = false; tr.Rotate()
+check(WORN[13] == 1005 and WORN[14] == 11122 and #EQUIPS == 0 and next(tr.db.saved) == nil,
+  "trinkets: one moved to the other slot meanwhile stays there; nothing is swapped across")
+tr.Choose(13, 1001); tr.Choose(14, 1005)
+-- Escape closes the menu (CloseSpecialWindows), and it is not one of the game's special frames.
+tr.OpenMenu(13)
+local menuFrame = tr.Entries[1]:GetParent()
+CloseSpecialWindows()
+check(not menuFrame._shown, "trinkets: Escape closes the menu")
+local listed = false
+for _, name in ipairs(UISpecialFrames) do if name == "ForeverGearboxTrinketMenu" then listed = true end end
+check(not listed, "trinkets: the menu is not in UISpecialFrames (it opens in combat)")
 -- Battlegrounds.
 tr.db.mountPvP = false; local inst = INSTANCE; INSTANCE = { true, "pvp", 0 }
 MOUNTED = true; tr.Rotate()

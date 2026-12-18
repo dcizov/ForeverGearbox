@@ -234,6 +234,7 @@ function CreateFrame(kind, name, parent, template) local f = mock(name); f._pare
 UIParent, GameTooltip = mock(), mock()
 function GameTooltip_Hide() end
 UISpecialFrames, SlashCmdList = {}, {}
+function CloseSpecialWindows() end -- modules hook it (Escape)
 mana = mock(); MANABAR = mana
 PlayerFrame = mock()
 function PlayerFrame_UpdateManaBarVisuals() end

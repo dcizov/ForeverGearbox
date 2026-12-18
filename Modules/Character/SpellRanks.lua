@@ -3,9 +3,10 @@
 -- game leaves the old rank on the bars.
 --
 -- How: the spellbook is read into name -> best known rank (C_SpellBook, rank from the "Rank N"
--- subtext). Only names whose best rank changed since the last reading are promoted, so a lower
--- rank the player keeps on a bar on purpose (a cheap rank 1) stays there across logins; the first
--- reading after login is only remembered. Placing is C_Spell.PickupSpell, PlaceAction, ClearCursor
+-- subtext). Only names whose best rank changed since the last reading are promoted, and only the
+-- buttons holding the previous best rank, so a lower rank the player keeps on a bar on purpose (a
+-- cheap rank 1) stays there, also when the next rank is learned; the first reading after login is
+-- only remembered. Placing is C_Spell.PickupSpell, PlaceAction, ClearCursor
 -- on action slots 1 to 120, never in combat (it waits for the end) and never while the cursor holds
 -- something (it looks again a second later). Macros are left alone.
 --
@@ -70,21 +71,20 @@ local function readSpellbook()
     return out
 end
 
--- Puts `id` into every action slot holding a lower rank of `name`. Returns how many slots changed
--- and the rank they held (the last one seen).
-local function promote(name, id, rank)
-    local count, from = 0, nil
+-- Puts `newID` into every action slot holding `oldID` (the previous best rank). Slots holding an
+-- even lower rank were kept that way on purpose and stay. Returns how many slots changed.
+local function promote(oldID, newID)
+    local count = 0
     for slot = 1, SLOTS do
         local kind, slotID = GetActionInfo(slot)
-        if kind == "spell" and Kit.IsNumber(slotID) and slotID ~= id
-            and C_Spell.GetSpellName(slotID) == name and rankOf(slotID) < rank then
-            C_Spell.PickupSpell(id)
+        if kind == "spell" and slotID == oldID then
+            C_Spell.PickupSpell(newID)
             PlaceAction(slot)
             ClearCursor()
-            count, from = count + 1, rankOf(slotID)
+            count = count + 1
         end
     end
-    return count, from
+    return count
 end
 
 local retry = Kit.Timer(module) -- the cursor was busy: look again in a moment
@@ -112,9 +112,9 @@ local function update()
     for name, have in pairs(now) do
         local old = before[name]
         if old and old.id ~= have.id and have.rank > old.rank then
-            local count, from = promote(name, have.id, have.rank)
+            local count = promote(old.id, have.id)
             if count > 0 then
-                module:Print(L.SPELLRANKS_DONE:format(name, from or old.rank, have.rank, count))
+                module:Print(L.SPELLRANKS_DONE:format(name, old.rank, have.rank, count))
             end
         end
     end
