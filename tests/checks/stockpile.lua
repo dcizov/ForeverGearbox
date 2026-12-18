@@ -1,0 +1,113 @@
+-- Stockpile (vendor restock, window, tooltip, limits, copy/remove) and Hide Player Power Bar.
+
+-- Vendor visit: 340 of 1000 arrows, 200 to a bundle.
+MerchantFrame:Show(); fire("MERCHANT_SHOW"); runTimers()
+do
+  local tab
+  for _, f in ipairs(FRAMES) do if f._parent == MerchantFrame and f._template == "LargeSideTabButtonTemplate" then tab = f end end
+  check(tab and tab._shown and tab._point and tab._point[1] == "TOPLEFT" and tab._point[3] == "TOPRIGHT" and tab._point[5] == -30,
+    "stockpile: a side tab on the vendor window's right edge, where Blizzard puts them")
+  local win = _G.ForeverGearboxStockpile
+  check(tab._checked == true, "stockpile: the tab shows checked while the docked window is open")
+  tab._mouseUp(tab, "LeftButton", true)
+  check(not win:IsShown() and tab._checked == false, "stockpile: clicking the tab closes the window")
+  tab._mouseUp(tab, "LeftButton", true)
+  check(win:IsShown() and tab._checked == true, "stockpile: and opens it docked again")
+end
+check(#BUYS == 1 and BUYS[1].n == 660, "bought exactly the 660 arrows missing, in one lot (" .. tostring(BUYS[1] and BUYS[1].n) .. ")")
+check(BAGS[3030] == 1000, "bags hold 1000")
+check(_G.ForeverGearboxStockpile and _G.ForeverGearboxStockpile:IsShown(), "window docked open at vendor")
+check(_G.ForeverGearboxStockpile._w == 336, "stockpile: the window is as wide as the vendor window")
+check(#provider.list == 1, "window lists one item")
+row = mock(); initializer(row, provider.list[1]); check(row.status ~= nil, "row built")
+check(not row.status._text:find("/", 1, true), "stockpile: the row says what you have; the target is only in its box")
+
+stockpileInit = initializer -- skillup.lua checks the Leveling Route rows with it
+
+-- Tooltip line and vendor mark.
+TOOLTIPBY.ExtrasStockpile(GameTooltip, { id = 3030 })
+check(log[#log]:find("1000 / 1000"), "tooltip shows have / target")
+icon = mock(); icon.GetParent = function() return mock() end
+WALKS.ExtrasStockpile[1](icon, "item:3030", "merchant"); check(icon._mark == true, "list item marked at vendor")
+icon2 = mock(); icon2.GetParent = icon.GetParent
+WALKS.ExtrasStockpile[1](icon2, "item:159", "merchant"); check(not icon2._mark, "other item unmarked")
+
+-- Spending limit: 1 bundle's worth.
+BUYS = {}; BAGS[3030] = 0; sp.db.spendLimit = 0; MerchantFrame:Hide(); fire("MERCHANT_CLOSED")
+Stockpile.SetTarget(3030, 1000)
+sp.db.spendLimit = 0
+MerchantFrame:Show()
+-- spendLimit is gold: test gold shortage instead (spend limit math shares the path).
+MONEY = 120; Stockpile.BuyNow(); runTimers()
+check(#BUYS == 1 and BUYS[1].n == 480, "with 120c, bought only the 480 arrows it could pay for (" .. tostring(BUYS[1] and BUYS[1].n) .. ")")
+MONEY = 1000000; BUYS = {}; BAGS[3030] = 0
+sp.db.spendLimit = 5 -- 5g = 50000c, plenty
+Stockpile.BuyNow()
+busyOK, busyWhy = Stockpile.BuyNow()
+check(busyOK == false and busyWhy == "STOCKPILE_BUSY" and ns.L.STOCKPILE_BUSY ~= nil, "a second Buy Now while buying says it's busy")
+runTimers()
+check(BUYS[1] and BUYS[1].n == 1000, "with a 5g limit the whole 1000 is bought")
+
+-- A lot that lands in the bags in pieces is not bought again; Round Up to Bundles buys whole bundles.
+do
+  local oldBuy = BuyMerchantItem
+  BuyMerchantItem = function(i, n)
+    local v = VENDOR[i]; BUYS[#BUYS+1] = { id = v.id, n = n }
+    C_Timer.After(0.15, function() BAGS[v.id] = (BAGS[v.id] or 0) + math.floor(n / 2) end)
+    C_Timer.After(0.6, function() BAGS[v.id] = (BAGS[v.id] or 0) + n - math.floor(n / 2) end)
+  end
+  BUYS = {}; BAGS[3030] = 950; sp.db.spendLimit = 0
+  Stockpile.BuyNow(); runTimers()
+  check(#BUYS == 1 and BUYS[1].n == 50 and BAGS[3030] == 1000, "stockpile: 950 of 1000 buys 50, once, even when they arrive in two parts")
+  BuyMerchantItem = oldBuy
+  BUYS = {}; BAGS[3030] = 950; sp.db.wholeBundles = true
+  Stockpile.BuyNow(); runTimers()
+  check(#BUYS == 1 and BUYS[1].n == 200, "stockpile: Round Up to Bundles buys a whole bundle of 200")
+  sp.db.wholeBundles = false; BAGS[3030] = 0
+end
+
+-- Shopping List: short items go to Auctionator as a list, or are searched one by one at the house.
+do
+  MerchantFrame:Hide(); fire("MERCHANT_CLOSED")
+  BAGS[3030] = 400; Stockpile.SetTarget(3030, 1000)
+  local short = Stockpile.ShoppingList()
+  check(#short >= 1 and short[1].itemID == 3030 and short[1].need == 600, "stockpile: the shopping list holds what the list is short of")
+  check(select(2, Stockpile.Shop()) == "STOCKPILE_OPEN_AUCTION_FIRST", "stockpile: without Auctionator, Shopping List needs the auction house open")
+  local sentName, sentItems
+  Auctionator = { API = { v1 = { CreateShoppingList = function(_, name, items) sentName, sentItems = name, items end,
+    ConvertToSearchString = function(_, t) return t.searchString .. ";" .. t.quantity end } } }
+  check(Stockpile.Shop() == true and sentName == ns.L.STOCKPILE_LIST_NAME and sentItems[1]:find(";600$"),
+    "stockpile: with Auctionator it becomes a shopping list with the amounts missing")
+  Auctionator = nil
+  local searched, oldName = nil, C_Item.GetItemNameByID
+  C_Item.GetItemNameByID = function(id) return id == 3030 and "Rough Arrow" or oldName(id) end
+  AuctionHouseFrame = { IsShown = function() return true end, SetSearchText = function(_, t) searched = t; return true end,
+    SearchBar = { StartSearch = function() end } }
+  check(Stockpile.Shop() == true and searched ~= nil, "stockpile: at the auction house it searches the next item in the Buy tab")
+  AuctionHouseFrame = nil; C_Item.GetItemNameByID = oldName
+  BAGS[3030] = 0; MerchantFrame:Show()
+end
+
+-- Copy from another character, then remove.
+copyOK, _, copied = Stockpile.CopyFrom("Player-1-OTHER")
+check(copyOK and Stockpile.Items()[159] == 20 and copied.added == 1 and copied.name == "Other - Realm", "copied list from other character (says how many, from whom)")
+check(select(2, Stockpile.CopyFrom("Player-NOBODY")) == "STOCKPILE_NO_OTHER_LISTS", "copying from nobody says why")
+Stockpile.RemoveItem(159); check(Stockpile.Items()[159] == nil, "removed item")
+
+-- Stockpile off: window closes, slash says so.
+disable(sp); check(not _G.ForeverGearboxStockpile:IsShown(), "window hidden when module turns off")
+SlashCmdList.FGBSTOCKPILE(""); check(log[#log]:find("is off"), "slash command says the module is off")
+enable(sp); ForeverGearbox_OnCompartmentClick(nil, "RightButton"); check(opened == "ExtrasStockpile", "options open the module's page")
+sp.db.autoBuy = false; MerchantFrame:Show(); fire("MERCHANT_SHOW"); runTimers() -- a new visit: its limit starts over
+VENDOR[1].price = 5000; BUYS = {}; BAGS[3030] = 0; sp.db.spendLimit = 1; Stockpile.BuyNow(); runTimers()
+check(#BUYS == 1 and BUYS[1].n == 400, "1g limit at 50s a bundle buys 2 bundles (" .. tostring(BUYS[1] and BUYS[1].n) .. ")")
+BUYS = {}; BAGS[3030] = 0; Stockpile.BuyNow(); runTimers()
+check(#BUYS == 0, "the limit counts the whole visit: a second Buy Now spends nothing more")
+check(not Stockpile.IsBuying(), "not left buying after the limit")
+local realBuy = BuyMerchantItem
+_G.BuyMerchantItem = function() error("vendor broke") end
+local seterr = geterrorhandler; local caught
+_G.geterrorhandler = function() return function(e) caught = e end end
+MerchantFrame:Show(); fire("MERCHANT_SHOW"); runTimers(); BAGS[3030] = 0; Stockpile.BuyNow(); runTimers()
+_G.BuyMerchantItem, _G.geterrorhandler = realBuy, seterr
+check(caught and not Stockpile.IsBuying(), "an error mid-purchase is reported and doesn't leave Stockpile stuck buying")

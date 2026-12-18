@@ -1,0 +1,124 @@
+-- Threat Plates: threat colors on Blizzard's enemy nameplate health bars.
+tp = GB.modules.ExtrasThreatPlates
+TP = ns.ThreatPlates
+check(tp and tp.category == "nameplates" and option(tp, "mode") and option(tp, "palette"), "threat plates: registered with its options")
+
+-- One enemy plate. The bar remembers the color it was given, as a StatusBar does.
+local function bar()
+  local b = mock(); b._sbc = { 1, 0, 0 }
+  b.SetStatusBarColor = function(s, r, g, bb) s._sbc = { r, g, bb } end
+  b.GetStatusBarColor = function(s) return s._sbc[1], s._sbc[2], s._sbc[3] end
+  b.GetStatusBarTexture = function(s) s._fill = s._fill or mock(); return s._fill end
+  b.SetValue = function(s, v) s._value = v end
+  return b
+end
+PLATE = mock(); PLATE.unit = "nameplate1"; PLATE.healthBar = bar()
+local holder = { UnitFrame = PLATE }
+local oldGet = C_NamePlate.GetNamePlateForUnit
+C_NamePlate.GetNamePlateForUnit = function(u) if u == "nameplate1" then return holder end return oldGet(u) end
+C_NamePlate.GetNamePlates = function() return { holder } end
+ATTACKABLE.nameplate1 = true
+TSIT = {}
+function UnitThreatSituation(u, mob) return TSIT[u .. ">" .. (mob or "")] end
+function UnitIsPlayer(u) return u == "player" or u:find("^party%d$") ~= nil end
+function UnitIsTapDenied() return TAPPED == true end
+function IsInRaid() return false end
+function GetNumSubgroupMembers() return 0 end
+function GetNumGroupMembers() return 0 end
+function GetShapeshiftFormID() return FORM end
+BLIZZ = { 1, 0, 0 }
+CompactUnitFrame_UpdateHealthColor = function(frame) frame.healthBar:SetStatusBarColor(BLIZZ[1], BLIZZ[2], BLIZZ[3]) end
+disable(tp); enable(tp)
+
+local function shows(state) local r, g, b = TP.Color(state); local c = PLATE.healthBar._sbc
+  return math.abs(c[1] - r) < 1e-6 and math.abs(c[2] - g) < 1e-6 and math.abs(c[3] - b) < 1e-6 end
+
+TSIT["player>nameplate1"] = 3; CompactUnitFrame_UpdateHealthColor(PLATE)
+check(shows("dpsAggro"), "threat plates: a damage dealer with aggro sees red")
+TSIT["player>nameplate1"] = 1; fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+check(shows("dpsHigh"), "threat plates: high threat in orange")
+TSIT["player>nameplate1"] = 0; COMBAT = true; TSIT["party1>nameplate1"] = 3; THREAT.party1 = {}
+function GetNumSubgroupMembers() return 1 end
+fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+check(shows("dpsNoaggro"), "threat plates: someone else tanking it, the safe color")
+tp.db.mode = "tank"; tp.OnOptionChanged(tp, "mode")
+check(shows("tankNoaggro"), "threat plates: as a tank, losing it is red")
+function UnitGroupRolesAssigned(u) return u == "party1" and "TANK" or "NONE" end
+fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+check(shows("tankOfftank"), "threat plates: another tank holding it, the off-tank color")
+TSIT["player>nameplate1"] = 3; fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+check(shows("tankSecure"), "threat plates: holding it as a tank")
+-- Auto role from the stance.
+tp.db.mode = "auto"; function UnitClass() return "Warrior", "WARRIOR" end
+FORM = 18; fire("UPDATE_SHAPESHIFT_FORM"); runUntil(now + 0.1)
+check(shows("tankSecure"), "threat plates: Defensive Stance counts as a tank")
+FORM = 17; fire("UPDATE_SHAPESHIFT_FORM"); runUntil(now + 0.1)
+check(shows("dpsAggro"), "threat plates: Berserker Stance as damage")
+function UnitClass() return "Hunter", "HUNTER" end
+-- Tapped by someone else: Blizzard's gray stays.
+TAPPED = true; BLIZZ = { 0.9, 0.9, 0.9 }; CompactUnitFrame_UpdateHealthColor(PLATE)
+check(PLATE.healthBar._sbc[1] == 0.9, "threat plates: a tapped mob keeps Blizzard's gray")
+TAPPED = false; BLIZZ = { 1, 0, 0 }
+-- Out of combat and not on the list: left alone, Blizzard's color back.
+TSIT = {}; COMBAT = false; CompactUnitFrame_UpdateHealthColor(PLATE)
+check(PLATE.healthBar._sbc[1] == 1 and PLATE.healthBar._sbc[2] == 0, "threat plates: a mob not fighting you keeps Blizzard's color")
+-- Hidden threat: four layers, each given the secret value, none of it read.
+local hiddenValue = {}; SECRET[hiddenValue] = true
+TSIT["player>nameplate1"] = hiddenValue; fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+local layered
+for _, f in ipairs(FRAMES) do if f._parent == PLATE.healthBar and f.bars then layered = f end end
+check(layered and layered._shown and layered.bars[3]._value == hiddenValue and layered.bars[0]._value == hiddenValue,
+  "threat plates: hidden threat shown through layers, never read")
+TSIT["player>nameplate1"] = 2; fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+check(not layered._shown and shows("dpsAggro"), "threat plates: readable again, the layers go")
+-- Own colors and palettes.
+TP.SetColor("dpsAggro", "00ff00")
+check(tp.db.colors.dpsAggro == "00FF00" and shows("dpsAggro") and PLATE.healthBar._sbc[2] == 1, "threat plates: an own color for one state")
+tp.db.colors = {}; tp.OnOptionChanged(tp)
+tp.db.palette = "traffic"; check(select(2, TP.Color("dpsNoaggro")) > 0.7, "threat plates: Green When Safe palette")
+Enum.NamePlateThreatDisplay = { HealthBarColor = 3 }
+local bits = {}; C_CVar.GetCVarBitfield = function(name, i) return name == "nameplateThreatDisplay" and bits[i] == true end
+check(noticeShown(tp, ns.L.THREATPLATES_GAMECOLORS) == false, "threat plates: no notice while the game's threat color is off")
+bits[3] = true
+check(noticeShown(tp, ns.L.THREATPLATES_GAMECOLORS) == true, "threat plates: a notice while the game's own threat color is on")
+C_CVar.GetCVarBitfield = nil
+tp.db.palette = "blue"
+disable(tp)
+check(PLATE.healthBar._sbc[1] == 1 and PLATE.healthBar._sbc[2] == 0, "threat plates: off gives Blizzard's color back")
+-- ForeverThreatPlate: its settings taken over once; idle while it's loaded.
+LOADED.ForeverThreatPlate = true
+ForeverThreatPlateDB = { mode = "tank", colors = { tank = { secure = { 0, 1, 0 }, noaggro = { 1, 0, 0 } } } }
+enable(tp)
+check(tp.db.mode == "tank" and tp.db.colors.tankSecure == "00FF00" and tp.db.colors.tankNoaggro == nil,
+  "threat plates: took over ForeverThreatPlate's role and changed colors")
+check(noticeShown(tp, Lx.THREATPLATES_OLD) == true, "threat plates: waits while ForeverThreatPlate is loaded")
+disable(tp); LOADED.ForeverThreatPlate = nil; tp.db.mode = "auto"; tp.db.colors = {}
+COMBAT = false; TSIT = {}
+THREAT.party1 = nil
+
+-- The colors: a color row per state on the Nameplates page, under Enable.
+local P = ns.SettingsPages
+local rows = {}
+for _, init in ipairs(P.pages.nameplates.elements) do
+  if init.kind == "color" and init.data.setting.variable:find("ExtrasThreatPlates", 1, true) then rows[init.data.setting.variable] = init end
+end
+local n = 0
+for _ in pairs(rows) do n = n + 1 end
+local high = rows.ForeverGearbox_ExtrasThreatPlates_color_dpsHigh
+check(n == 9 and high and high.parent == P.inits[tp].enabled and high.data.setting.name == Lx.THREATPLATES_GROUP_DPS .. ": " .. Lx.THREATPLATES_STATE_dpsHigh,
+  "threat plates: a color row for every state on the Nameplates page, under Enable, named by role")
+check(high.data.tooltip == Lx.THREATPLATES_COLOR_DESC and high.shown[1] and not (function() local was = ns.SettingsModel.ShowAdvanced(); ns.SettingsModel.SetShowAdvanced(false); local s = high:IsShown(); ns.SettingsModel.SetShowAdvanced(was); return s end)(),
+  "threat plates: color rows have a tooltip and show only with Show Advanced Options")
+check(high.data.setting.GetValue() == "FFFFA600" and high.data.setting.default == "FFFFA600", "threat plates: the row holds the color as the swatch reads it")
+high.data.setting.SetValue("ff00ff00")
+local r, g = TP.Color("dpsHigh")
+check(r == 0 and g == 1 and tp.db.colors.dpsHigh == "00FF00", "threat plates: picking a color sets it")
+high.data.setting.SetValue(high.data.setting.default)
+check(next(tp.db.colors) == nil, "threat plates: the page's Defaults puts the palette's color back, nothing stored")
+tp.db.palette = "traffic"; high.data.setting.SetValue("FFFFA600")
+check(next(tp.db.colors) == nil, "threat plates: a color equal to the palette's is stored as none")
+tp.db.palette = "blue"
+opened = nil; SlashCmdList.FGBTHREATPLATES("")
+check(opened == tp.name, "threat plates: /threatplates opens the settings at Threat Plates")
+tp.db.palette = "ftp"; TP.Color("dpsAggro")
+check(tp.db.palette == "blue", "threat plates: the old palette name still works")

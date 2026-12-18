@@ -1,0 +1,58 @@
+# ForeverGearbox
+
+## Purpose
+Small quality-of-life features for WoW Forever, each its own module that can be turned on or off,
+with settings in Blizzard's Options window. It works on its own; a few other addons, when
+installed, only add to it (Auctionator's prices, QuestieDB's merchants and NPC spots, Syndicator's
+counts on alts and in the mail).
+
+## Non-goals
+- No features that need another addon to work at all.
+- No warnings about other addons' overlapping features in game. A module only waits (with a short
+  notice) where running beside another addon would break things, such as two addons looting the
+  same slots.
+- No code, data or art from other addons; no mention of where an idea came from.
+- No combat log use, no automated decisions the game reserves for the player.
+
+## Target client
+- WoW Forever only (Interface 16001).
+
+## Modules
+| Group | Module | What it does |
+|---|---|---|
+| Automation | Auto Need | Rolls Need on pets, mounts and toys you don't have yet. |
+| Automation | Instant Loot | Loots everything at once, without waiting for the loot window. |
+| Quests | Track Quests by Level | Untracks quests far above or below your level until they fit. |
+| Interface | Drawer Macros | Macros starting with `#drawer` open a bar of buttons at the cursor. |
+| Character | Buff Reminder | One button for a missing weapon buff, Well Fed, aura or aspect. |
+| Chat | Leave Channel, Fade Chat, Hide Chat Input | Channel menu entry; fading lines; the box only while typing. |
+| Interface | Cast Bar, Interrupt Alert, Bigger Error Text, FPS and Latency | Simpler cast bar with ticks; a warning when an interrupt hits nothing; larger errors; framerate and latency. |
+| Items | Stockpile | Keeps reagents, food and ammo stocked at merchants; a shopping list for the auction house. |
+| Items | Loot Feed | What you loot in a short list on screen, with a session history (`/loot`). |
+| Items | Ammo Count | Ammo count on the quiver button, a warning when low; refills through Stockpile. |
+| Items | Mailbox | All the gold from your mail in one click. |
+| Professions | Profession Leveling | The cheapest or fastest route to a skill, and a trip to the trainer, merchants and auction house with the map pin moved stop by stop. |
+| Professions | Reagent Counts | How many of each reagent you have, in recipe tooltips. |
+| Map | Button Bag, Instance Limit | Minimap addon buttons in one bag; dungeon entries against the hourly limit. |
+| Nameplates | Threat Plates | Enemy nameplates colored by your threat. |
+| Units | Pet Food, Five Second Rule | Feed the pet from its happiness icon; mana regeneration timer on the mana bar. |
+
+## UI outline
+- **Settings:** Blizzard's Options window (Esc > Options > AddOns > ForeverGearbox, `/fgb`). A short
+  first page (what it is, chat commands), a page per group, and an Other Addons page last.
+  Each module: a header, a one-line description, Enable, its options (advanced ones behind Show
+  Advanced Options).
+- **Placement:** our own frames are placed in Blizzard's Edit Mode; Blizzard's frames are never
+  moved.
+- **Windows:** Blizzard's templates, fonts and art, so each part reads as part of the game.
+
+## Taint / combat notes
+- Settings: only Blizzard's Settings API; changes made in combat apply after it.
+- Edit Mode: hooks on Edit Mode opening and closing; overlays are our own frames.
+- Tooltips: `TooltipDataProcessor.AddTooltipPostCall`, checking `IsForbidden()` first.
+- Marks on merchant and bag buttons: our own textures in our own frames.
+- Protected frames are shown, hidden and moved only out of combat.
+
+## Later (only if asked)
+- Named profiles.
+- Publishing on CurseForge, more languages.

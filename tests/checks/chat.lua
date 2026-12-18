@@ -1,0 +1,46 @@
+-- The chat modules Gearbox keeps (Fade Chat Messages, Hide Chat Input) and the shared ns.Chat.
+-- The rest of chat is left to the game.
+local ids = { "ChatFade", "ChatInput" }
+local all = true
+for _, id in ipairs(ids) do if not (GB.modules[id] and GB.modules[id].enabled) then all = false; print("  missing " .. id) end end
+check(all, "chat: both registered and on")
+local M = GB.modules
+check(M.ChatFade.db.seconds == 5 and M.ChatInput.db.show == "hover" and M.ChatInput.db.hideDelay == 0.5,
+  "chat: the earlier Gearbox's saved settings are the defaults")
+
+-- Fade Chat Messages.
+check(ChatFrame1._visible == 5 and ChatFrame1._fading == true, "fade: lines fade after 5 seconds")
+disable(M.ChatFade)
+check(ChatFrame1._visible == 120, "fade: Blizzard's time is back when off")
+enable(M.ChatFade)
+
+-- Hide Chat Input.
+local box = ChatFrame1.editBox
+check(box._alpha == 0, "chat input: hidden while not typing")
+FCF_FadeInChatFrame(ChatFrame1)
+check(box._alpha == 1, "chat input: shows while the mouse is on the chat")
+FCF_FadeOutChatFrame(ChatFrame1)
+check(box._alpha == 1, "chat input: stays for the hide delay")
+runTimers()
+check(box._alpha == 0, "chat input: gone after the delay")
+box._focus = true; box._scripts.OnEditFocusGained(box)
+check(box._alpha == 1, "chat input: shows while typing")
+box._focus = false; box._scripts.OnEditFocusLost(box)
+disable(M.ChatInput)
+check(box._alpha == 1, "chat input: back to normal when off")
+enable(M.ChatInput)
+
+-- A temporary window opened later gets the same.
+local whisper = FCF_OpenTemporaryWindow()
+check(whisper._visible == 5, "chat: a new window fades its lines too")
+
+-- Hide Chat Input: a heads-up while the game's IM chat style already hides the box.
+do
+  local ci = GB.modules.ChatInput
+  local oldGet = GetCVar
+  GetCVar = function(n) if n == "chatStyle" then return "im" end return oldGet and oldGet(n) end
+  check(noticeShown(ci, ns.L.CHATINPUT_IM) == true, "chat input: a notice while the game's IM chat style is on")
+  GetCVar = function(n) if n == "chatStyle" then return "classic" end return oldGet and oldGet(n) end
+  check(noticeShown(ci, ns.L.CHATINPUT_IM) == false, "chat input: none with the classic style")
+  GetCVar = oldGet
+end

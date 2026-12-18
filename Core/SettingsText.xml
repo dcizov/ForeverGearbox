@@ -1,0 +1,17 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<!-- A plain text row on our vertical Options pages (Core/SettingsPages.lua): a module's description,
+	     visible under its heading. Blizzard's vertical pages have no such row of their own. -->
+	<Frame name="ForeverGearboxSettingsTextTemplate" mixin="ForeverGearboxSettingsTextMixin" virtual="true">
+		<Size x="30" y="20"/>
+		<Layers>
+			<Layer level="OVERLAY">
+				<FontString parentKey="Text" inherits="GameFontHighlightSmall" justifyH="LEFT" justifyV="TOP">
+					<Anchors>
+						<Anchor point="TOPLEFT" x="37" y="-2"/>
+						<Anchor point="TOPRIGHT" x="-24" y="-2"/>
+					</Anchors>
+				</FontString>
+			</Layer>
+		</Layers>
+	</Frame>
+</Ui>

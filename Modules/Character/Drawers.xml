@@ -1,0 +1,7 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <!-- Root template for Drawers.lua: a full-screen secure catcher shown behind an open drawer.
+         Any click closes the drawer; propagateMouseInput="Both" passes clicks and motion through
+         so world clicks and unit mouseover still work. -->
+    <Button name="ForeverGearboxDrawerRootTemplate" propagateMouseInput="Both" hidden="true" virtual="true"
+        inherits="SecureHandlerClickTemplate, SecureHandlerShowHideTemplate, SecureHandlerMouseUpDownTemplate"/>
+</Ui>

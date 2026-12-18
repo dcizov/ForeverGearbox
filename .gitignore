@@ -1,0 +1,6 @@
+*.bak
+*~
+.DS_Store
+
+# Private developer history, not shared
+dev/

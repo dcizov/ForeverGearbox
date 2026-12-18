@@ -1,0 +1,26 @@
+# ForeverGearbox
+
+Small tools for WoW Forever: profession leveling plans, restocking at merchants, a loot feed, buff
+reminders, and more. Type `/fgb` in game to see them all and turn on the ones you want.
+
+## Install
+
+Clone it into your AddOns folder (the folder must be called `ForeverGearbox`):
+
+```bash
+cd "<WoW folder>/_forever_/Interface/AddOns"
+git clone <repository URL> ForeverGearbox
+```
+
+Then restart the game.
+
+## Update
+
+```bash
+cd "<WoW folder>/_forever_/Interface/AddOns/ForeverGearbox"
+git pull
+```
+
+Then type `/reload` in game, or restart the game when the update adds a file (the release notes say so).
+
+The addon tells you in chat when someone in your guild, group, or a whisper has a newer version.

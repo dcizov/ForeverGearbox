@@ -1,0 +1,9 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <!-- Row template for the Stockpile window's ScrollBox (StockpileWindow.lua, SetElementInitializer).
+         ScrollBox views need a named XML template; the row's children are built lazily in Lua by
+         buildRow(). Height must match ROW_HEIGHT in StockpileWindow.lua. Loaded before the Lua
+         files in the .toc so the template exists when the window is created. -->
+    <Frame name="ForeverGearboxRowTemplate" virtual="true">
+        <Size x="300" y="44"/>
+    </Frame>
+</Ui>

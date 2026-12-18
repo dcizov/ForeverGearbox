@@ -1,0 +1,86 @@
+## Interface: 16001
+## Title: ForeverGearbox
+## Notes: Small tools for WoW Forever: profession leveling plans, restocking at merchants, a loot feed, buff reminders, and more. Type /fgb to see them all.
+## Title-deDE: ForeverGearbox
+## Notes-deDE: Kleine Werkzeuge für WoW Forever: Pläne zum Berufe leveln, Nachkaufen beim Händler, eine Beuteanzeige, Buff-Erinnerungen und mehr. Gebt /fgb ein, um alle zu sehen.
+## Version: 0.2.0
+## OptionalDeps: Plumber, PetPet, MBB, QuiverCount, ForeverThreatPlate, SpeedyAutoLoot, RPGLootFeed, Crafteer, QuestieDB, Syndicator, Auctionator
+## SavedVariables: ForeverGearboxDB
+## SavedVariablesPerCharacter: ForeverGearboxCharDB
+## IconTexture: Interface\Icons\INV_Misc_Gear_01
+## AddonCompartmentFunc: ForeverGearbox_OnCompartmentClick
+## AddonCompartmentFuncOnEnter: ForeverGearbox_OnCompartmentEnter
+## AddonCompartmentFuncOnLeave: ForeverGearbox_OnCompartmentLeave
+
+# Texts
+Locales\enUS.lua
+Locales\deDE.lua
+
+# Shared code
+Core\Core.lua
+Core\Kit.lua
+Core\Host.lua
+Core\Mover.lua
+Core\ItemMarks.lua
+Core\Flyout.lua
+Core\Chat.lua
+Core\Version.lua
+Core\Auctionator.lua
+Core\MapPin.lua
+Core\QuestieDB.lua
+
+# Data for Profession Leveling, made by tools/ from the game's tables
+Data\RecipeSources.lua
+Data\VendorPrices.lua
+Data\AuctionHouses.lua
+
+# Modules, by folder. The settings pages sort by title, so this order only matters where one file
+# uses another's: each comes after the file it uses (Stockpile before its window and Ammo Count,
+# LootFeedRows before LootFeed before LootHistory, Leveling before the other Leveling files).
+
+Modules\Automation\AutoNeed.lua
+Modules\Automation\FastLoot.lua
+Modules\Automation\QuestLevelWatch.lua
+
+Modules\Character\Drawers.xml
+Modules\Character\Drawers.lua
+Modules\Character\DrawerEditor.lua
+Modules\Character\BuffReminder.lua
+
+Modules\Chat\LeaveChannel.lua
+Modules\Chat\ChatFade.lua
+Modules\Chat\ChatInput.lua
+
+Modules\Interface\CastBar.lua
+Modules\Interface\InterruptAlert.lua
+Modules\Interface\ErrorText.lua
+Modules\Interface\Performance.lua
+
+Modules\Items\ReagentCount.lua
+Modules\Items\Stockpile.xml
+Modules\Items\Stockpile.lua
+Modules\Items\StockpileWindow.lua
+Modules\Items\LootFeedRows.lua
+Modules\Items\LootFeed.lua
+Modules\Items\LootHistory.lua
+Modules\Items\AmmoCount.lua
+Modules\Items\Mailbox.lua
+
+Modules\Professions\Leveling.lua
+Modules\Professions\LevelingPlan.lua
+Modules\Professions\LevelingTrip.lua
+Modules\Professions\LevelingAuction.lua
+Modules\Professions\LevelingPanel.lua
+
+Modules\Map\ButtonBag.lua
+Modules\Map\InstanceLimit.lua
+
+Modules\Units\ThreatPlates.lua
+Modules\Units\PetFood.lua
+Modules\Units\FiveSecondRule.lua
+
+# Settings pages in Blizzard's Options: after every module has registered
+Core\Settings.lua
+Core\OtherAddons.lua
+Core\SettingsPages.lua
+Core\SettingsText.xml

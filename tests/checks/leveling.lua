@@ -1,0 +1,375 @@
+-- Profession Leveling (ExtrasSkillUp): the planner, the trip and its map pins, the panel's rows,
+-- Waiting while Crafteer is loaded, and the route's wants for Stockpile. Tests prove logic, not looks.
+local L = ns.L
+local SkillUp = ns.SkillUp
+local Plan = ns.LevelingPlan
+local su = GB.modules.ExtrasSkillUp
+check(SkillUp and Plan and su and su.category == "professions" and su.enabled, "leveling: registered under Professions and on")
+
+-- The planner --------------------------------------------------------------------------------------
+
+local prices = { [1] = 100, [2] = 90, [11] = 10 }
+local market = {
+  Unit = function(id) return prices[id], prices[id] and "auction" or nil end,
+  Cost = function(id, n) return prices[id] and prices[id] * n, prices[id] and "auction" or nil end,
+  Have = function() return 0 end,
+  Seller = function() return nil end,
+}
+local A = { id = 1, name = "A", yellow = 30, gray = 60, points = 1, learned = true, reagents = { { 1, 1 } } }
+local B = { id = 2, name = "B", yellow = 50, gray = 100, points = 1, learn = { cost = 500, skill = 20, kind = "trainer" }, reagents = { { 2, 1 } } }
+local r = Plan.Run({ from = 1, to = 75, recipes = { A, B }, market = market, cap = 75,
+  ranks = { { cap = 75, learn = 50, cost = 500 } } })
+local kinds = {}
+for _, s in ipairs(r.steps) do kinds[#kinds + 1] = s.kind .. (s.recipe and s.recipe.name or "") end
+check(table.concat(kinds, ",") == "craftA,learnB,craftB,rank,craftB", "plan: cheap known recipe, then learn the better one, rank on the way (" .. table.concat(kinds, ",") .. ")")
+check(r.reached == 75 and not r.stuck and r.total == 8750, "plan: reaches the target for the least gold (" .. tostring(r.total) .. ")")
+local learns = 0
+for _, s in ipairs(r.steps) do if s.kind == "learn" then learns = learns + 1 end end
+check(learns == 1, "plan: a recipe's fee is paid once, whatever the switches")
+check(Plan.Chance(A, 20) == 1 and Plan.Chance(A, 60) == 0 and Plan.Chance(A, 45) == 0.5, "plan: chance certain under yellow, none at gray, even half way")
+
+-- A material nobody sells but a known recipe makes: a sub-craft before the step.
+local M = { id = 3, name = "Bolt", yellow = 1, gray = 2, points = 1, learned = true, reagents = { { 11, 2 } }, output = 10 }
+local C = { id = 4, name = "Shirt", yellow = 40, gray = 60, points = 1, learned = true, reagents = { { 10, 1 } } }
+r = Plan.Run({ from = 20, to = 25, recipes = { C, M }, makers = { [10] = M }, market = market })
+local made
+for _, row in ipairs(r.shopping) do if row.itemID == 10 then made = row end end
+check(made and made.craft and made.craft.recipe == M and r.steps[1].kind == "make", "plan: an unsold material is made first")
+r = Plan.Run({ from = 70, to = 90, recipes = { A }, market = market })
+check(r.stuck and #r.steps == 0, "plan: stuck when no recipe gives skill there")
+
+-- Cheapest against Fastest: a cheap recipe that is green (many crafts a point) and a dearer one that
+-- stays orange (one craft a point). Cheapest takes the cheap one; Fastest the one with fewer crafts.
+do
+  local cheap = { id = 21, name = "Cheap", yellow = 10, gray = 30, points = 1, learned = true, reagents = { { 1, 1 } } }
+  local quick = { id = 22, name = "Quick", yellow = 60, gray = 80, points = 1, learned = true, reagents = { { 2, 3 } } }
+  local slow = Plan.Run({ from = 20, to = 30, recipes = { cheap, quick }, market = market })
+  local fast = Plan.Run({ from = 20, to = 30, recipes = { cheap, quick }, market = market,
+    craftWorth = 50000, tripWorth = 250000, learnWorth = 250000 })
+  check(slow.steps[1].recipe == cheap and slow.crafts > fast.crafts, "plan: Cheapest takes the cheap green recipe (" .. slow.crafts .. " crafts)")
+  check(fast.steps[1].recipe == quick and fast.crafts == 10 and fast.total > slow.total,
+    "plan: Fastest takes the recipe with the fewest crafts, though it costs more (" .. fast.crafts .. " crafts)")
+end
+
+-- The trip -----------------------------------------------------------------------------------------
+
+-- A flat world: every map is continent 1, a map's 0..1 spans 1000 yards from (mapID * 1000, 0).
+C_Map = C_Map or {}
+C_Map.GetBestMapForUnit = function() return 1 end
+C_Map.GetPlayerMapPosition = function() return { x = 0, y = 0 } end
+C_Map.GetWorldPosFromMapPos = function(mapID, v) return 1, { x = mapID * 1000 + v.x * 1000, y = v.y * 1000 } end
+C_Map.GetMapInfo = function(mapID) return { name = "Zone" .. mapID } end
+function CreateVector2D(x, y) return { x = x, y = y } end
+SkillUp.ForgetPlaces()
+su.db.shops = {
+  [100] = { name = "Near", mapID = 1, x = 0.1, y = 0, items = { [1] = true } },
+  [200] = { name = "Both", mapID = 1, x = 0.5, y = 0, items = { [1] = true, [2] = true } },
+  [300] = { name = "Far", mapID = 3, x = 0, y = 0, items = { [5] = true } },
+}
+su.db.trainerSpots = { [400] = { name = "Teacher", mapID = 2, x = 0, y = 0, profession = "Tailoring" } }
+su.db.auctionSpots = {}
+check(SkillUp.NearestMerchant(1).name == "Near" and math.floor(SkillUp.NearestMerchant(1).yards) == 100, "trip: the nearest merchant of an item, in yards")
+local oldNames = SkillUp.ProfessionNames
+SkillUp.ProfessionNames = function() return { Tailoring = true } end
+local learnB = { id = 9, name = "Recipe B", learn = { cost = 500, kind = "trainer" } }
+local route = { line = 197, skill = 1, target = 75, result = {
+  steps = { { kind = "learn", recipe = learnB, cost = 500 } },
+  shopping = {
+    { itemID = 1, need = 3, have = 0, missing = 3, cost = 300, source = "merchant" },
+    { itemID = 2, need = 2, have = 0, missing = 2, cost = 180, source = "merchant" },
+    { itemID = 5, need = 1, have = 0, missing = 1, cost = 50, source = "merchant" },
+    { itemID = 6, need = 1, have = 0, missing = 1, cost = nil, source = nil },
+  } } }
+local trip = SkillUp.Trip(route)
+local names = {}
+for _, stop in ipairs(trip.stops) do names[#names + 1] = stop.place and stop.place.name or stop.kind end
+check(table.concat(names, ",") == "Both,Teacher,Far", "trip: fewest merchants, nearest first, then the trainer, the far one last (" .. table.concat(names, ",") .. ")")
+check(#trip.stops[1].things == 2 and trip.stops[1].cost == 480 and #trip.unknown == 1, "trip: what to get at each stop, and what no one is known to sell")
+check(SkillUp.Trip(route) == trip, "trip: made once per route")
+
+-- Auction houses known before you open one (Data/AuctionHouses.lua): yours or neutral, the nearest.
+local saveHouses = ns.AuctionHouses
+ns.AuctionHouses = { { 5, 0, 0, "H" }, { 6, 0, 0, "A" }, { 2, 0.05, 0, "" } }
+local house = SkillUp.NearestAuction()
+check(house and house.name == "Zone2" and house.mapID == 2, "trip: the nearest auction house before you have opened one (yours or neutral)")
+su.db.auctionSpots = { [77] = { name = "Auctioneer Met", mapID = 2, x = 0.07, y = 0 } }
+check(SkillUp.NearestAuction().name == "Auctioneer Met", "trip: one you opened there names the auctioneer")
+su.db.auctionSpots = {}
+ns.AuctionHouses = saveHouses
+-- A merchant next to the trainer the trip goes to anyway beats one a little nearer to you.
+su.db.shops[500] = { name = "Close", mapID = 1, x = 0.2, y = 0, items = { [7] = true } }
+su.db.shops[600] = { name = "ByTeacher", mapID = 2, x = 0.05, y = 0, items = { [7] = true } }
+local onWay = SkillUp.Trip({ line = 197, skill = 1, target = 75, result = {
+  steps = { { kind = "learn", recipe = learnB, cost = 500 } },
+  shopping = { { itemID = 7, need = 1, have = 0, missing = 1, cost = 10, source = "merchant" } } } })
+local shopName
+for _, stop in ipairs(onWay.stops) do if stop.kind == "merchant" then shopName = stop.place.name end end
+check(shopName == "ByTeacher", "trip: a merchant next to the trainer wins over one a bit nearer (" .. tostring(shopName) .. ")")
+su.db.shops[500], su.db.shops[600] = nil, nil
+
+-- Pins: the game's own pin, tracked, named in our own record of it.
+local pins = {}
+local user, tracked
+C_Map.CanSetUserWaypointOnMap = function(mapID) return mapID ~= 99 end
+C_Map.SetUserWaypoint = function(point) user = point; pins[#pins + 1] = point end
+UiMapPoint = { CreateFromCoordinates = function(mapID, x, y) return { uiMapID = mapID, x = x, y = y } end }
+C_SuperTrack.SetSuperTrackedUserWaypoint = function(on) tracked = on end
+local function keptName() local k = ns.MapPin.Kept(); return k and k.name end
+SkillUp.route = route
+check(SkillUp.StartTrip() and #pins == 1 and keptName() == L.SKILLUP_PIN_MERCHANT:format("Both") and SkillUp.Following(trip.stops[1])
+  and tracked == true, "pin: Start Trip pins the first stop, tracked")
+-- Bought there, the window closes: the pin moves on.
+BAGS[1], BAGS[2] = 3, 2
+fire("MERCHANT_CLOSED")
+runTimers()
+check(#pins == 2 and keptName() == L.SKILLUP_PIN_TRAINER:format("Teacher") and SkillUp.Following(trip.stops[2]), "pin: moves to the next stop once the merchant's part is done")
+fire("MERCHANT_CLOSED"); runTimers()
+check(#pins == 2, "pin: another window closing doesn't move it")
+check(SkillUp.FollowStop(trip.stops[3]) and user and user.uiMapID == 3, "pin: the game's own pin on the stop's map")
+check(not ns.MapPin.Set(99, 0.5, 0.5, "x") and not ns.MapPin.Set(3, 1.5, 0.5), "pin: none where the map takes none, nor off the map")
+SkillUp.StopFollowing()
+BAGS[1], BAGS[2] = nil, nil
+
+-- The panel's rows ---------------------------------------------------------------------------------
+
+local craftA = { id = 1, name = "A", yellow = 30, gray = 60, points = 1, learned = true, reagents = { { 1, 2 } } }
+local view = { line = 197, skill = 1, target = 75, most = 75, result = {
+  steps = { { kind = "craft", recipe = craftA, from = 1, to = 30, crafts = 29, cost = 5800 },
+    { kind = "learn", recipe = learnB, cost = 500, at = 30 } },
+  shopping = { { itemID = 1, need = 58, have = 0, missing = 58, cost = 5800, source = "merchant" } },
+  total = 6300, spend = 5800, back = 0, fees = 500, reached = 75, crafts = 29 } }
+local rows = SkillUp.Rows(view)
+local seq = {}
+for _, row in ipairs(rows) do seq[#seq + 1] = row.kind end
+local text = table.concat(seq, ",")
+check(text:match("^header,next,material,") and text:find("header,step,header,stop", 1, true), "panel: Next with its materials, Later, then the Trip's stops (" .. text .. ")")
+su.db.closed.later = true
+local folded = 0
+for _, row in ipairs(SkillUp.Rows(view)) do if row.kind == "step" then folded = folded + 1 end end
+check(folded == 0, "panel: a folded section shows only its bar")
+su.db.closed.later = nil
+check(SkillUp.Coins(96 * 10000 + 5) == "96|cffffd100g|r" and SkillUp.Coins(681) == "6|cffc7c7cfs|r 81|cffeda55fc|r", "panel: money in its two largest coins")
+-- The header says in words what the total is; a step that earns says so in green; a material says
+-- what to buy where for this step.
+check(SkillUp.TotalText({ total = -25300, spend = 1000, back = 26300, fees = 0 }) == L.SKILLUP_SPEND:format(SkillUp.Coins(1000))
+  and SkillUp.TotalText({ total = 5000, spend = 4000, back = 0, fees = 1000 }) == L.SKILLUP_SPEND:format(SkillUp.Coins(5000))
+  and SkillUp.TotalText({ total = 0, spend = 0, back = 0, fees = 0, unpriced = true }) == L.SKILLUP_TOTAL_UNKNOWN
+  and SkillUp.NetText({ total = -25300, spend = 1000, back = 26300, fees = 0 }) == L.SKILLUP_PROFIT:format(SkillUp.Coins(25300))
+  and SkillUp.NetText({ total = 280000, spend = 300000, back = 20000, fees = 0 }) == L.SKILLUP_NET:format(SkillUp.Coins(280000))
+  and SkillUp.NetText({ total = 5000, spend = 5000, back = 0, fees = 0 }) == nil
+  and SkillUp.NetText({ total = -5, back = 10, unpriced = true }) == nil, "panel: what you spend, and the profit or cost after selling")
+local earns, earnsColor = SkillUp.StepFigure({ kind = "craft", recipe = craftA, from = 1, to = 30, crafts = 29, cost = -2803, back = 5000 })
+check(earns == "", "panel: a step that pays for itself shows no figure (the header's total says it)")
+local title, sub = SkillUp.StepText({ kind = "craft", recipe = craftA, from = 212, to = 240, crafts = 28, back = 10 })
+check(title:find("×28", 1, true) and sub == L.SKILLUP_SPAN:format(212, 240) .. " · " .. L.SKILLUP_SELL_THEM, "panel: a craft step reads name ×crafts, from to to · sell them")
+check(SkillUp.MaterialFigure(75, 27, { cost = 9600, missing = 96, source = "auction" }) == L.SKILLUP_BUY_AUCTION:format(48, SkillUp.Coins(4800))
+  and SkillUp.MaterialFigure(30, 0, { cost = 150, missing = 30, source = "merchant" }) == L.SKILLUP_BUY_MERCHANT:format(30, SkillUp.Coins(150)),
+  "panel: a material says how many to buy where, at this step's share of the cost")
+local hintRow
+for _, row in ipairs(SkillUp.Rows({ line = 197, skill = 30, target = 75, most = 75, result = {
+  steps = { { kind = "learn", recipe = { id = 9, name = "Boots", learn = { cost = 500, kind = "auction", item = 77 } }, cost = 500, at = 30 } },
+  shopping = {}, total = 500, spend = 0, back = 0, fees = 500, reached = 75, crafts = 0 } })) do
+  if row.kind == "line" then hintRow = row end
+end
+check(hintRow and hintRow.icon and hintRow.text == L.SKILLUP_HINT_PIN_AUCTION, "panel: a recipe from the auction house says to get it there, with an icon")
+check(SkillUp.DockSpot(100, 900, 2000, 40, 384) == "right" and SkillUp.DockSpot(500, 1800, 2000, 40, 384) == "left", "panel: docks right of the window, else left")
+
+-- Stockpile reads what the route still has to buy.
+-- Kept by skill range: crafting part of the route uses materials up and wants less, not more.
+local saveInfo = C_TradeSkillUI.GetProfessionInfoBySkillLineID
+local firstAid = 10
+C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(line) if line == 129 then return { skillLevel = firstAid, maxSkillLevel = 75 } end end
+su.db.routeNeed = { [129] = { steps = { { from = 10, to = 20, items = { [2589] = 10 } }, { from = 20, to = 30, items = { [2589] = 10 } } } } }
+BAGS[2589] = 1
+local wanted = SkillUp.RouteWanted()
+check(wanted and wanted[2589] == 19, "route wants: what it still has to buy, less what you have")
+BAGS[2589] = 20
+check(SkillUp.RouteWanted() == nil, "route wants: nothing once you have it")
+firstAid, BAGS[2589] = 25, 1
+wanted = SkillUp.RouteWanted()
+check(wanted and wanted[2589] == 4, "route wants: crafting part of the route wants only what is left (" .. tostring(wanted and wanted[2589]) .. ")")
+firstAid = 30
+check(SkillUp.RouteWanted() == nil, "route wants: nothing once the route is done")
+su.db.routeNeed = { [2589] = { want = 5 } }
+check(SkillUp.RouteWanted() == nil, "route wants: the old saved shape is skipped")
+BAGS[2589] = nil
+su.db.routeNeed = {}
+C_TradeSkillUI.GetProfessionInfoBySkillLineID = saveInfo
+
+-- The route job, as the game runs it: read and planned in slices over several frames, inside one
+-- pass (the stubs keep Lua 5.1's rule against yielding inside a pcall).
+local saveT, saveClock, saveFrame = C_TradeSkillUI, debugprofilestop, ProfessionsFrame
+C_TradeSkillUI = setmetatable({
+  GetAllRecipeIDs = function() return { 3275 } end,
+  GetRecipeInfo = function(id) if id == 3275 then return { recipeID = 3275, name = "Linen Bandage", learned = true, icon = 1 } end end,
+  GetProfessionInfoBySkillLineID = function(line) if line == 129 then return { skillLevel = 1, maxSkillLevel = 75, professionName = "First Aid" } end end,
+}, { __index = saveT })
+local tick = 0
+debugprofilestop = function() tick = tick + 3; return tick end -- every other read is past the 4 ms budget
+ProfessionsFrame = mock(); ProfessionsFrame._shown = true
+su.db.vendor[2589] = 10
+SkillUp.route, SkillUp.readDone, SkillUp.readFailed = nil, nil, nil
+local errors = {}
+local saveHandler = geterrorhandler
+geterrorhandler = function() return function(e) errors[#errors + 1] = tostring(e) end end
+SkillUp.Replan(true)
+local frames = 0
+while not SkillUp.readDone and not SkillUp.readFailed and frames < 200 do runTimers(); frames = frames + 1 end
+check(#errors == 0 and SkillUp.readDone and frames >= 1, "route job: runs over several frames without an error (" .. frames .. " frames)" .. (errors[1] and (": " .. errors[1]) or ""))
+check(SkillUp.route and SkillUp.route.line == 129 and SkillUp.route.result and SkillUp.route.result.steps[1]
+  and SkillUp.route.result.steps[1].recipe.name == "Linen Bandage", "route job: plans the open profession")
+-- Re-planning only when something the route reads changed: the recipe read is kept, list updates, other items in the bags,
+-- other skills and other auction searches plan nothing; crafting plans once it has paused.
+local reads, runs = 0, 0
+local saveInfo, saveRun = C_TradeSkillUI.GetRecipeInfo, ns.LevelingPlan.Run
+C_TradeSkillUI.GetRecipeInfo = function(id) reads = reads + 1; return saveInfo(id) end
+C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionID = 129, skillLevel = 1, maxSkillLevel = 75 } end
+ns.LevelingPlan.Run = function(...) runs = runs + 1; return saveRun(...) end
+local function settle() for _ = 1, 50 do runTimers() end end
+local saveAttach = SkillUp.Attach
+SkillUp.Attach = nil -- the fake profession frame has no panel to build
+SkillUp.Forget(); SkillUp.Replan(true); settle()
+reads, runs = 0, 0
+SkillUp.Replan(true); settle()
+check(reads == 0 and runs >= 1, "re-plan: the recipe read is kept between plans of one profession (" .. reads .. " reads)")
+runs = 0
+fire("TRADE_SKILL_LIST_UPDATE"); fire("TRADE_SKILL_LIST_UPDATE"); settle()
+check(runs == 0 and SkillUp.Current(), "re-plan: profession list updates (clicks, filters, search) plan nothing")
+BAGS[2996] = 3; fire("BAG_UPDATE_DELAYED"); settle()
+check(runs == 0, "re-plan: an item the route doesn't use in the bags plans nothing")
+fire("CHAT_MSG_SKILL", "Your skill in Swords has increased to 120."); fire("SKILL_LINES_CHANGED"); settle()
+check(runs == 0, "re-plan: another skill going up plans nothing")
+SkillUp.OnCommodityResults(nil, 2996)
+settle()
+check(runs == 0, "re-plan: an auction search for an item no recipe uses plans nothing")
+-- Crafting: each craft raises the skill; the route is planned again once crafting pauses.
+local skillNow = 2
+C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(line) if line == 129 then return { skillLevel = skillNow, maxSkillLevel = 75 } end end
+CASTING = { "Linen Bandage" }
+fire("CHAT_MSG_SKILL", "Your skill in First Aid has increased to 2.")
+runTimers()
+check(runs == 0, "re-plan: not while crafting")
+CASTING = nil; settle()
+check(runs >= 1 and SkillUp.route.skill == 2, "re-plan: once crafting has paused, when the profession's skill moved")
+BAGS[2589], BAGS[2996] = nil, nil
+C_TradeSkillUI.GetRecipeInfo, C_TradeSkillUI.GetBaseProfessionInfo, ns.LevelingPlan.Run = saveInfo, nil, saveRun
+C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(line) if line == 129 then return { skillLevel = 1, maxSkillLevel = 75, professionName = "First Aid" } end end
+SkillUp.Forget()
+SkillUp.Attach = saveAttach
+-- A failed read says so instead of reading forever.
+C_TradeSkillUI.GetAllRecipeIDs = function() error("boom") end
+SkillUp.readDone = nil
+SkillUp.Replan(true)
+for _ = 1, 5 do runTimers() end
+check(SkillUp.readFailed and #errors == 1, "route job: a failed read is reported and ends")
+geterrorhandler = saveHandler
+C_TradeSkillUI, debugprofilestop, ProfessionsFrame = saveT, saveClock, saveFrame
+SkillUp.route, SkillUp.readDone, SkillUp.readFailed = nil, nil, nil
+
+-- Prices: Auctionator's -------------------------------------------------------------------------
+
+su.db.markup = 0
+check(SkillUp.AuctionPrice(2589) == nil and SkillUp.PriceSource() == nil, "prices: no auction prices without Auctionator")
+local dbUpdate
+Auctionator = { API = { v1 = {
+  GetAuctionPriceByItemID = function(caller, id) return id == 2589 and 300 or nil end,
+  GetAuctionAgeByItemID = function() return 2 end,
+  GetVendorPriceByItemID = function(caller, id) return id == 2320 and 10 or nil end,
+  RegisterForDBUpdate = function(caller, fn) dbUpdate = fn end,
+  CreateShoppingList = function() end, ConvertToSearchString = function(caller, t) return t.searchString end,
+} } }
+local price, seenAt = SkillUp.AuctionPrice(2589)
+check(price == 300 and seenAt == time() - 2 * 86400 and SkillUp.PriceSource() == "Auctionator", "prices: Auctionator's, with its age, when it is loaded")
+check(SkillUp.AuctionPrice(4306) == nil, "prices: none for what Auctionator hasn't seen")
+check(ns.Auctionator.VendorPrice(2320) == 10 and ns.Auctionator.SendList("x", { { "Linen Cloth", 2 } }) == 1, "prices: Auctionator's merchant prices and shopping lists")
+disable(su); enable(su)
+local replans = 0
+local saveReplan = SkillUp.Replan
+SkillUp.Replan = function() replans = replans + 1 end
+if dbUpdate then dbUpdate() end
+check(dbUpdate and replans == 1, "prices: plans again after an Auctionator scan")
+SkillUp.Replan = saveReplan
+Auctionator = nil
+su.db.markup = 10
+
+-- The game's pin is asked again a frame later when Forever doesn't keep it tracked.
+local asks = 0
+C_Map.HasUserWaypoint = function() return true end
+C_SuperTrack.IsSuperTrackingUserWaypoint = function() return false end
+C_SuperTrack.SetSuperTrackedUserWaypoint = function() asks = asks + 1 end
+ns.MapPin.Set(3, 0.5, 0.5)
+runTimers()
+check(asks == 2, "pin: tracked again on the next frame if it didn't stick")
+
+-- Kept: cleared early by another addon, put back once; cleared again, left; another pin wins.
+do
+  local pin, sets = nil, 0
+  C_Map.SetUserWaypoint = function(point) pin = point; sets = sets + 1 end
+  C_Map.HasUserWaypoint = function() return pin ~= nil end
+  C_Map.GetUserWaypoint = function() return pin and { uiMapID = pin.uiMapID, position = { x = pin.x, y = pin.y } } end
+  C_SuperTrack.IsSuperTrackingUserWaypoint = function() return true end
+  C_SuperTrack.SetSuperTrackedUserWaypoint = function() end
+  local OnEvent = ns.MapPin.watcher._scripts.OnEvent
+  ns.MapPin.Set(3, 0.4, 0.6, "Shop")
+  pin = nil; OnEvent(ns.MapPin.watcher, "USER_WAYPOINT_UPDATED"); runTimers()
+  check(pin and pin.uiMapID == 3 and pin.x == 0.4 and sets == 2, "pin: cleared early by another addon, put back a second later")
+  pin = nil; OnEvent(ns.MapPin.watcher, "USER_WAYPOINT_UPDATED"); runTimers()
+  check(pin == nil and sets == 2, "pin: cleared a second time, it stays gone (no fight with another addon)")
+  ns.MapPin.Set(3, 0.4, 0.6, "Shop")
+  pin = { uiMapID = 7, x = 0.1, y = 0.1 }; OnEvent(ns.MapPin.watcher, "USER_WAYPOINT_UPDATED"); runTimers()
+  check(ns.MapPin.Kept() == nil and pin.uiMapID == 7, "pin: a pin of your own replaces ours and is left alone")
+  -- A spot on a building's map goes on the zone's map.
+  local oldInfo, oldW, oldM = C_Map.GetMapInfo, C_Map.GetWorldPosFromMapPos, C_Map.GetMapPosFromWorldPos
+  C_Map.GetMapInfo = function(id) return ({ [500] = { mapType = 5, parentMapID = 3 }, [3] = { mapType = 3, parentMapID = 1 } })[id] end
+  C_Map.GetWorldPosFromMapPos = function(id, v) return 1, { x = v.x, y = v.y } end
+  C_Map.GetMapPosFromWorldPos = function(c, w, override) return override, { x = 0.25, y = 0.75 } end
+  ns.MapPin.Set(500, 0.5, 0.5, "Inn")
+  check(pin.uiMapID == 3 and pin.x == 0.25 and pin.y == 0.75, "pin: a spot inside a building goes on the zone's map")
+  C_Map.GetMapInfo, C_Map.GetWorldPosFromMapPos, C_Map.GetMapPosFromWorldPos = oldInfo, oldW, oldM
+  ns.MapPin.Release()
+end
+
+-- Crafteer ----------------------------------------------------------------------------------------
+
+LOADED.Crafteer = true
+disable(su); enable(su)
+check(not SkillUp.Running() and noticeShown(su, L.SKILLUP_CRAFTEER_NOTICE) == true and SkillUp.RouteWanted() == nil, "crafteer: waits with a notice while Crafteer is loaded")
+LOADED.Crafteer = nil
+disable(su); enable(su)
+check(SkillUp.Running() and noticeShown(su, L.SKILLUP_CRAFTEER_NOTICE) == false, "crafteer: runs once Crafteer is gone")
+SkillUp.ProfessionNames = oldNames
+SkillUp.route = nil
+
+-- Questie's own trainer lists, read only while Questie is there.
+check(ns.QuestieDB.Trainers(165) == nil, "questie: no trainer list without Questie")
+QuestieLoader = { ImportModule = function(_, name) return name == "Townsfolk" and { professionTrainers = { [165] = { 3007, "x", 5564 } } } or nil end }
+local trainers = ns.QuestieDB.Trainers(165)
+check(trainers and #trainers == 2 and trainers[1] == 3007, "questie: a profession's trainers from Questie's list")
+QuestieLoader = nil
+
+-- Learning: the skill a recipe asks comes from the item that teaches it (Elixir of Lesser Agility's
+-- recipe asks 140, the table's old figure was 1); one only a trainer teaches is estimated 25 below
+-- yellow until a trainer is seen.
+check(SkillUp.LearnSkill(ns.RecipeSources[2333]) == 140, "learn: a recipe item's required skill (Lesser Agility at 140, not 1)")
+check(SkillUp.LearnSkill(ns.RecipeSources[2337]) == 60, "learn: a trainer recipe's skill is estimated below yellow")
+check(SkillUp.LearnSkill({ 171, 0, 10, 30 }) == 1, "learn: the estimate never goes under 1")
+
+-- Bad luck: a step's crafts cover its expected count plus `sure` standard deviations; certain
+-- (orange) points need no spare.
+local G = { id = 1, name = "G", yellow = 10, gray = 30, points = 1, learned = true, reagents = { { 1, 1 } } }
+local plain = Plan.Run({ from = 15, to = 25, recipes = { G }, market = market, cap = 75 })
+local sure = Plan.Run({ from = 15, to = 25, recipes = { G }, market = market, cap = 75, sure = 1.28 })
+check(sure.steps[1].crafts > plain.steps[1].crafts and sure.steps[1].spare == sure.steps[1].crafts - plain.steps[1].crafts,
+  "margin: green steps get spare crafts (" .. plain.steps[1].crafts .. " -> " .. sure.steps[1].crafts .. ")")
+local orange = Plan.Run({ from = 1, to = 9, recipes = { G }, market = market, cap = 75, sure = 1.28 })
+check(orange.steps[1].spare == 0, "margin: certain points need no spare")
+-- A racial bonus (+15) makes recipes turn green and gray sooner: the same steps take more crafts, and a
+-- recipe gray by skill + bonus is not used.
+local bonus = Plan.Run({ from = 15, to = 25, recipes = { G }, market = market, cap = 75, skillBonus = 5 })
+check(bonus.steps[1].crafts > plain.steps[1].crafts, "skill bonus: colours go by skill + bonus")
+local gone = Plan.Run({ from = 15, to = 25, recipes = { G }, market = market, cap = 75, skillBonus = 15 })
+check(#gone.steps == 0 or gone.reached == 15, "skill bonus: a recipe gray by skill + bonus gives nothing")
+local saveInfo2 = C_TradeSkillUI.GetProfessionInfoBySkillLineID
+C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(line) if line == 202 then return { skillLevel = 200, maxSkillLevel = 225, skillModifier = 15 } end end
+check(SkillUp.SkillBonus(202) == 15 and SkillUp.SkillBonus(171) == 0, "skill bonus: the game's skill modifier")
+C_TradeSkillUI.GetProfessionInfoBySkillLineID = saveInfo2

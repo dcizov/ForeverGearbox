@@ -1,0 +1,149 @@
+-- Buff Reminder: weapon buffs, Well Fed, Paladin auras and Hunter aspects as secure click rows.
+br = GB.modules.ExtrasBuffReminder
+check(br and br.category == "character" and br.enabled, "buff reminder: registered under Character and on")
+check(EDITREG.ExtrasBuffReminder and EDITREG.ExtrasBuffReminder.frame, "buff reminder: in Edit Mode")
+holderDriver = nil
+for _, d in ipairs(DRIVERS) do if d.state == "visibility" and d.rule == "[combat] hide; show" then holderDriver = d.f end end
+check(holderDriver ~= nil and not (holderDriver.IsProtected and select(1, EDITREG.ExtrasBuffReminder.frame:IsProtected()) == true),
+  "buff reminder: the game hides the rows in combat; Edit Mode moves a plain frame")
+
+function brRows()
+  local list = {}
+  for _, f in ipairs(FRAMES) do
+    if f._parent == holderDriver and f._shown and rawget(f, "face") then list[#list + 1] = f end
+  end
+  table.sort(list, function(a, b) return (a._point and a._point[5] or 0) > (b._point and b._point[5] or 0) end)
+  return list
+end
+function brRefresh() fire("BAG_UPDATE_DELAYED"); runTimers() end
+
+-- A Hunter with a sword, no weapon buff, no aspect, out of an instance.
+WEAPONS = { [16] = 2491 } -- a one-handed sword
+ITEMCLASS[2491] = { 2, 7 }; ITEMCLASS[3239] = { 0, 8 }; ITEMCLASS[2862] = { 0, 8 }; ITEMCLASS[2871] = { 0, 8 }
+function GetInventoryItemID(_, slot) if slot == 0 then return AMMO end return WEAPONS[slot] end
+SPELLNAMES[13165] = "Aspect of the Hawk"; SPELLNAMES[19705] = "Well Fed"; SPELLNAMES[433] = "Food"
+SPELLNAMES[465] = "Devotion Aura"
+KNOWN[13165] = true
+INSTANCE = { false, "none", 0 }
+BAGS[3239] = 3 -- a weightstone: blunt only, not for a sword
+brRefresh()
+rows = brRows()
+check(#rows == 1 and rows[1].row.key == "aspect" and rows[1]._attr.type == "spell" and rows[1]._attr.spell == "Aspect of the Hawk",
+  "buff reminder: a Hunter without an aspect gets Aspect of the Hawk to click; no weightstone for a sword")
+check(rows[1].face.title._text == "Aspect", "buff reminder: the row says what it's for")
+BAGS[2862], BAGS[2871] = 2, 1 -- rough and heavy sharpening stones
+C_Item.GetItemInfo = (function(old) return function(id) if id == 2871 then return "Heavy Sharpening Stone", nil, 1, 25 end
+  if id == 2862 then return "Rough Sharpening Stone", nil, 1, 5 end return old(id) end end)(C_Item.GetItemInfo)
+brRefresh(); rows = brRows()
+check(#rows == 1 and rows[1].row.key == "weapon16" and #rows[1].rest == 1 and rows[1].rest[1].key == "aspect"
+  and rows[1]._attr.type == "item" and rows[1]._attr.item == "item:2871"
+  and rows[1]._attr["target-slot"] == 16, "buff reminder: the best sharpening stone you carry, put on the main hand by a click")
+check(rows[1]._attr["*type2"] == "", "buff reminder: a right click does nothing secure")
+rows[1]._scripts.PostClick(rows[1], "LeftButton"); check(br.db.lastMain == 2871, "buff reminder: remembers what went on the main hand")
+br.db.lastMain = 2862; brRefresh(); rows = brRows()
+check(rows[1]._attr.item == "item:2862", "buff reminder: what you put on last comes first")
+WEAPONBUFF[16] = 30 * 60 * 1000; brRefresh(); rows = brRows()
+check(#rows == 1 and rows[1].row.key == "aspect", "buff reminder: a weapon with half an hour left is fine")
+WEAPONBUFF[16] = 2 * 60 * 1000; brRefresh(); rows = brRows()
+check(#rows == 1 and rows[1].face.title._text == "Main Hand: 2 min left", "buff reminder: says when a weapon's buff runs out soon")
+WEAPONBUFF[16] = nil
+AURAS = { { name = "Aspect of the Hawk", sourceUnit = "player" } }; fire("UNIT_AURA", "player"); runTimers(); rows = brRows()
+check(#rows == 1 and rows[1].row.key == "weapon16", "buff reminder: an aspect on, no aspect row")
+rows[1]._scripts.PostClick(rows[1], "RightButton", true); rows = brRows()
+check(#rows == 1, "buff reminder: the press of a right click does nothing yet")
+rows[1]._scripts.PostClick(rows[1], "RightButton", false); rows = brRows()
+check(#rows == 0, "buff reminder: a right click hides a row")
+now = now + 11 * 60; brRefresh(); rows = brRows()
+check(#rows == 1, "buff reminder: and it's back after Dismiss For")
+-- Well Fed: only in dungeons and raids by default.
+br.db.weapons = "never"; brRefresh(); check(#brRows() == 0, "buff reminder: weapons can be left out")
+INSTANCE = { true, "party", 36 }; brRefresh(); rows = brRows()
+check(#rows == 1 and rows[1].row.key == "food" and rows[1]._attr.type == nil, "buff reminder: Well Fed in a dungeon, nothing to click")
+AURAS[2] = { name = "Food", sourceUnit = "player" }; brRefresh()
+check(#brRows() == 0, "buff reminder: not while eating")
+AURAS = {}; INSTANCE = { false, "none", 0 }; br.db.weapons = "always"
+-- In combat nothing changes the secure rows.
+COMBAT = true; local before = #brRows(); BAGS[2862], BAGS[2871] = 0, 0; brRefresh()
+check(#brRows() == before, "buff reminder: rows untouched in combat"); COMBAT = false; fire("PLAYER_REGEN_ENABLED"); runTimers()
+-- Edit Mode shows three samples and no live rows.
+EDITREG.ExtrasBuffReminder.sample(true); runTimers()
+samplesShown = 0
+for _, f in ipairs(FRAMES) do if f._parent == EDITREG.ExtrasBuffReminder.frame and f._shown and rawget(f, "face") then samplesShown = samplesShown + 1 end end
+check(samplesShown == 1 and #brRows() == 0, "buff reminder: Edit Mode shows one sample, the button's size")
+EDITREG.ExtrasBuffReminder.sample(false); runTimers()
+disable(br); check(#brRows() == 0, "buff reminder: off, no rows"); enable(br); runTimers()
+-- A Paladin: another Paladin's aura on you isn't yours.
+UnitClass = function() return "Paladin", "PALADIN" end; KNOWN[465] = true; disable(br); enable(br); runTimers()
+AURAS = { { name = "Devotion Aura", sourceUnit = "party1" } }; brRefresh(); rows = brRows()
+check(#rows == 1 and rows[1].row.key == "aura" and rows[1]._attr.spell == "Devotion Aura", "buff reminder: a Paladin runs an aura of their own")
+AURAS = { { name = "Devotion Aura", sourceUnit = "player" } }; brRefresh()
+check(#brRows() == 0, "buff reminder: their own aura counts")
+UnitClass = function() return "Hunter", "HUNTER" end; AURAS = {}; disable(br); enable(br)
+-- Where Edit Mode put it, at any scale: the box and the button share the same center.
+do
+  local anchorF = EDITREG.ExtrasBuffReminder.frame
+  br.db.scale, br.db.x, br.db.y = 50, 100, -40; br.OnOptionChanged(br, "scale"); EDITREG.ExtrasBuffReminder.apply()
+  check(anchorF._point[4] == 200 and anchorF._point[5] == -80 and holderDriver._point[4] == 200 and holderDriver._point[5] == -80,
+    "buff reminder: the button sits where its Edit Mode box is, at half size too")
+  br.db.scale, br.db.x, br.db.y = 100, 0, -180; EDITREG.ExtrasBuffReminder.apply()
+end
+-- Drawn in a tooltip-style box.
+local bordered = false
+for _, f in ipairs(FRAMES) do if f._template == "TooltipBorderedFrameTemplate" then bordered = true end end
+check(bordered, "buff reminder: rows in a TooltipBorderedFrameTemplate box")
+
+-- A Hunter's aspect that doesn't fit: before a pull, Pack in a dungeon, a warning as a fight starts.
+do
+  local saved = { weapons = br.db.weapons, food = br.db.food, UnitExists = UnitExists, UnitCanAttack = UnitCanAttack,
+    IsResting = IsResting, CheckInteractDistance = CheckInteractDistance }
+  br.db.weapons, br.db.food = "never", "never"
+  SPELLNAMES[5118] = "Aspect of the Cheetah"; SPELLNAMES[13159] = "Aspect of the Pack"; SPELLNAMES[13163] = "Aspect of the Monkey"
+  KNOWN[5118], KNOWN[13159], KNOWN[13163] = true, true, true
+  local target = false
+  UnitExists = function(u) if u == "target" then return target end return saved.UnitExists(u) end
+  UnitCanAttack = function(a, u) if u == "target" then return target end return saved.UnitCanAttack(a, u) end
+  local resting, close = false, false
+  IsResting = function() return resting end
+  CheckInteractDistance = function() return close end
+  local warned, sounds = nil, 0
+  local oldErr = UIErrorsFrame.AddMessage; UIErrorsFrame.AddMessage = function(_, text) warned = text end
+  SOUNDKIT = SOUNDKIT or {}; SOUNDKIT.ALARM_CLOCK_WARNING_3 = 12889; local oldPlay = PlaySound
+  PlaySound = function() sounds = sounds + 1 end
+  local function only() local r = brRows(); return #r == 1 and r[1].row or nil, #r end
+
+  AURAS = { { name = "Aspect of the Cheetah", sourceUnit = "player" } }; brRefresh()
+  local _, n = only(); check(n == 0, "aspect: Cheetah with nothing targeted, no row")
+  target = true; fire("PLAYER_TARGET_CHANGED"); runTimers()
+  local row = only()
+  check(row and row.key == "aspectPull" and row.title == "Aspect of the Cheetah is on" and brRows()[1]._attr.spell == "Aspect of the Hawk",
+    "aspect: an enemy targeted with Cheetah on offers Hawk")
+  close = true; brRefresh(); row = only()
+  check(row and brRows()[1]._attr.spell == "Aspect of the Monkey", "aspect: in melee range it offers Monkey")
+  close = false
+
+  COMBAT = true; fire("PLAYER_REGEN_DISABLED")
+  check(warned == "Aspect of the Cheetah is on!" and sounds == 1, "aspect: warned with a sound as a fight starts with Cheetah on")
+  -- Switching in combat: the cast is known even though auras aren't.
+  warned = nil; fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 13165); COMBAT = false
+  fire("PLAYER_REGEN_DISABLED"); check(warned == nil, "aspect: no warning after switching to Hawk")
+  AURAS = { { name = "Aspect of the Pack", sourceUnit = "party1" } }; target = false; brRefresh()
+  warned = nil; fire("PLAYER_REGEN_DISABLED"); check(warned == nil, "aspect: another hunter's Pack isn't yours to warn about")
+
+  AURAS = { { name = "Aspect of the Pack", sourceUnit = "player" } }
+  INSTANCE = { true, "party", 0 }; brRefresh(); row = only()
+  check(row and row.key == "aspectDungeon" and brRows()[1]._attr.spell == "Aspect of the Hawk", "aspect: Pack in a dungeon offers Hawk")
+  INSTANCE = { false, "none", 0 }; brRefresh(); _, n = only(); check(n == 0, "aspect: Pack in the open world with nothing targeted, no row")
+
+  AURAS = { { name = "Aspect of the Hawk", sourceUnit = "player" } }; brRefresh()
+  _, n = only(); check(n == 0, "aspect: Hawk on, alone in the open world, no row")
+
+  local options = 0
+  for _, o in ipairs(br.options) do if o.key:find("^aspect") and o.shown and o.shown() then options = options + 1 end end
+  check(options == 1, "aspect: one Aspect Reminders switch, for hunters")
+  br.db.aspects = false; target = true; AURAS = { { name = "Aspect of the Cheetah", sourceUnit = "player" } }; brRefresh()
+  local _, n = only(); check(n == 0, "aspect: Aspect Reminders off, no aspect row")
+  br.db.aspects = true; target = false; AURAS = {}; brRefresh()
+  UnitExists, UnitCanAttack, IsResting, CheckInteractDistance = saved.UnitExists, saved.UnitCanAttack, saved.IsResting, saved.CheckInteractDistance
+  fire("PLAYER_REGEN_ENABLED")
+  PlaySound = oldPlay; UIErrorsFrame.AddMessage = oldErr; br.db.weapons, br.db.food = saved.weapons, saved.food; AURAS = {}; brRefresh()
+end

@@ -1,0 +1,486 @@
+-- Threat Plates (module ExtrasThreatPlates). Blizzard's enemy nameplates stay as they are; only the health bar
+-- of a hostile NPC is recolored for the player's threat on it.
+--
+-- Role: "auto" counts the player as a tank in Defensive Stance (form 18), Bear or Dire Bear Form
+-- (5, 8) or with Righteous Fury (25780) up; "tank" and "dps" force it. Colors per state:
+--   tank: secure (has aggro, status 3), insecure (has aggro, low: 2), pulling (about to take it:
+--         1), offtank (another group tank has it), noaggro (someone else has it);
+--   dps:  aggro (status 2 or 3), high (status 1), noaggro.
+-- A mob tapped by someone outside the group keeps Blizzard's gray (or the `tapped` color when it
+-- was changed). A mob not on the player's list that nobody in the group is tanking is left alone.
+--
+-- Hidden threat: when UnitThreatSituation returns a secret value the module can't read it, but a
+-- StatusBar can show it. Each plate then gets four bars over its health fill, one per threat
+-- level, each filling only when the hidden value reaches its level (min level - 0.5, max level),
+-- the higher ones on top, so the right color shows without the value ever being read. Blizzard's
+-- target highlight and deselected dimming are drawn again above them.
+--
+-- Hooks CompactUnitFrame_UpdateHealthColor (remembers Blizzard's color, then applies ours). Events:
+-- NAME_PLATE_UNIT_ADDED/REMOVED, UNIT_THREAT_LIST_UPDATE, UNIT_THREAT_SITUATION_UPDATE, UNIT_TARGET,
+-- PLAYER_REGEN_*, GROUP_ROSTER_UPDATE, PLAYER_TARGET_CHANGED; UPDATE_SHAPESHIFT_FORM, UNIT_AURA
+-- (player) and PLAYER_ENTERING_WORLD re-read the role.
+-- Settings: mode, palette, colors (state -> "RRGGBB"). Colors are rows on the settings page, one
+-- per state (module.colorRows; /threatplates opens it); /threatplates color <state> <RRGGBB> does
+-- the same by text.
+-- ForeverThreatPlateDB (mode, custom colors) is imported once; while ForeverThreatPlate is loaded
+-- the module stays idle.
+local _, ns = ...
+local L = ns.L
+
+local DEFAULT_COLORS = {
+    tankSecure = "8080FF", tankInsecure = "FFFF00", tankPulling = "FFA600", tankOfftank = "408CFF",
+    tankNoaggro = "FF0000", dpsAggro = "FF0000", dpsHigh = "FFA600", dpsNoaggro = "8080FF", tapped = "E6E6E6",
+}
+-- "blue": blue where all is well for your role. "traffic": green there instead, the rest the same.
+local PALETTES = {
+    blue = DEFAULT_COLORS,
+    traffic = {
+        tankSecure = "33CC33", tankInsecure = "FFFF00", tankPulling = "FFA600", tankOfftank = "408CFF",
+        tankNoaggro = "FF0000", dpsAggro = "FF0000", dpsHigh = "FFA600", dpsNoaggro = "33CC33", tapped = "E6E6E6",
+    },
+}
+
+local module = ns.Register("ExtrasThreatPlates", L.THREATPLATES_DESC, {
+    enabled = true,
+    mode = "auto",
+    palette = "blue",
+    -- "ftp" was the first name of "blue"; read as it.
+    colors = {},
+})
+if not module then
+    return
+end
+
+module.title = ns.Title(L.THREATPLATES_TITLE)
+module.category = "nameplates"
+
+module.options = {
+    { key = "mode", name = L.THREATPLATES_MODE, description = L.THREATPLATES_MODE_DESC,
+      choices = { { "auto", L.THREATPLATES_AUTO }, { "tank", L.THREATPLATES_TANK }, { "dps", L.THREATPLATES_DPS } } },
+    { key = "palette", name = L.THREATPLATES_PALETTE, description = L.THREATPLATES_PALETTE_DESC,
+      choices = { { "blue", L.THREATPLATES_PALETTE_BLUE }, { "traffic", L.THREATPLATES_PALETTE_TRAFFIC } } },
+}
+
+local TAPPED_GRAY = 0.9 -- what CompactUnitFrame_UpdateHealthColor gives a tap-denied mob
+local RIGHTEOUS_FURY = 25780
+local BEAR_FORMS = { [5] = true, [8] = true }
+local DEFENSIVE_STANCE = 18
+local FALLBACK_BAR = "Interface\\TargetingFrame\\UI-StatusBar"
+-- Which color each hidden threat level gets.
+local LEVELS = {
+    tank = { [0] = "tankNoaggro", "tankPulling", "tankInsecure", "tankSecure" },
+    dps = { [0] = "dpsNoaggro", "dpsHigh", "dpsAggro", "dpsAggro" },
+}
+
+local replaced -- ns.Replaces handle, assigned below
+local tank = false -- auto-detected role
+local painted = setmetatable({}, { __mode = "k" }) -- plates we recolored
+local blizzard = setmetatable({}, { __mode = "k" }) -- plate -> { r, g, b } Blizzard last set
+local layers = setmetatable({}, { __mode = "k" }) -- plate -> hidden-threat bars
+
+local secret = issecretvalue
+-- A value we may test: secrets become nil ("unknown").
+local function known(v)
+    if secret and secret(v) then return nil end
+    return v
+end
+
+local function hex(text)
+    if type(text) ~= "string" then return nil end
+    text = text:gsub("[%s#]", "")
+    if #text ~= 6 or text:find("[^%x]") then return nil end
+    return tonumber(text:sub(1, 2), 16) / 255, tonumber(text:sub(3, 4), 16) / 255, tonumber(text:sub(5, 6), 16) / 255
+end
+
+-- The color for a state: the player's own, else the palette's. Returns r, g, b.
+local function color(state)
+    local own = type(module.db.colors) == "table" and module.db.colors[state]
+    local r, g, b = hex(own)
+    if r then return r, g, b end
+    if module.db.palette == "ftp" then module.db.palette = "blue" end
+    return hex((PALETTES[module.db.palette] or DEFAULT_COLORS)[state] or DEFAULT_COLORS[state])
+end
+local ThreatPlates = { Color = color } -- for the checks
+ns.ThreatPlates = ThreatPlates
+
+local function active()
+    return replaced.Running()
+end
+
+-- Role ------------------------------------------------------------------------------------------------
+
+-- Whether Righteous Fury is up: true, false, or nil when the auras can't be read.
+local function hasFury()
+    local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+    if not get then return nil end
+    local ok, aura = pcall(get, RIGHTEOUS_FURY)
+    if not ok then return nil end
+    return aura ~= nil
+end
+
+local function detectTank()
+    local _, class = UnitClass("player")
+    local form = GetShapeshiftFormID and known(GetShapeshiftFormID())
+    if class == "WARRIOR" then return form == DEFENSIVE_STANCE end
+    if class == "DRUID" then return form ~= nil and BEAR_FORMS[form] == true end
+    if class == "PALADIN" then return hasFury() end
+    return false
+end
+
+local function tanking()
+    if module.db.mode == "tank" then return true end
+    if module.db.mode == "dps" then return false end
+    return tank
+end
+
+-- Threat ----------------------------------------------------------------------------------------------
+
+-- Whether a unit is a group tank (main tank assignment or the tank role).
+local function isTank(unit)
+    if not known(UnitIsPlayer(unit)) then return false end
+    if GetPartyAssignment and known(GetPartyAssignment("MAINTANK", unit)) then return true end
+    return UnitGroupRolesAssigned ~= nil and known(UnitGroupRolesAssigned(unit)) == "TANK"
+end
+
+-- The group member or pet (not the player) securely tanking `mob`, asked of each through the
+-- threat API, since the mob's own target may be secret.
+local function otherTank(mob)
+    local function holds(unit)
+        return known(UnitExists(unit)) and not known(UnitIsUnit(unit, "player"))
+            and known(UnitThreatSituation(unit, mob)) == 3
+    end
+    if IsInRaid() then
+        for i = 1, GetNumGroupMembers() do
+            if holds("raid" .. i) then return "raid" .. i end
+            if holds("raidpet" .. i) then return "raidpet" .. i end
+        end
+        return nil
+    end
+    if holds("pet") then return "pet" end
+    for i = 1, GetNumSubgroupMembers() do
+        if holds("party" .. i) then return "party" .. i end
+        if holds("partypet" .. i) then return "partypet" .. i end
+    end
+end
+
+local function grayish(c)
+    return c and math.abs(c[1] - TAPPED_GRAY) < 0.02 and math.abs(c[2] - TAPPED_GRAY) < 0.02
+        and math.abs(c[3] - TAPPED_GRAY) < 0.02
+end
+
+local function tapDenied(plate, unit)
+    local tapped = UnitIsTapDenied and known(UnitIsTapDenied(unit))
+    if tapped ~= nil then return tapped end
+    return grayish(blizzard[plate]) == true
+end
+
+-- What a plate should show: a state name, or (nil, value) with a secret threat value, or nil to
+-- leave Blizzard's color.
+local function stateOf(plate, unit)
+    if known(UnitExists(unit)) == false or known(UnitIsPlayer(unit)) then return nil end
+    if known(UnitCanAttack("player", unit)) == false or known(UnitIsDead(unit)) then return nil end
+    if tapDenied(plate, unit) then
+        local r, g, b = color("tapped")
+        if grayish({ r, g, b }) then return nil end -- Blizzard's own gray: leave it exactly
+        return "tapped"
+    end
+    local status = UnitThreatSituation("player", unit)
+    if secret and secret(status) then return nil, status end
+    local asTank = tanking()
+    if status == 3 then return asTank and "tankSecure" or "dpsAggro" end
+    if status == 2 then return asTank and "tankInsecure" or "dpsAggro" end
+    if status == 1 then return asTank and "tankPulling" or "dpsHigh" end
+    if status == nil and known(UnitAffectingCombat(unit)) == false then return nil end
+    local other = otherTank(unit)
+    if status == nil and not other then return nil end
+    if asTank then return other and isTank(other) and "tankOfftank" or "tankNoaggro" end
+    return "dpsNoaggro"
+end
+ThreatPlates.StateOf = stateOf
+-- Whether a threat color shows on this plate now (Mob Type Colors then leaves it alone).
+function ThreatPlates.Painted(plate)
+    return painted[plate] == true or (layers[plate] ~= nil and layers[plate]:IsShown()) or false
+end
+
+-- Painting ---------------------------------------------------------------------------------------------
+
+local function restore(plate)
+    if not painted[plate] then return end
+    painted[plate] = nil
+    local bar = plate.healthBar
+    if not bar then return end
+    local c = blizzard[plate]
+    if c then
+        bar:SetStatusBarColor(c[1], c[2], c[3])
+    elseif plate.unit and UnitSelectionColor then
+        bar:SetStatusBarColor(UnitSelectionColor(plate.unit, true)) -- may be secret: only passed on
+    end
+end
+
+-- The same art as Blizzard's fill, so the layers look like the bar.
+local function copyArt(texture, from)
+    local atlas = from and from.GetAtlas and from:GetAtlas()
+    if atlas and atlas ~= "" and not (secret and secret(atlas)) then
+        texture:SetAtlas(atlas)
+        return
+    end
+    local file = from and from.GetTexture and from:GetTexture()
+    if file and not (secret and secret(file)) then texture:SetTexture(file) end
+end
+
+local function layersOf(plate)
+    if layers[plate] then return layers[plate] end
+    local bar = plate.healthBar
+    local fill = bar and bar.GetStatusBarTexture and bar:GetStatusBarTexture()
+    if not fill then return nil end
+    local level = bar:GetFrameLevel()
+    local holder = CreateFrame("Frame", nil, bar)
+    holder:SetAllPoints(fill) -- the filled part only, so it follows the health
+    holder:SetFrameLevel(level + 1)
+    holder.bars = {}
+    for i = 0, 3 do
+        local b = CreateFrame("StatusBar", nil, holder)
+        b:SetAllPoints(holder)
+        b:SetFrameLevel(level + 1 + i)
+        b:SetStatusBarTexture(FALLBACK_BAR)
+        copyArt(b:GetStatusBarTexture(), fill)
+        b:SetMinMaxValues(i - 0.5, i)
+        b:SetValue(-1)
+        holder.bars[i] = b
+    end
+    local top = CreateFrame("Frame", nil, holder)
+    top:SetAllPoints(holder)
+    top:SetFrameLevel(level + 6)
+    if plate.selectionHighlight then
+        holder.highlight = top:CreateTexture(nil, "OVERLAY")
+        holder.highlight:SetAllPoints(top)
+        holder.highlight:SetTexture("Interface\\TargetingFrame\\UI-TargetingFrame-BarFill")
+        holder.highlight:SetBlendMode("ADD")
+        holder.highlight:SetAlpha(0.25)
+    end
+    if bar.deselectedOverlay then
+        holder.dim = top:CreateTexture(nil, "OVERLAY")
+        holder.dim:SetAllPoints(top)
+        copyArt(holder.dim, bar.deselectedOverlay)
+    end
+    holder:Hide()
+    layers[plate] = holder
+    return holder
+end
+
+local function hideLayers(plate)
+    if layers[plate] then layers[plate]:Hide() end
+end
+
+local function showLayers(plate, value)
+    local holder = layersOf(plate)
+    if not holder then return end
+    local keys = tanking() and LEVELS.tank or LEVELS.dps
+    for i = 0, 3 do
+        holder.bars[i]:SetStatusBarColor(color(keys[i]))
+        holder.bars[i]:SetValue(value) -- a StatusBar may take a secret value
+    end
+    if holder.highlight then holder.highlight:SetShown(plate.selectionHighlight:IsShown()) end
+    local dim = plate.healthBar.deselectedOverlay
+    if holder.dim then
+        holder.dim:SetShown(dim:IsShown())
+        holder.dim:SetAlpha(dim:GetAlpha())
+    end
+    holder:Show()
+end
+
+local function nameplateUnit(plate)
+    local unit = plate and plate.unit
+    return type(unit) == "string" and unit:find("^nameplate") and plate.healthBar and unit or nil
+end
+
+local function apply(plate)
+    if not (active() and plate) or (plate.IsForbidden and plate:IsForbidden()) then return end
+    local unit = nameplateUnit(plate)
+    if not unit then return end
+    local state, hidden = stateOf(plate, unit)
+    if state then
+        hideLayers(plate)
+        plate.healthBar:SetStatusBarColor(color(state))
+        painted[plate] = true
+    elseif hidden ~= nil then
+        restore(plate)
+        showLayers(plate, hidden)
+    else
+        hideLayers(plate)
+        restore(plate)
+    end
+end
+
+local function plateOf(unit)
+    local plate = unit and C_NamePlate.GetNamePlateForUnit(unit)
+    return plate and plate.UnitFrame
+end
+
+local function refresh(unit)
+    if type(unit) == "string" and unit:find("^nameplate") then
+        apply(plateOf(unit))
+        return
+    end
+    for _, plate in ipairs(C_NamePlate.GetNamePlates and C_NamePlate.GetNamePlates() or {}) do
+        if plate.UnitFrame then apply(plate.UnitFrame) end
+    end
+end
+local refreshAll = ns.Kit.Coalesce(function() refresh() end, 0.05, module)
+ThreatPlates.Refresh = refresh
+
+-- After Blizzard picks a bar's color: remember it (to put back, and to spot a tapped mob when the
+-- tap state is hidden), then paint ours over it.
+local function onBlizzardColor(plate)
+    if not plate or (plate.IsForbidden and plate:IsForbidden()) or not nameplateUnit(plate) then return end
+    local r, g, b = plate.healthBar:GetStatusBarColor()
+    if secret and (secret(r) or secret(g) or secret(b)) then
+        blizzard[plate] = nil
+    else
+        blizzard[plate] = { r, g, b }
+    end
+    apply(plate)
+end
+
+local function onRole()
+    local found = detectTank()
+    if found ~= nil and found ~= tank then
+        tank = found
+        refreshAll()
+    end
+end
+
+local function importFTP()
+    local old = ForeverThreatPlateDB
+    if type(old) ~= "table" then return false end
+    if old.mode == "auto" or old.mode == "tank" or old.mode == "dps" then module.db.mode = old.mode end
+    -- Only colors the player changed from ForeverThreatPlate's defaults are kept as their own.
+    local map = {
+        tank = { secure = "tankSecure", offtank = "tankOfftank", insecure = "tankInsecure", noaggro = "tankNoaggro",
+            pulling = "tankPulling" },
+        dps = { aggro = "dpsAggro", high = "dpsHigh", noaggro = "dpsNoaggro" },
+        other = { tapped = "tapped" },
+    }
+    local colors = {}
+    for role, keys in pairs(map) do
+        local set = type(old.colors) == "table" and old.colors[role]
+        for from, to in pairs(keys) do
+            local c = type(set) == "table" and set[from]
+            if type(c) == "table" and type(c[1]) == "number" and type(c[2]) == "number" and type(c[3]) == "number" then
+                local text = ("%02X%02X%02X"):format(math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5),
+                    math.floor(c[3] * 255 + 0.5))
+                if text ~= DEFAULT_COLORS[to] then colors[to] = text end
+            end
+        end
+    end
+    module.db.colors = colors
+    module:Print(L.THREATPLATES_TAKEN_OVER)
+end
+
+-- Whether the game's own threat color on enemy health bars is on (Options > Nameplates: the
+-- nameplateThreatDisplay CVar's HealthBarColor bit, read as Blizzard_NamePlateUnitFrame.lua's
+-- UpdateThreatDisplay does). Ours is painted after the game's, so this is only a heads-up.
+local function gameThreatColors()
+    local bit = Enum and Enum.NamePlateThreatDisplay and Enum.NamePlateThreatDisplay.HealthBarColor
+    if not (bit and C_CVar and C_CVar.GetCVarBitfield) then return false end
+    local ok, on = pcall(C_CVar.GetCVarBitfield, "nameplateThreatDisplay", bit)
+    return ok and on == true
+end
+
+replaced = ns.Replaces(module, {
+    addon = "ForeverThreatPlate", import = importFTP, notice = { L.THREATPLATES_OLD, L.THREATPLATES_OLD_DESC },
+    notices = { { text = L.THREATPLATES_GAMECOLORS, description = L.THREATPLATES_GAMECOLORS_DESC, shown = gameThreatColors } },
+})
+
+local hooked = false
+module.OnEnable = function(self)
+    if not replaced.Enable() then return end
+    if not hooked and CompactUnitFrame_UpdateHealthColor then
+        hooked = true
+        self:Hook(_G, "CompactUnitFrame_UpdateHealthColor", onBlizzardColor)
+    end
+    self:On("NAME_PLATE_UNIT_ADDED", function(_, unit) refresh(unit) end)
+    self:On("NAME_PLATE_UNIT_REMOVED", function(_, unit)
+        local plate = plateOf(unit)
+        if plate then
+            restore(plate)
+            hideLayers(plate)
+            blizzard[plate] = nil -- the frame goes to another mob
+        end
+    end)
+    for _, event in ipairs({ "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE", "UNIT_TARGET" }) do
+        self:On(event, function(_, unit)
+            if type(unit) == "string" and unit:find("^nameplate") then refresh(unit) else refreshAll() end
+        end)
+    end
+    for _, event in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "GROUP_ROSTER_UPDATE",
+        "PLAYER_TARGET_CHANGED" }) do
+        self:On(event, refreshAll)
+    end
+    self:On("UPDATE_SHAPESHIFT_FORM", onRole)
+    self:On("PLAYER_ENTERING_WORLD", onRole)
+    self:OnUnit("UNIT_AURA", { "player" }, onRole)
+    tank = detectTank() == true
+    refresh()
+end
+
+module.OnDisable = function()
+    replaced.Stop()
+    for plate in pairs(painted) do restore(plate) end
+    for plate in pairs(layers) do hideLayers(plate) end
+end
+
+module.OnOptionChanged = function()
+    refresh()
+end
+
+-- Colors on the settings page -------------------------------------------------------------------------
+-- One color row per state on the Nameplates page, under the module (module.colorRows, read by
+-- Core/SettingsPages.lua): Blizzard's own Settings color swatch row (Settings.CreateColorSwatch;
+-- clicking opens the game's color picker, live, Cancel puts the old color back), labelled
+-- "<role>: <state>". The page's Defaults button puts every color back to the palette's.
+local GROUPS = {
+    { L.THREATPLATES_GROUP_TANK, { "tankSecure", "tankOfftank", "tankInsecure", "tankPulling", "tankNoaggro" } },
+    { L.THREATPLATES_GROUP_DPS, { "dpsAggro", "dpsHigh", "dpsNoaggro" } },
+    { L.THREATPLATES_GROUP_OTHER, { "tapped" } },
+}
+
+local function toHex(r, g, b)
+    return ("%02X%02X%02X"):format(math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
+end
+
+-- Stores a color the player picked; one equal to the palette's is stored as none.
+local function setColor(state, text)
+    if not hex(text) then return end
+    text = text:gsub("#", ""):upper()
+    if type(module.db.colors) ~= "table" then module.db.colors = {} end
+    if module.db.palette == "ftp" then module.db.palette = "blue" end
+    local palette = PALETTES[module.db.palette] or DEFAULT_COLORS
+    module.db.colors[state] = text ~= palette[state] and text or nil
+    refresh()
+end
+ThreatPlates.SetColor = setColor
+
+module.colorRows = {}
+for _, group in ipairs(GROUPS) do
+    for _, state in ipairs(group[2]) do
+        module.colorRows[#module.colorRows + 1] = {
+            key = state,
+            name = L.THREATPLATES_COLOR_ROW:format(group[1], L["THREATPLATES_STATE_" .. state]),
+            description = L.THREATPLATES_COLOR_DESC,
+            advanced = true, -- fine-tuning: Starting Colors covers most players
+            default = DEFAULT_COLORS[state],
+            get = function() return toHex(color(state)) end,
+            set = function(text) setColor(state, text) end,
+        }
+    end
+end
+
+-- /threatplates: the settings page, at this module, where the colors are. (Its color, reset and
+-- status words went on 2026-12-17; the color rows do the same.)
+function ThreatPlates.OpenColors()
+    ns.OpenSettings(module.name)
+end
+
+SLASH_FGBTHREATPLATES1 = "/threatplates"
+SlashCmdList.FGBTHREATPLATES = function() ThreatPlates.OpenColors() end
