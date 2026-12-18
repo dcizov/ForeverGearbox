@@ -20,6 +20,10 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
 
 ## A. Login and settings (anywhere)
 
+- [ ] **A0 Profile.** `/fgb profile` says it is timing and what login cost ("loading files … ms",
+  the slowest modules). Fight, loot, open the profession window, then `/fgb profile` again: our
+  slowest frame and what was in it, frames over 5 ms, then the slowest calls with timers named by
+  file and line ("Leveling: timer Leveling.lua:775"). No Lua error; in combat too.
 - [ ] **A1 Settings in Blizzard's Options.** `/fgb` opens Esc > Options at ForeverGearbox (Show
   Advanced Options). Under it: Automation, Character, Chat, Interface, Items, Map, Nameplates,
   Professions, Quests, Units. The ForeverGearbox page itself: a title, a line of intro and the chat
@@ -35,7 +39,8 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   and applies when combat ends. Look for: German text cut off, the slider value text.
 - [ ] **A2 Notices.** With the game's own health-bar threat color on (Options > Nameplates), Threat
   Plates says so in a colored line.
-- [ ] **A5 FPS and Latency.** The box shows "60 fps 42 ms" with colored numbers; hover lists
+- [ ] **A5 FPS and Latency.** The text shows "60 fps 42 ms" with colored numbers, no box behind it
+  (Background is off by default); hover lists
   latency, bandwidth and addon memory (no click action any more).
 - [ ] **A6 Five Second Rule.** A mana user sees a spark run across the mana bar for 5 s after a
   spell.
@@ -60,8 +65,9 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   opens this page (its color/reset/status words are gone). No separate Threat Colors window.
 - [ ] **C9 Loot Feed** (SpeedyAutoLoot's and RPGLootFeed's folders gone or disabled). Looting shows
   rows near the center: items, money, XP, reputation; repeats merge ("x7"). No loot, money or
-  currency lines in chat (Hide Loot in Chat); rolls still show. In a group, others' green and
-  better loot shows dimmer with their name under it. Settings: 9 options, more with Show Advanced
+  currency lines of yours in chat (Hide Loot in Chat); rolls and others' loot ("Ann receives
+  loot") still show in chat, never in the feed. Junk shows like other loot: no coin on it, no
+  junk summary row. Settings: 8 options, more with Show Advanced
   Options (Icon Style is Item Buttons or None; rows let the mouse through in combat). Fade Toward
   on Automatic: with the feed on the left half (Edit Mode) rows have the icon on the right and fade
   and slide out to the left, card art mirrored; drag it to the right half and they turn round.
@@ -82,13 +88,44 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   sound-effects volume (muted with effects off).
 - [ ] **C13 Cast Bar.** Plain Look hides the name box and shows the spell name just above the bar,
   centered, in the game's small cast bar font; Outlined Timer keeps the timer's size.
-- [ ] **C15 Buff Reminder.** One button shows the most
-  pressing missing self-buff (weapon oil, food, aspect); its tooltip lists the others ("Also
-  missing:"); fix it or right-click it and the next one shows. In Edit Mode its box is the
-  button's size, and after moving and scaling it (also at 50 %) the button sits exactly there.
+- [ ] **C15 Buff Reminder.** Every missing self-buff shows as an icon button in a row (weapon
+  oil, food, aspect), in the action bars' frame art, no words under them; one alone sits in the
+  box's middle. A weapon running out shows its minutes in the
+  corner ("2m"); an aspect mistake has a red border. Hover: what it's for and what a click puts on;
+  left-click applies it, right-click hides only that one. In Edit Mode the box shows three samples,
+  and after moving and scaling it (also at 50 %) the buttons sit exactly there.
+  Per class: Mage Intellect and armor, Priest Fortitude/Inner Fire, Druid Mark/Clarity, Warlock
+  armor, Shaman Lightning Shield, Paladin Blessing, Hunter Trueshot: missing, and again under 3 min
+  with "3m" and a clock sweep; a click casts the best rank. Hunter: pet dismissed shows Call Pet;
+  pet dead shows "Revive" (Revive Pet), also once the body is gone. Warlock: no demon shows the
+  last one summoned. Priest/Mage/Druid in a party: a member without your buff, in range, gets an
+  icon ("2" when two lack it) that casts on them; out of range or dead ones don't count. A ready
+  check shows everything missing, pulsing, also Dungeons-only and right-clicked ones; gone when
+  it ends.
   A pull with Cheetah or Pack on shows red error text with a short alarm, not a raid warning. A
   hunter has one Aspect Reminders switch (no separate Pull/Dungeon/Warn/Travel options).
-- [ ] **C16 Drawer Macros.** A `#drawer` macro opens its flyout at the cursor.
+- [ ] **C15b Leveling reminders** (below level 60). With Nutritious food in your bags and not
+  Well Fed, outdoors: the food icon shows; a click eats it. Well Fed from plain food (no
+  experience bonus): it shows too; from Nutritious food: nothing. With the Cozy Sleeping Bag and no
+  Well-Rested: its icon; a click unrolls it, the tooltip says to rest inside a minute; once
+  Well-Rested, gone; again near its end; not while the bag cools down or in a dungeon.
+- [ ] **C16 Drawer Macros.** A `#drawer` macro opens its flyout at the cursor: one line of
+  action-bar-sized buttons in the same frame as your action bars, dividers between the buttons,
+  framed on every side (nothing cut off at either end).
+- [ ] **C17 Trinkets.** Turn it on (Character page). A bar with your two trinkets: a click uses
+  one (also in combat), the cooldown sweeps. Right-click a slot: a menu of your bag trinkets and the
+  other slot's, as one upward column of action-bar-sized buttons in the action bars' frame (framed on
+  every side, dividers between), above the slot with the bar near the bottom of the screen (below it near the top, sideways in
+  between): no arrow on the slots; the slot gets a dark
+  border while its menu is open; a click equips. In combat (or mid-cast) a pick shows the slot checked (yellow frame) and
+  goes on when combat (the cast) ends. Alt-click two Use trinkets into slot 1's menu (numbers
+  1, 2 in their corners); use the worn one: once its buff is gone, the next ready one goes on.
+  Drag the bar's box in Edit Mode: the bar moves with it, not only on letting go. No "action blocked" in the taint log.
+  Mount with Carrot on a Stick in your bags: it goes on, your trinket comes back when you get off
+  (also after a fight). In Stratholme or Scholomance your Argent Dawn trinket goes on in Trinket 2.
+  Holding the Night Watchman's Torch: nothing swaps by itself. The bar has no box behind it.
+- [ ] **C18 Best Spell Rank.** Turn it on, then learn a new rank at a trainer: the buttons with the
+  old rank get the new one and chat says so. Put the old rank back on a bar, `/reload`: it stays.
 
 ## D. In town
 
@@ -106,7 +143,22 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   why (no vendor open, or nothing from the list sold here).
 - [ ] **D5b Ammo Count with Stockpile.** At an ammo vendor with buying on, the quiver fills through
   Stockpile (its spend limit and chat summary); with Stockpile off it still fills, on its own.
-- [ ] **D6 Mailbox.** The coin button next to Open All takes only gold.
+- [ ] **D6 Mailbox.** A Take Gold button (like Open All) at the right above the letters takes
+  only gold; the waiting gold shows left of it.
+- [ ] **D7 Profession Leveling panel.** The panel's list starts level with the craft window's
+  recipe list. The header is one row, centred: the "To 300 · Cheapest" menu, uncut, and at the
+  right, in small type on one line, "Spend 196g  After selling 24g", whole (no "..."), also in
+  German, the menu's text whole too, labels gold (After selling green "+82s" when selling
+  makes a profit; only the spend, unlabelled, when nothing is sold back). Cheapest's After selling
+  is never above Fastest's for the same target. Hover: the parts and how old the prices are. The Later bar reads "133 crafts", and "· 1 skipped" after it while recipes
+  are skipped, folded or not (on Next's bar when nothing comes later).
+  Right-click a craft step: a menu with "Skip This Recipe"; pick it and "· 1 skipped" shows on the
+  Later bar; click that (not the bar) for the list, untick to use the recipe again (it goes once none is
+  skipped). Under Next, a bought material shows only "19/266"; made ones "make 3", had ones
+  "have all". Fold Shopping Trip: its stop count shows; unfold: gone. Plan Again reads
+  "Planning..." while it plans, and is lit when planning again saves (hover says how much).
+  With Auctionator, Shopping List lists auction items only; with nothing bought there it is
+  greyed and its tooltip says why.
 
 ## E. Dungeons and groups
 
@@ -120,15 +172,25 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   shows on hover; a click turns the box gold; dragging moves the frame; the arrow keys then nudge it
   1 px (10 with Shift) and other keys still work; right-click gives scale (50, 75, 100, 125, 150,
   200 %) and reset. A click also opens a dialog beside the box, like Blizzard's: the name, Scale,
-  the frame's look options (Loot Feed: Row Style, Compact Lines, Fade Toward, Lines, Font Size,
-  Background, Grow Upward; FPS: what it shows, Vertical, Background, Mouseover; Button Bag:
-  direction, per line, button size; Ammo: Warn Below; Interrupt Alert: sound) and Reset Position
-  and Scale; the close button or a click elsewhere closes it. Changes show on the settings pages too. Clicking one of Blizzard's frames un-gold ours.
+  a few of its options (Loot Feed: Lines, Fade Toward, Grow Upward; FPS and Latency: Vertical;
+  Button Bag: direction, per line, button size; Ammo: Warn Below; Interrupt Alert: sound) and Reset
+  Position and Scale; the close button or Escape closes it.
+- [ ] **F2 One selection.** With one of ours gold, click one of Blizzard's frames, then another
+  addon's Edit Mode box: each time ours turns blue and its dialog closes, so only one dialog shows.
+  A click on the empty world keeps ours picked.
+- [ ] **F4 Dimmed boxes.** With another addon dimming Blizzard's Edit Mode boxes (or hiding
+  them), ours dim or hide the same within a moment; they still pick and drag.
+- [ ] **F5 Buff Reminder size.** Its Edit Mode box keeps one size (three buttons) whatever shows;
+  the buttons are all one size.
+- [ ] **F3 Both places.** Changing Lines in Loot Feed's Edit Mode dialog shows the new value on its
+  settings page, and the other way round.
 
 ## G. Class specific
 
-- [ ] **G2 Pet Food (hunter).** Clicking the pet's happiness icon offers foods in small (30 px)
-  buttons; clicking one feeds. Escape or a click anywhere else closes the row. In combat, or
+- [ ] **G2 Pet Food (hunter).** Clicking the pet's happiness icon opens a row to its right (pet
+  frame on the left half of the screen; to its left on the right half; up or down near the bottom
+  or top) in the action bars' frame (framed on every side; a dark border round the icon while open), foods in
+  action-bar-sized buttons; clicking one feeds. Escape or a click anywhere else closes the row. In combat, or
   without food, a click shows red error text.
 
 ## Performance (once, idle in a city and once in combat)

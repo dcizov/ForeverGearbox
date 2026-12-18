@@ -1,0 +1,744 @@
+-- Trinkets (module GearboxTrinkets): the two worn trinkets on a small bar of our own. A click uses
+-- one (secure item buttons, so it works in combat); a right click (or hovering, with the option)
+-- opens a menu of the trinkets in the bags and the other slot's, and a click there equips it.
+-- The game refuses equipping in combat, and a swap during a cast would cancel it, so a trinket
+-- chosen then is queued (the slot shows checked, as an action waiting to go off does) and goes on
+-- as soon as nothing is in the way. The bar is two bare action-bar-sized buttons; the menu is the
+-- shared flyout (Core/Flyout.lua), opening upward from the slot as Blizzard's spell flyouts do.
+--
+-- Rotation: an Alt-click in the menu adds the trinket to that slot's list (or takes it off); the
+-- list's order is its priority. Out of combat the module looks at each slot:
+--   * the worn trinket has a Use that is cooling down (more than 30 s left) and its effect is over:
+--     the first trinket on the list that is ready goes on. One with 30 s or less left counts as
+--     ready, since equipping starts a 30 s cooldown anyway. A list trinket without a Use is always
+--     ready, so a stat trinket fills in while the others cool down;
+--   * the worn trinket is on the list and has no Use: a ready one above it takes its place;
+--   * anything else stays: a ready Use trinket until it is used, a trinket put on by hand that is not
+--     on the list and has no Use until the player swaps it.
+--
+-- Places come first, each owning its slot while it applies (the rotation leaves that slot alone):
+--   * Mounted (option `mount`; `mountPvP` also in battlegrounds and arenas): each slot's mount
+--     trinket goes on, and the trinket it replaced comes back on dismounting (after combat, if
+--     need be). Carrot on a Stick and The Desert Rose are found by themselves (Carrot in slot 2,
+--     the Rose in slot 1); a Ctrl-click in a slot's menu makes any trinket that slot's mount trinket.
+--   * Inside Stratholme or Scholomance (option `dawn`; "plaguelands" also in the two Plaguelands):
+--     an Argent Dawn trinket in slot `dawnSlot`, so the undead drop Scourgestones: the Rune of the
+--     Dawn for casters, else the Seal, else the Commission. The old one comes back on leaving.
+-- What a place replaced is saved per character (`saved`), so a /reload while mounted still knows.
+-- A trinket the player puts on by hand while a place applies is kept: the place lets go of it.
+--
+-- No automatic swap (rotation, places) while dead, casting, targeting a spell, holding something
+-- on the cursor, or holding a Night Watchman's Torch: changing gear puts the torch out. The
+-- player's own picks still go on then.
+--
+-- The bar is placed in Edit Mode (Kit.EditMode moves a plain anchor; the secure bar follows out of
+-- combat). Secure buttons: made, shown, hidden and moved only out of combat. The menu is plain
+-- buttons, so it opens in combat too.
+--
+-- Events: BAG_UPDATE_COOLDOWN, BAG_UPDATE_DELAYED, PLAYER_EQUIPMENT_CHANGED, UNIT_AURA, the
+-- player's UNIT_SPELLCAST_STOP / _SUCCEEDED / _CHANNEL_STOP, PLAYER_REGEN_ENABLED,
+-- PLAYER_MOUNT_DISPLAY_CHANGED, ZONE_CHANGED_NEW_AREA, PLAYER_ENTERING_WORLD, coalesced to 0.2 s;
+-- a timer for when the next trinket gets ready; GLOBAL_MOUSE_DOWN closes the menu.
+-- Settings: rotation, hover, mount, mountPvP, dawn, dawnSlot, chat, x, y, scale; per
+-- character: list13, list14, mount13, mount14, saved.
+local _, ns = ...
+local L = ns.L
+local Kit = ns.Kit
+local Flyout = ns.Flyout
+
+local module = ns.Register("GearboxTrinkets", L.TRINKETS_DESC, {
+    enabled = false,
+    rotation = true,
+    hover = false,
+    mount = true,
+    mountPvP = true,
+    dawn = "dungeons", -- "off", "dungeons" or "plaguelands" (the dungeons and both Plaguelands)
+    dawnSlot = 14,
+    chat = true,
+    list13 = {}, -- item IDs, in priority order (per character)
+    list14 = {},
+    mount13 = 0, -- the slot's own mount trinket, 0 = found by itself (per character)
+    mount14 = 0,
+    saved = {}, -- "mount13" etc. -> the item ID a place replaced (per character)
+    x = 0,
+    y = -180,
+    scale = 100,
+})
+if not module then return end
+
+module.title = L.TRINKETS_TITLE
+module.category = "character"
+module.perCharacter = { list13 = true, list14 = true, mount13 = true, mount14 = true, saved = true }
+
+module.options = {
+    { key = "rotation", name = L.TRINKETS_ROTATION, description = L.TRINKETS_ROTATION_DESC },
+    { key = "mount", name = L.TRINKETS_MOUNT, description = L.TRINKETS_MOUNT_DESC },
+    { key = "mountPvP", name = L.TRINKETS_MOUNT_PVP, description = L.TRINKETS_MOUNT_PVP_DESC, requires = "mount" },
+    { key = "dawn", name = L.TRINKETS_DAWN, description = L.TRINKETS_DAWN_DESC, choices = {
+        { "off", L.TRINKETS_DAWN_OFF }, { "dungeons", L.TRINKETS_DAWN_DUNGEONS }, { "plaguelands", L.TRINKETS_DAWN_PLAGUELANDS },
+    } },
+    { key = "dawnSlot", name = L.TRINKETS_DAWN_SLOT, description = L.TRINKETS_DAWN_SLOT_DESC, choices = {
+        { 13, L.TRINKETS_SLOT:format(1) }, { 14, L.TRINKETS_SLOT:format(2) },
+    }, shown = function(db) return db.dawn ~= "off" end },
+    { key = "hover", name = L.TRINKETS_HOVER, description = L.TRINKETS_HOVER_DESC, editMode = true },
+    Kit.Options.Chat(L.TRINKETS_CHAT_DESC),
+}
+
+local SLOTS = { 13, 14 } -- INVSLOT_TRINKET1, INVSLOT_TRINKET2
+local OTHER = { [13] = 14, [14] = 13 }
+local READY_WITHIN = 30 -- seconds: equipping starts a cooldown this long anyway
+local SIZE = Flyout.BUTTON -- the bar's buttons
+local BAR_GAP = 2 -- between them, the action bars' default padding
+local MENU = Flyout.BUTTON -- the menu's buttons, as big as the bar's
+
+-- Item IDs. Carrot on a Stick and The Desert Rose (Forever: mount speed in desert zones) as
+-- Forever's dungeon data lists them; the Commission is in the client's item table, the Seal and
+-- the Rune are Classic's IDs (not in the client's table of build 1.60.1.71542).
+local CARROT, DESERT_ROSE = 11122, 274648
+local AUTO_MOUNT = { { CARROT, 14 }, { DESERT_ROSE, 13 } } -- item, the slot it goes in
+local COMMISSION, SEAL, RUNE = 12846, 13209, 19812
+local DAWN = { [COMMISSION] = true, [SEAL] = true, [RUNE] = true }
+local CASTERS = { MAGE = true, WARLOCK = true, PRIEST = true }
+local DAWN_INSTANCES = { [289] = true, [329] = true } -- Scholomance, Stratholme (GetInstanceInfo)
+local PLAGUELANDS = { [1422] = true, [1423] = true } -- Western, Eastern (uiMapID)
+-- Night Watchman's Torch, held in a hand (item ID read in game, 2026-12-18).
+local TORCH_IDS = { [279887] = true }
+
+local bar, buttons = nil, {} -- slot -> secure button
+local menu, entries = nil, {}
+local queued = {} -- slot -> item ID chosen while it couldn't go on yet
+
+-- Reading the game ------------------------------------------------------------------------------
+
+local function worn(slot)
+    local id = GetInventoryItemID("player", slot)
+    return Kit.IsNumber(id) and id or nil
+end
+
+local function nameOf(id)
+    return C_Item.GetItemNameByID and C_Item.GetItemNameByID(id) or ("item:" .. id)
+end
+
+local function hasUse(id)
+    local _, spellID = C_Item.GetItemSpell(id)
+    return spellID ~= nil, spellID
+end
+
+local function isTrinket(id)
+    local _, _, _, equipLoc = C_Item.GetItemInfoInstant(id)
+    return equipLoc == "INVTYPE_TRINKET"
+end
+
+-- Seconds until the item's cooldown ends (0 when ready), or nil while the game won't say.
+local function remaining(id)
+    local start, duration = C_Item.GetItemCooldown(id)
+    if not (Kit.IsNumber(start) and Kit.IsNumber(duration)) then return nil end
+    if start <= 0 or duration <= 0 then return 0 end
+    return math.max(0, start + duration - GetTime())
+end
+
+-- Whether the effect the trinket's Use gives is still on the player.
+local function effectUp(id)
+    local _, spellID = hasUse(id)
+    local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+    if not (spellID and get) then return false end
+    local ok, aura = pcall(get, spellID)
+    return ok and aura ~= nil
+end
+
+-- The trinkets in the bags: item IDs in bag order, each once, and a set of them.
+local function bagTrinkets()
+    local list, set = {}, {}
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local id = C_Container.GetContainerItemID(bag, slot)
+            if id and not set[id] and isTrinket(id) then
+                set[id] = true
+                list[#list + 1] = id
+            end
+        end
+    end
+    return list, set
+end
+
+local function holdingTorch()
+    for _, slot in ipairs({ 16, 17 }) do
+        local id = worn(slot)
+        if id and TORCH_IDS[id] then return true end
+    end
+    return false
+end
+
+-- Something the game would refuse a swap for, or that a swap would spoil.
+local function busy()
+    return InCombatLockdown() or UnitIsDeadOrGhost("player") or UnitCastingInfo("player") ~= nil
+        or UnitChannelInfo("player") ~= nil or GetCursorInfo() ~= nil
+        or (SpellIsTargeting and SpellIsTargeting()) or false
+end
+
+local function listOf(slot)
+    return module.db["list" .. slot]
+end
+
+local function position(list, id)
+    for i, v in ipairs(list) do
+        if v == id then return i end
+    end
+end
+
+-- Places ------------------------------------------------------------------------------------------
+
+-- slot -> its mount trinket, for the trinkets the player has (worn or in the bags).
+local function mountTrinkets(have)
+    local out, used = {}, {}
+    for _, slot in ipairs(SLOTS) do
+        local own = module.db["mount" .. slot]
+        if own ~= 0 and have[own] then
+            out[slot], used[own] = own, true
+        end
+    end
+    for _, pair in ipairs(AUTO_MOUNT) do
+        local id, slot = pair[1], pair[2]
+        if have[id] and not used[id] then
+            if out[slot] then slot = OTHER[slot] end
+            if not out[slot] then out[slot], used[id] = id, true end
+        end
+    end
+    return out
+end
+
+local function onMount()
+    if not (module.db.mount and IsMounted()) then return false end
+    if not module.db.mountPvP then
+        local _, kind = IsInInstance()
+        if kind == "pvp" or kind == "arena" then return false end
+    end
+    return true
+end
+
+local function inDawnPlace()
+    local where = module.db.dawn
+    if where == "off" then return false end
+    local _, _, _, _, _, _, _, instanceID = GetInstanceInfo()
+    if DAWN_INSTANCES[instanceID] then return true end
+    if where == "plaguelands" and C_Map and C_Map.GetBestMapForUnit then
+        return PLAGUELANDS[C_Map.GetBestMapForUnit("player")] == true
+    end
+    return false
+end
+
+-- The best Argent Dawn trinket the player has, or nil.
+local function dawnTrinket(have)
+    local _, class = UnitClass("player")
+    local order = CASTERS[class] and { RUNE, SEAL, COMMISSION } or { SEAL, RUNE, COMMISSION }
+    for _, id in ipairs(order) do
+        if have[id] then return id end
+    end
+end
+
+-- Swapping ----------------------------------------------------------------------------------------
+
+local refresh -- below: redraws the bar and an open menu
+
+local function equip(slot, id)
+    C_Item.EquipItemByName(id, slot)
+end
+
+-- The player picked `id` for `slot`.
+local function choose(slot, id)
+    if worn(slot) == id then
+        queued[slot] = nil
+    elseif busy() then
+        queued[slot] = id
+        module:Print(L.TRINKETS_QUEUED:format(nameOf(id)))
+    else
+        queued[slot] = nil
+        equip(slot, id)
+    end
+    refresh()
+end
+
+-- What the rotation puts in `slot` now, or nil and the seconds until it might. Never one in
+-- `taken` (worn, going on elsewhere, or held by a place).
+local function pick(slot, bags, taken)
+    local list = listOf(slot)
+    if #list == 0 then return nil end
+    local wornID = worn(slot)
+    local pos = wornID and position(list, wornID)
+    local limit -- only trinkets above this place on the list
+    if wornID then
+        local use = hasUse(wornID)
+        local left = use and remaining(wornID)
+        if use and left and left > READY_WITHIN and not effectUp(wornID) then
+            limit = nil -- spent: anything on the list
+        elseif pos and not use then
+            limit = pos -- a filler: gives way to a ready one above it
+        else
+            return nil
+        end
+    end
+    local wait
+    for i, id in ipairs(list) do
+        if limit and i >= limit then break end
+        if id ~= wornID and bags[id] and not taken[id] then
+            local left = remaining(id)
+            if left and left <= READY_WITHIN then return id end
+            if left then wait = math.min(wait or math.huge, left - READY_WITHIN) end
+        end
+    end
+    return nil, wait
+end
+
+-- A place (`key` "mount" or "dawn") wants `id` in `slot`: put it on, remembering what it replaced.
+-- Returns whether the slot is the place's now.
+local letGo = {} -- "mount13" etc. -> true: the player took that slot back until the place ends
+
+local function hold(key, slot, id, bags, taken)
+    local saved, k = module.db.saved, key .. slot
+    if letGo[k] then return false end
+    local current = worn(slot)
+    if current == id then
+        taken[id] = true
+        return true
+    end
+    if saved[k] and current ~= saved[k] and current ~= nil then
+        -- The player put something else on while the place applied: theirs now.
+        saved[k], letGo[k] = nil, true
+        return false
+    end
+    if not (bags[id] and not taken[id]) then return false end
+    if not saved[k] then saved[k] = current or 0 end
+    equip(slot, id)
+    taken[id] = true
+    return true
+end
+
+-- The place no longer applies: its trinket off, the one it replaced back on.
+local function release(key, slot, placeIDs, bags, taken)
+    local saved, k = module.db.saved, key .. slot
+    letGo[k] = nil
+    local back = saved[k]
+    if back == nil then return end
+    local current = worn(slot)
+    if not (current and placeIDs[current]) then
+        saved[k] = nil -- the player changed it meanwhile
+        return
+    end
+    if back ~= 0 and (bags[back] or worn(OTHER[slot]) == back) and not taken[back] then
+        equip(slot, back)
+        taken[back] = true
+        saved[k] = nil
+    elseif back == 0 or not (bags[back] or worn(OTHER[slot]) == back) then
+        saved[k] = nil -- nothing to give back
+    end
+end
+
+local recheck = Kit.Timer(module)
+local tick -- below
+
+local function rotate()
+    if busy() then return end
+    local _, bags = bagTrinkets()
+    local taken, nextCheck = {}, nil
+    -- The other slot's trinket can't go on here, and neither can one going on there.
+    for _, slot in ipairs(SLOTS) do
+        local id = worn(slot)
+        if id then taken[id] = true end
+    end
+    for _, slot in ipairs(SLOTS) do
+        local id = queued[slot]
+        if id then
+            queued[slot] = nil
+            if worn(slot) ~= id and (bags[id] or worn(OTHER[slot]) == id) then
+                equip(slot, id)
+                taken[id] = true
+            end
+        end
+    end
+    if holdingTorch() then return end
+
+    -- What the player has, worn or carried, for the places.
+    local have = {}
+    for id in pairs(bags) do have[id] = true end
+    for _, slot in ipairs(SLOTS) do
+        local id = worn(slot)
+        if id then have[id] = true end
+    end
+    local held = {} -- slot -> true while a place owns it
+    local mounts = mountTrinkets(have)
+    local mountIDs = {}
+    for _, id in pairs(mounts) do mountIDs[id] = true end
+    mountIDs[CARROT], mountIDs[DESERT_ROSE] = true, true
+
+    local mounted = onMount()
+    for _, slot in ipairs(SLOTS) do
+        local id = mounted and mounts[slot]
+        if id then
+            if hold("mount", slot, id, bags, taken) then held[slot] = true end
+        else
+            release("mount", slot, mountIDs, bags, taken)
+        end
+    end
+    if mounted then return end -- the rest waits until the player is on foot
+
+    local dawnSlot = module.db.dawnSlot
+    local dawnID = inDawnPlace() and dawnTrinket(have)
+    if dawnID and not held[dawnSlot] then
+        if hold("dawn", dawnSlot, dawnID, bags, taken) then held[dawnSlot] = true end
+    end
+    for _, slot in ipairs(SLOTS) do
+        if not (dawnID and slot == dawnSlot) then release("dawn", slot, DAWN, bags, taken) end
+    end
+    if dawnID then taken[dawnID] = true end
+
+    if module.db.rotation then
+        for _, slot in ipairs(SLOTS) do
+            if not held[slot] then
+                local id, wait = pick(slot, bags, taken)
+                if id then
+                    equip(slot, id)
+                    taken[id] = true
+                    module:Print(L.TRINKETS_ROTATED:format(nameOf(id)))
+                elseif wait then
+                    nextCheck = math.min(nextCheck or wait, wait)
+                end
+            end
+        end
+    end
+    if nextCheck then recheck:Start(math.max(1, nextCheck + 0.1), tick) end
+end
+
+tick = function()
+    rotate()
+    refresh()
+end
+
+local tickSoon = Kit.Coalesce(tick, 0.2, module)
+
+-- The bar -----------------------------------------------------------------------------------------
+
+local openMenu, closeMenu, markSlots -- below
+
+-- Edit Mode moves `anchor`, a plain frame of the bar's size; the secure bar gets the same numbers
+-- rather than an anchor to it: anchoring a secure frame to another makes that one protected, and
+-- Edit Mode can't move protected frames. Out of combat only for the bar.
+local anchor
+
+local function place()
+    if not anchor then return end
+    local scale, x, y = module.db.scale / 100, module.db.x, module.db.y
+    anchor:SetScale(scale)
+    Kit.EditMode.Place(anchor, x, y)
+    Kit.AfterCombat(function()
+        if not bar then return end
+        bar:SetScale(scale)
+        bar:ClearAllPoints()
+        bar:SetPoint("CENTER", UIParent, "CENTER", x / scale, y / scale)
+    end)
+end
+
+-- While Edit Mode is open the bar follows its box as it is dragged: Edit Mode moves only the anchor
+-- and reports the spot when the drag ends. Both have the same scale, so the anchor's center is
+-- the bar's center in the bar's own units. Edit Mode never opens in combat.
+local followAt
+
+local function follow()
+    local x, y = anchor:GetCenter()
+    if not x or (followAt and followAt[1] == x and followAt[2] == y) or InCombatLockdown() then return end
+    followAt = { x, y }
+    bar:ClearAllPoints()
+    bar:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+end
+
+local function onEditMode(active)
+    followAt = nil
+    anchor:SetScript("OnUpdate", active and follow or nil)
+    if not active then place() end
+end
+
+local function setCooldown(cooldown, id)
+    if not cooldown then return end
+    local start, duration, enable = 0, 0, true
+    if id then start, duration, enable = C_Item.GetItemCooldown(id) end
+    if Kit.IsNumber(start) and Kit.IsNumber(duration) and enable and start > 0 and duration > 0 then
+        cooldown:SetCooldown(start, duration)
+    else
+        cooldown:Clear()
+    end
+end
+
+local function createBar()
+    anchor = CreateFrame("Frame", nil, UIParent)
+    anchor:SetSize(#SLOTS * SIZE + (#SLOTS - 1) * BAR_GAP, SIZE)
+    bar = CreateFrame("Frame", "ForeverGearboxTrinketBar", UIParent)
+    bar:SetSize(#SLOTS * SIZE + (#SLOTS - 1) * BAR_GAP, SIZE)
+    bar:SetClampedToScreen(true)
+    for i, slot in ipairs(SLOTS) do
+        local button = Flyout.Button(bar, SIZE)
+        button:SetPoint("LEFT", (i - 1) * (SIZE + BAR_GAP), 0)
+        button.slot = slot
+        -- Left click uses the worn trinket; the right button has no secure action.
+        button:SetAttribute("type1", "item")
+        button:SetAttribute("item", tostring(slot))
+        button:SetScript("PostClick", function(self, mouse)
+            self:SetChecked(queued[self.slot] ~= nil)
+            if mouse == "RightButton" then
+                if menu and menu:IsShown() and menu.slot == self.slot then closeMenu() else openMenu(self, true) end
+            end
+        end)
+        button:SetScript("OnEnter", function(self)
+            if module.db.hover then openMenu(self, false) end
+            if GameTooltip:IsForbidden() then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            if worn(self.slot) then
+                GameTooltip:SetInventoryItem("player", self.slot)
+            else
+                GameTooltip:SetText(L.TRINKETS_SLOT:format(i))
+            end
+            ns.Hint(GameTooltip, L.TRINKETS_HINT_SLOT)
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave", GameTooltip_Hide)
+        buttons[slot] = button
+    end
+    markSlots()
+end
+
+local function drawBar()
+    if not bar then return end
+    for _, slot in ipairs(SLOTS) do
+        local button, id = buttons[slot], worn(slot)
+        button.icon:SetTexture(id and C_Item.GetItemIconByID(id) or nil)
+        Flyout.SetUsable(button, id ~= nil)
+        setCooldown(button.cooldown, id)
+        button:SetChecked(queued[slot] ~= nil)
+    end
+end
+
+-- The menu ----------------------------------------------------------------------------------------
+
+local function toggleMount(slot, id)
+    local key = "mount" .. slot
+    if module.db[key] == id then
+        module.db[key] = 0
+        module:Print(L.TRINKETS_MOUNT_OFF:format(nameOf(id), L.TRINKETS_SLOT:format(slot - 12)))
+    else
+        module.db[key] = id
+        if module.db["mount" .. OTHER[slot]] == id then module.db["mount" .. OTHER[slot]] = 0 end
+        module:Print(L.TRINKETS_MOUNT_ON:format(nameOf(id), L.TRINKETS_SLOT:format(slot - 12)))
+    end
+end
+
+local function toggleList(slot, id)
+    local list = listOf(slot)
+    local pos = position(list, id)
+    if pos then
+        table.remove(list, pos)
+        module:Print(L.TRINKETS_REMOVED:format(nameOf(id), L.TRINKETS_SLOT:format(slot - 12)))
+    else
+        list[#list + 1] = id
+        module:Print(L.TRINKETS_ADDED:format(nameOf(id), #list, L.TRINKETS_SLOT:format(slot - 12)))
+    end
+end
+
+local function entry(i)
+    local button = entries[i]
+    if button then return button end
+    button = CreateFrame("CheckButton", nil, menu, "ActionButtonTemplate")
+    button:SetSize(MENU, MENU)
+    button:SetFrameLevel(menu:GetFrameLevel() + 2)
+    button:RegisterForClicks("LeftButtonUp")
+    button.rank = button:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    button.rank:SetPoint("TOPLEFT", 3, -3)
+    button.mount = button:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    button.mount:SetPoint("BOTTOMRIGHT", -3, 3)
+    button:SetScript("OnClick", function(self)
+        self:SetChecked(false)
+        local slot = menu.slot
+        if IsAltKeyDown() then
+            toggleList(slot, self.itemID)
+            tickSoon()
+            refresh()
+        elseif IsControlKeyDown() then
+            toggleMount(slot, self.itemID)
+            tickSoon()
+            refresh()
+        else
+            closeMenu()
+            choose(slot, self.itemID)
+        end
+    end)
+    button:SetScript("OnEnter", function(self)
+        if GameTooltip:IsForbidden() then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetItemByID(self.itemID)
+        ns.Hint(GameTooltip, L.TRINKETS_HINT_ENTRY)
+        ns.Hint(GameTooltip, L.TRINKETS_HINT_MOUNT)
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", GameTooltip_Hide)
+    entries[i] = button
+    return button
+end
+
+-- What the menu for `slot` lists: that slot's rotation first, in its order, then the rest.
+local function choices(slot)
+    local bags = bagTrinkets()
+    local out, seen = {}, {}
+    local function add(id)
+        if id and not seen[id] then
+            seen[id] = true
+            out[#out + 1] = id
+        end
+    end
+    local present = {}
+    for _, id in ipairs(bags) do present[id] = true end
+    local other = worn(OTHER[slot])
+    if other then present[other] = true end
+    for _, id in ipairs(listOf(slot)) do
+        if present[id] then add(id) end
+    end
+    for _, id in ipairs(bags) do add(id) end
+    add(other)
+    return out
+end
+
+local function drawMenu()
+    if not (menu and menu:IsShown()) then return end
+    local slot = menu.slot
+    local list = choices(slot)
+    if #list == 0 then return closeMenu() end
+    local direction = menu.direction or "UP"
+    Flyout.SetDirection(menu.background, direction, MENU)
+    menu:SetSize(Flyout.LineSize(#list, direction, MENU))
+    Flyout.SetCount(menu.background, #list)
+    local rotation = listOf(slot)
+    local have = {}
+    for _, id in ipairs(list) do have[id] = true end
+    for _, s in ipairs(SLOTS) do
+        local id = worn(s)
+        if id then have[id] = true end
+    end
+    local mountID = mountTrinkets(have)[slot]
+    for i, id in ipairs(list) do
+        local button = entry(i)
+        button.itemID = id
+        button:ClearAllPoints()
+        button:SetPoint(Flyout.LinePoint(i, direction, MENU))
+        button.icon:SetTexture(C_Item.GetItemIconByID(id))
+        setCooldown(button.cooldown, id)
+        local pos = position(rotation, id)
+        button.rank:SetText(pos and tostring(pos) or "")
+        button.mount:SetText(mountID == id and L.TRINKETS_MOUNT_MARK or "")
+        button:SetChecked(queued[slot] == id)
+        button:Show()
+    end
+    for i = #list + 1, #entries do entries[i]:Hide() end
+end
+
+openMenu = function(button, asked)
+    if not menu then
+        menu = CreateFrame("Frame", "ForeverGearboxTrinketMenu", UIParent)
+        tinsert(UISpecialFrames, "ForeverGearboxTrinketMenu") -- Escape closes it
+        menu:SetFrameStrata("DIALOG")
+        menu:SetClampedToScreen(true)
+        menu.background = Flyout.Strip(menu)
+        -- Opened by hovering, it closes once the mouse is off both the bar and the menu.
+        menu:SetScript("OnUpdate", function(self, elapsed)
+            self.idle = (self.idle or 0) + elapsed
+            if self.idle < 0.3 then return end
+            self.idle = 0
+            if self.hovered and not self:IsMouseOver() and not (bar and bar:IsMouseOver()) then closeMenu() end
+        end)
+        menu:Hide()
+        menu:SetScript("OnShow", function() markSlots() end)
+        menu:SetScript("OnHide", function() markSlots() end)
+    end
+    if #choices(button.slot) == 0 then
+        if asked then ns.Refuse(L.TRINKETS_NONE) end
+        return closeMenu()
+    end
+    menu.slot, menu.hovered, menu.idle = button.slot, not asked, 0
+    -- Up from a bar near the bottom of the screen, down near the top, sideways in between.
+    menu.direction = Flyout.DirectionFor(button)
+    Flyout.Attach(menu, button, menu.direction)
+    menu:Show()
+    markSlots() -- also when it moves from one slot to the other while shown
+    drawMenu()
+end
+
+closeMenu = function()
+    if menu then menu:Hide() end
+end
+
+-- A slot shows the open border while its menu is open, as an action button with a flyout does.
+markSlots = function()
+    for _, slot in ipairs(SLOTS) do
+        local button = buttons[slot]
+        if button then Flyout.MarkOpener(button, menu and menu.direction or "UP", menu ~= nil and menu:IsShown() and menu.slot == slot) end
+    end
+end
+
+refresh = function()
+    drawBar()
+    drawMenu()
+end
+
+-- Turning on and off --------------------------------------------------------------------------------
+
+module.actions = {
+    { name = L.TRINKETS_CLEAR, button = L.TRINKETS_CLEAR_BUTTON, description = L.TRINKETS_CLEAR_DESC,
+      fn = function()
+          wipe(listOf(13))
+          wipe(listOf(14))
+          module:Print(L.TRINKETS_CLEARED)
+          refresh()
+      end },
+}
+
+module.Pick = pick -- for the checks
+module.Rotate = rotate
+module.Choose = choose
+module.OpenMenu = function(slot) if buttons[slot] then openMenu(buttons[slot], true) end end
+module.Entries = entries
+module.Buttons = buttons
+module.TORCH_IDS = TORCH_IDS
+
+module.OnEnable = function(self)
+    Kit.AfterCombat(function()
+        if not module.enabled then return end
+        if not bar then createBar() end
+        place()
+        bar:Show()
+        Kit.EditMode.Register(module, anchor, L.TRINKETS_TITLE, place, onEditMode)
+        refresh()
+    end)
+    for _, event in ipairs({ "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED",
+        "PLAYER_REGEN_ENABLED", "PLAYER_MOUNT_DISPLAY_CHANGED", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }) do
+        if Kit.HasEvent(event) then self:On(event, tickSoon) end
+    end
+    self:OnUnit("UNIT_AURA", { "player" }, tickSoon)
+    for _, event in ipairs({ "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_CHANNEL_STOP" }) do
+        if Kit.HasEvent(event) then self:OnUnit(event, { "player" }, tickSoon) end
+    end
+    -- A click anywhere but the menu or the bar closes the menu, as Blizzard's flyouts do.
+    self:On("GLOBAL_MOUSE_DOWN", function()
+        if not (menu and menu:IsShown()) then return end
+        if menu:IsMouseOver() or (bar and bar:IsMouseOver()) then return end
+        closeMenu()
+    end)
+    tickSoon()
+end
+
+module.OnDisable = function()
+    wipe(queued)
+    closeMenu()
+    Kit.AfterCombat(function()
+        if bar and not module.enabled then bar:Hide() end
+    end)
+end
+
+module.OnOptionChanged = function(_, key)
+    if key == "hover" then closeMenu() end
+    if key ~= "hover" and key ~= "chat" then tickSoon() end
+end

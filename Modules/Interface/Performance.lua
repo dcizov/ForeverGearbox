@@ -28,7 +28,7 @@ local module = ns.Register("ExtrasPerformance", L.PERF_DESC, {
     colors = true,       -- threshold colors; plain white when off
     vertical = false,    -- the numbers in a column instead of a row
     mouseover = false,   -- transparent until the mouse is over it
-    background = true,   -- the tooltip box behind the text
+    background = false,  -- the tooltip box behind the text (off: plain text, as the game's Ctrl+R framerate)
     mouse = true,        -- tooltip on hover
     x = 0,               -- x, y, scale: Edit Mode position and size
     y = 360,
@@ -42,21 +42,21 @@ module.title = ns.Title(L.PERF_TITLE)
 module.category = "interface"
 
 module.options = {
-    { key = "fps", editMode = true, name = L.PERF_FPS, description = L.PERF_FPS_DESC },
-    { key = "latency", editMode = true, name = L.PERF_LATENCY, description = L.PERF_LATENCY_DESC,
+    { key = "fps", name = L.PERF_FPS, description = L.PERF_FPS_DESC },
+    { key = "latency", name = L.PERF_LATENCY, description = L.PERF_LATENCY_DESC,
       choices = { { "world", L.PERF_WORLD }, { "home", L.PERF_HOME }, { "both", L.PERF_BOTH },
                   { "off", L.PERF_OFF } } },
     { key = "show", name = L.PERF_SHOW, description = L.PERF_SHOW_DESC,
       choices = { { "always", L.PERF_SHOW_ALWAYS }, { "combat", L.PERF_SHOW_COMBAT },
                   { "noCombat", L.PERF_SHOW_NOCOMBAT }, { "bad", L.PERF_SHOW_BAD } } },
-    { key = "mouseover", editMode = true, name = L.PERF_MOUSEOVER, description = L.PERF_MOUSEOVER_DESC },
+    { key = "mouseover", name = L.PERF_MOUSEOVER, description = L.PERF_MOUSEOVER_DESC },
     { key = "fpsWarn", advanced = true, name = L.PERF_FPS_WARN, description = L.PERF_FPS_WARN_DESC, min = 10, max = 120, step = 5 },
     { key = "msWarn", advanced = true, name = L.PERF_MS_WARN, description = L.PERF_MS_WARN_DESC, min = 50, max = 500, step = 25 },
     { key = "every", advanced = true, name = L.PERF_EVERY, description = L.PERF_EVERY_DESC, min = 0.5, max = 5, step = 0.5 },
     { key = "units", advanced = true, name = L.PERF_UNITS, description = L.PERF_UNITS_DESC },
     { key = "colors", advanced = true, name = L.PERF_COLORS, description = L.PERF_COLORS_DESC },
     { key = "vertical", editMode = true, advanced = true, name = L.PERF_VERTICAL, description = L.PERF_VERTICAL_DESC },
-    { key = "background", editMode = true, advanced = true, name = L.PERF_BACKGROUND, description = L.PERF_BACKGROUND_DESC },
+    { key = "background", advanced = true, name = L.PERF_BACKGROUND, description = L.PERF_BACKGROUND_DESC },
     { key = "mouse", name = L.PERF_MOUSE, description = L.PERF_MOUSE_DESC },
 }
 
@@ -253,13 +253,10 @@ local function onEnter(self)
 end
 
 local function create()
-    -- Blizzard's tooltip box. pcall because a client without the
-    -- template errors in CreateFrame; the fallback draws a similar box (ns.Flyout.Box).
+    -- Blizzard's tooltip box. pcall because a client without the template errors in CreateFrame;
+    -- there the text goes without a box.
     local ok, box = pcall(CreateFrame, "Button", nil, UIParent, "TooltipBackdropTemplate")
-    if not (ok and box) then
-        box = CreateFrame("Button", nil, UIParent)
-        ns.Flyout.Box(box)
-    end
+    if not (ok and box) then box = CreateFrame("Button", nil, UIParent) end
     frame = box
     -- Every region created so far belongs to the box, so this list is what `background` toggles.
     -- The text is created later, in a child frame, and is never in it.

@@ -19,7 +19,7 @@ check(petbar and petbar._shown and petbar.buttons[1]._attr.macrotext == "/cast F
   and petbar.buttons[2]._attr.macrotext == "/cast Feed Pet\n/use item:117" and not petbar.buttons[3]._shown,
   "pet food: two foods, each once, cast Feed Pet then use the food")
 check(petbar.buttons[1]._attr.useOnKeyDown == false, "a food button acts on the release even with cast on key down on")
-check(petbar.buttons[1]._template == ns.Flyout.SMALL_TEMPLATE and petbar.buttons[1]._w == 30, "pet food: small buttons, as Blizzard's flyouts")
+check(petbar.buttons[1]._template == ns.Flyout.TEMPLATE and petbar.buttons[1]._w == 45 and petbar.opener, "pet food: action-bar-sized buttons, the open border round the happiness icon")
 petbar._mouse = true; fire("GLOBAL_MOUSE_DOWN", "LeftButton"); check(petbar._shown, "pet food: a click on the row keeps it open")
 petbar._mouse = false; overlay._mouse = false; fire("GLOBAL_MOUSE_DOWN", "LeftButton"); check(not petbar._shown, "pet food: a click elsewhere closes it")
 overlay._scripts.OnClick(overlay)

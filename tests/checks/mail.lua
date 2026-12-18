@@ -5,7 +5,7 @@ check(mb and mb.category == "items" and option(mb, "goldButton") and option(mb, 
 function mailControls()
   local button, text
   for _, f in ipairs(FRAMES) do
-    if f._parent == InboxFrame and f.icon then button = f end
+    if f._parent == InboxFrame and f._template == "UIPanelButtonTemplate" then button = f end
   end
   return button
 end

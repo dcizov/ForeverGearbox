@@ -3,8 +3,8 @@
 --   * dropping a spell, item, mount or macro onto the strip (append) or onto a button (insert);
 --   * dragging a button to reorder it, or off the strip to remove it;
 --   * right-clicking a button to remove it.
--- Edits are written as #/cast spell:ID, #/use item:ID or #/macro Name lines into MacroFrameText,
--- then saved with MacroFrame:SaveMacro(), exactly as typing and pressing Save would.
+-- Edits are written as #/cast spell:ID, #/use item:ID or #/macro Name lines and saved with
+-- EditMacro; the macro window shows the new text by itself (UPDATE_MACROS).
 --
 -- Depends on Drawers.lua (ns.Drawers) for parsing and limits; loads after it. Only MacroFrameText's
 -- contents and addon-owned frames are changed; MacroFrame is only hooked (HookScript), never
@@ -88,17 +88,27 @@ local function text()
     return MacroFrameText and MacroFrameText:GetText() or ""
 end
 
--- Writes the new body into MacroFrameText and saves it so Drawers.lua rebuilds via UPDATE_MACROS.
--- Rejects bodies that would exceed MAX_BODY once the /click line is appended (99 is a stand-in
--- for the widest handler index). Saving is skipped in combat; the text stays pending in the window.
+-- The selected macro's index for EditMacro, read from the macro window (reads only), or nil.
+local function selectedMacro()
+    local ok, index = pcall(MacroFrame.GetSelectedIndex, MacroFrame)
+    local base = MacroFrame.macroBase
+    if ok and type(index) == "number" and type(base) == "number" then return base + index end
+end
+
+-- Saves the new body with EditMacro; the macro window reloads its text itself on UPDATE_MACROS
+-- (MacroFrameMixin:OnEvent), and Drawers.lua rebuilds then. The window's text box and its Save
+-- are never touched from here: writing them made the macro window's state ours (taint audit,
+-- 2026-12-18). Rejects bodies that would exceed MAX_BODY once the /click line is appended (99 is
+-- a stand-in for the widest handler index). Not in combat: EditMacro is blocked there.
 local function commit(header, entries, others)
     local body = join(header, entries, others)
     if #Drawers.WithClick(body, 99) > Drawers.MAX_BODY then
         ns.Say(module, L.DRAWERS_EDITOR_TOO_LONG)
         return false
     end
-    MacroFrameText:SetText(body) -- Blizzard's OnTextChanged handler marks the macro as modified
-    if MacroFrame.SaveMacro and not InCombatLockdown() then MacroFrame:SaveMacro() end
+    local index = selectedMacro()
+    if InCombatLockdown() or not index then return false end
+    EditMacro(index, nil, nil, body)
     return true
 end
 
@@ -256,7 +266,10 @@ local function create()
     strip:SetPoint("TOPRIGHT", MacroFrame, "BOTTOMRIGHT", 0, -2)
     strip:SetHeight(60)
     strip:EnableMouse(true)
-    Flyout.Box(strip)
+    -- The macro window's own text box (MacroFrameTextBackground) is a TooltipBackdropTemplate.
+    local box = CreateFrame("Frame", nil, strip, "TooltipBackdropTemplate")
+    box:SetAllPoints()
+    box:SetFrameLevel(strip:GetFrameLevel())
     strip:SetScript("OnReceiveDrag", function() receive() end)
     strip:SetScript("OnMouseUp", function() if GetCursorInfo() then receive() end end)
     strip:Hide()

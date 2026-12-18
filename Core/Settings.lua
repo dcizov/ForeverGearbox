@@ -26,7 +26,8 @@
 -- wide, ForeverGearboxDB.advanced). `shown(db)` hides an option while it answers false. Options
 -- and buttons are greyed out while the module is off, and an option while the one it `requires`
 -- is off. `section` isn't used here; `editMode = true` also lists an option in the module's Edit
--- Mode dialog (Core/Mover.lua).
+-- Mode dialog (Core/Mover.lua): only how the frame is arranged (rows, growth, orientation), as
+-- Blizzard's own Edit Mode settings; style and content stay on the page alone.
 local _, ns = ...
 local L = ns.L
 

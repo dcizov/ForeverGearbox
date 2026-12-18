@@ -9,8 +9,14 @@
 -- nothing is picked, the dialog is hidden and the keyboard is the game's again. Only one frame is
 -- picked at a time: picking ours clears Blizzard's selection (ClearSelectedSystem, out of combat
 -- only, where it runs through Blizzard's secure delegate), picking one of Blizzard's lets go of ours
--- (post-hooks on SelectSystem / SetSelectedSystem, installed once the manager exists). Combat
--- starting lets go and stops a drag. A click also opens a settings dialog beside it, in the look of Blizzard's
+-- (post-hooks on SelectSystem / SetSelectedSystem, installed once the manager exists). Other
+-- addons' Edit Mode boxes keep a selection of their own that Blizzard's manager doesn't know of, so
+-- a click anywhere but on our box, our dialog, an open menu or the Edit Mode window
+-- (GLOBAL_MOUSE_DOWN, while Edit Mode is open; GetMouseFoci says what was clicked) lets go of ours
+-- too; a click on the empty world keeps it, as Blizzard's does. Combat starting lets go and stops
+-- a drag. Our boxes are as bright as Blizzard's: while Edit Mode is open, the alpha of a shown
+-- Blizzard box's pieces (a system frame's `Selection`, read only) is copied onto ours a few times
+-- a second, so an addon that dims or hides Blizzard's boxes dims or hides ours too. A click also opens a settings dialog beside it, in the look of Blizzard's
 -- own (EditModeSystemSettingsDialog, Blizzard_EditMode/Shared/EditModeDialogs.xml): the frame's
 -- name, Scale, the module's options marked `editMode = true`, and Reset Position. It is built from
 -- the same stock pieces (DialogBorderTranslucentTemplate, MinimalSliderWithSteppersTemplate,
@@ -114,6 +120,15 @@ local function hasLook(kit)
 end
 
 local selected -- the info whose box is picked (gold), or nil
+local glow = 1  -- how bright our boxes are: Blizzard's boxes' alpha, read while Edit Mode is open
+
+local function dim(box)
+    for piece in pairs(LAYOUT) do
+        local texture = box[piece]
+        if type(texture) == "table" and texture.SetAlpha then texture:SetAlpha(glow) end
+    end
+    if box.tint then box.tint:SetAlpha(glow) end
+end
 
 local function look(info, picked)
     local box = info.box
@@ -129,9 +144,35 @@ local function look(info, picked)
         if picked then box.tint:SetColorTexture(1, 0.82, 0, 0.3) else box.tint:SetColorTexture(0.25, 0.55, 1, 0.3) end
     end
     box.text:SetShown(picked or box:IsMouseOver())
+    dim(box)
 end
 
-local selecting = false -- true while we clear Blizzard's selection, so our hook ignores it
+-- The alpha of the first shown Blizzard Edit Mode box, or nil when none shows.
+local function blizzardGlow()
+    local manager = EditModeManagerFrame
+    local systems = manager and manager.registeredSystemFrames
+    if type(systems) ~= "table" then return nil end
+    for _, system in ipairs(systems) do
+        local selection = type(system) == "table" and system.Selection
+        if type(selection) == "table" and selection.IsShown and selection:IsShown() then
+            for _, piece in ipairs({ "Center", "TopEdge", "TopLeftCorner" }) do
+                local texture = selection[piece]
+                if type(texture) == "table" and texture.GetAlpha then return texture:GetAlpha() end
+            end
+        end
+    end
+    return nil
+end
+
+local function followGlow()
+    local alpha = blizzardGlow()
+    if not alpha or math.abs(alpha - glow) < 0.01 then return end
+    glow = alpha
+    for _, info in pairs(registered) do
+        if info.box then dim(info.box) end
+    end
+end
+
 local inCombat = false  -- from PLAYER_REGEN_*: InCombatLockdown() is still false in REGEN_DISABLED
 local downKeys = {}     -- keys held over the dialog, for Shift (cleared when it hides)
 
@@ -147,15 +188,10 @@ local function pick(info)
     local before = selected
     selected = info
     if before and before.box then look(before, false) end
-    if info then
-        look(info, true)
-        local manager = EditModeManagerFrame
-        if manager and manager.ClearSelectedSystem and not InCombatLockdown() then
-            selecting = true
-            pcall(manager.ClearSelectedSystem, manager)
-            selecting = false
-        end
-    end
+    -- Blizzard's own selection is left as it is: calling EditModeManagerFrame:ClearSelectedSystem
+    -- from here ran Edit Mode's code tainted, and its systems then failed on secret values "while
+    -- execution tainted by ForeverGearbox" (the Cooldown Manager, logged 2026-12-12, 431 times).
+    if info then look(info, true) end
     refreshDialog(true)
 end
 
@@ -405,6 +441,11 @@ function EditMode.Dialog()
     return dialog
 end
 
+-- How bright our boxes are now (Blizzard's boxes' alpha); for the checks.
+function EditMode.Glow()
+    return glow
+end
+
 -- Shows the dialog for the picked frame, or hides it. `place`: put it beside the frame, on the side
 -- with more room (a new pick); otherwise it stays where it is.
 function refreshDialog(place)
@@ -473,7 +514,7 @@ local function install()
     for _, name in ipairs({ "SelectSystem", "SetSelectedSystem" }) do
         if type(manager[name]) == "function" then
             hooksecurefunc(manager, name, function()
-                if not selecting then pick(nil) end
+                pick(nil)
             end)
         end
     end
@@ -510,8 +551,55 @@ function EditMode.Unregister(frame)
     show(info, false)
 end
 
+-- Whether `frame` is `root` or inside it.
+local function within(frame, root)
+    local seen = 0
+    while frame and seen < 50 do
+        if frame == root then return true end
+        frame = frame.GetParent and frame:GetParent() or nil
+        seen = seen + 1
+    end
+    return false
+end
+
+-- A click while one of ours is picked: on something that isn't ours, another box (another addon's,
+-- or one of Blizzard's frames) takes over, so ours lets go.
+local function clickedElsewhere()
+    if not selected then return end
+    local manager = Menu and Menu.GetManager and Menu.GetManager()
+    local menu = manager and manager.GetOpenMenu and manager:GetOpenMenu()
+    if menu and menu.IsMouseOver and menu:IsMouseOver() then return end
+    local foci = GetMouseFoci and GetMouseFoci() or {}
+    local focus = foci[1]
+    if focus == nil or focus == WorldFrame then return end
+    if within(focus, dialog) or within(focus, EditModeManagerFrame) then return end
+    for _, info in pairs(registered) do
+        if info.box and within(focus, info.box) then return end
+    end
+    pick(nil)
+end
+
+local watcher -- the event frame, below
+
+local GLOW_EVERY = 0.25 -- seconds between looks at Blizzard's boxes while Edit Mode is open
+
 local function each(on)
     active = on
+    if watcher then
+        if on then watcher:RegisterEvent("GLOBAL_MOUSE_DOWN") else watcher:UnregisterEvent("GLOBAL_MOUSE_DOWN") end
+        if on then
+            followGlow()
+            local since = 0
+            watcher:SetScript("OnUpdate", function(_, elapsed)
+                since = since + elapsed
+                if since < GLOW_EVERY then return end
+                since = 0
+                followGlow()
+            end)
+        else
+            watcher:SetScript("OnUpdate", nil)
+        end
+    end
     for _, info in pairs(registered) do
         if info.live then show(info, on) end
     end
@@ -525,10 +613,14 @@ end
 install()
 
 -- Combat: let go of the picked frame and stop a drag (Edit Mode itself closes in combat).
-local watcher = CreateFrame("Frame")
+watcher = CreateFrame("Frame")
 watcher:RegisterEvent("PLAYER_REGEN_DISABLED")
 watcher:RegisterEvent("PLAYER_REGEN_ENABLED")
 watcher:SetScript("OnEvent", function(_, event)
+    if event == "GLOBAL_MOUSE_DOWN" then
+        clickedElsewhere()
+        return
+    end
     inCombat = event == "PLAYER_REGEN_DISABLED"
     if not inCombat then return end
     for _, info in pairs(registered) do

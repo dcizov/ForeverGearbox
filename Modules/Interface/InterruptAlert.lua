@@ -74,17 +74,12 @@ local function createAlert()
     frame.inner = CreateFrame("Frame", nil, frame)
     frame.inner:SetSize(400, 50)
     frame.inner:SetPoint("CENTER")
-    -- GameFontNormalHugeOutline (Blizzard_Fonts_Shared/Mainline/FontStyles.xml: 20 pt outlined
-    -- Friz Quadrata); a client without it gets GameFontNormalHuge outlined by hand, the same look.
-    local outlined = GameFontNormalHugeOutline ~= nil
-    frame.text = frame.inner:CreateFontString(nil, "OVERLAY", outlined and "GameFontNormalHugeOutline" or "GameFontNormalHuge")
+    -- The game's own font objects: GameFontNormalHugeOutline (Blizzard_Fonts_Shared/Mainline/
+    -- FontStyles.xml: 20 pt outlined Friz Quadrata), else GameFontNormalHuge.
+    frame.text = frame.inner:CreateFontString(nil, "OVERLAY", GameFontNormalHugeOutline and "GameFontNormalHugeOutline" or "GameFontNormalHuge")
     frame.text:SetPoint("CENTER")
     frame.text:SetTextColor(1, 0.125, 0.125)
     frame.text:SetText(L.INTERRUPT_FAILED)
-    if not outlined then
-        local file = frame.text:GetFont()
-        if file then frame.text:SetFont(file, 20, "OUTLINE") end
-    end
     fade = frame:CreateAnimationGroup()
     local alpha = fade:CreateAnimation("Alpha")
     alpha:SetFromAlpha(1)

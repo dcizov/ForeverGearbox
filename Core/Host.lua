@@ -249,6 +249,7 @@ local function postCallList(kind)
     postCalls[kind] = list
     TooltipDataProcessor.AddTooltipPostCall(kind, function(tooltip, data)
         if tooltip and tooltip.IsForbidden and tooltip:IsForbidden() then return end
+        ns.Kit.ItemTooltip.Start(tooltip)
         for _, hook in ipairs(list) do hook(tooltip, data) end
     end)
     return list
@@ -337,7 +338,10 @@ end
 local function start(module)
     if module.enabled then return end
     module.enabled = true
+    local clock = debugprofilestop
+    local at = clock and clock()
     call(module.OnEnable, module)
+    if at then Kit.NoteStartup(module.name, clock() - at) end
 end
 
 local function stop(module)

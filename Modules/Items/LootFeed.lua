@@ -1,17 +1,16 @@
 -- Loot Feed (module ExtrasLootLog): a stack of rows near screen center showing items, money,
 -- currency and reputation gained. Repeat gains of the same thing merge into the existing row.
--- Also: experience, skill-ups, quest objective progress, a junk summary after
--- looting junk, and a warning as the bags fill. Item rows can carry a glow for an item that starts
--- a quest and a coin for junk; rare and better loot can stay longer.
+-- Also: experience, skill-ups, quest objective progress and a warning as the bags fill. Item rows
+-- can carry a glow for an item that starts a quest; rare and better loot can stay longer. Only what
+-- you gain: others' loot stays in chat (who got what in a group), and junk is left to junk addons.
 --
 -- Paired files: this file owns the module, its options, and parsing game events into entries. LootFeedRows.lua (loaded first, ns.LootFeedRows)
 -- owns the frame, row drawing, animation and expiry; see its header for the entry format.
 --
 -- Events: CHAT_MSG_LOOT, PLAYER_MONEY, CURRENCY_DISPLAY_UPDATE, CHAT_MSG_COMBAT_FACTION_CHANGE,
--- PLAYER_XP_UPDATE, CHAT_MSG_SKILL, UI_INFO_MESSAGE (objectives), BAG_UPDATE_DELAYED (junk and bag
--- space), PLAYER_REGEN_DISABLED/ENABLED (click-through in combat).
+-- PLAYER_XP_UPDATE, CHAT_MSG_SKILL, UI_INFO_MESSAGE (objectives), BAG_UPDATE_DELAYED (bag space), PLAYER_REGEN_DISABLED/ENABLED (click-through in combat).
 -- Settings: items, quality, money, currency, reputation, showCount, experience, skills, objectives,
--- junkSummary, bagWarn, questGlow, junkCoin, rareDuration (read here); duration, lines, fontSize,
+-- bagWarn, questGlow, rareDuration, hideChat (read here); duration, lines, fontSize,
 -- background, side, look, compact, icons, growUp, tooltips, dismiss (read by LootFeedRows);
 -- x, y, scale (written by Edit Mode). The module key stays "ExtrasLootLog" so saved settings persist.
 local _, ns = ...
@@ -30,10 +29,8 @@ local module = ns.Register("ExtrasLootLog", L.LOOTFEED_DESC, {
     experience = true,
     skills = true,
     objectives = false,
-    junkSummary = true,
     bagWarn = 4,
     questGlow = true,
-    junkCoin = true,
     rareDuration = 0,
     dismiss = true,
     duration = 5,
@@ -46,7 +43,6 @@ local module = ns.Register("ExtrasLootLog", L.LOOTFEED_DESC, {
     icons = "game",
     growUp = true,
     tooltips = false,
-    party = true,
     hideChat = true,
     x = 330,
     y = 0,
@@ -67,7 +63,6 @@ module.options = {
       requires = "items", choices = {
           { "0", L.LOOTFEED_QUALITY_POOR }, { "1", L.LOOTFEED_QUALITY_COMMON }, { "2", L.LOOTFEED_QUALITY_UNCOMMON },
           { "3", L.LOOTFEED_QUALITY_RARE }, { "4", L.LOOTFEED_QUALITY_EPIC } } },
-    { key = "party", name = L.LOOTFEED_PARTY, description = L.LOOTFEED_PARTY_DESC, section = SHOW, requires = "items" },
     { key = "hideChat", name = L.LOOTFEED_HIDECHAT, description = L.LOOTFEED_HIDECHAT_DESC, section = SHOW },
     { key = "money", name = L.LOOTFEED_MONEY, description = L.LOOTFEED_MONEY_DESC, section = SHOW },
     { key = "currency", advanced = true, name = L.LOOTFEED_CURRENCY, description = L.LOOTFEED_CURRENCY_DESC, section = SHOW },
@@ -76,12 +71,9 @@ module.options = {
     { key = "experience", name = L.LOOTFEED_XP, description = L.LOOTFEED_XP_DESC, section = SHOW },
     { key = "skills", advanced = true, name = L.LOOTFEED_SKILLS, description = L.LOOTFEED_SKILLS_DESC, section = SHOW },
     { key = "objectives", advanced = true, name = L.LOOTFEED_OBJECTIVES, description = L.LOOTFEED_OBJECTIVES_DESC, section = SHOW },
-    { key = "junkSummary", advanced = true, name = L.LOOTFEED_JUNK, description = L.LOOTFEED_JUNK_DESC, section = SHOW },
     { key = "bagWarn", advanced = true, name = L.LOOTFEED_BAGWARN, description = L.LOOTFEED_BAGWARN_DESC, section = SHOW,
       min = 0, max = 20, step = 1, format = "%d", zero = L.SLIDER_OFF },
     { key = "questGlow", advanced = true, name = L.LOOTFEED_QUESTGLOW, description = L.LOOTFEED_QUESTGLOW_DESC, section = SHOW,
-      requires = "items" },
-    { key = "junkCoin", advanced = true, name = L.LOOTFEED_JUNKCOIN, description = L.LOOTFEED_JUNKCOIN_DESC, section = SHOW,
       requires = "items" },
     { key = "duration", name = L.LOOTFEED_DURATION, description = L.LOOTFEED_DURATION_DESC, section = LOOK,
       min = 3, max = 20, step = 1, format = L.LOOTFEED_SECONDS },
@@ -89,16 +81,15 @@ module.options = {
       section = LOOK, min = 0, max = 30, step = 1, format = L.LOOTFEED_SECONDS, zero = L.LOOTFEED_RARE_SAME },
     { key = "lines", editMode = true, advanced = true, name = L.LOOTFEED_LINES, description = L.LOOTFEED_LINES_DESC, section = LOOK,
       min = 3, max = 12, step = 1, format = "%d" },
-    { key = "fontSize", editMode = true, advanced = true, name = L.LOOTFEED_FONT, description = L.LOOTFEED_FONT_DESC, section = LOOK,
+    { key = "fontSize", advanced = true, name = L.LOOTFEED_FONT, description = L.LOOTFEED_FONT_DESC, section = LOOK,
       min = 10, max = 16, step = 1, format = "%d" },
-    { key = "background", editMode = true, advanced = true, name = L.LOOTFEED_BACKGROUND, description = L.LOOTFEED_BACKGROUND_DESC, section = LOOK,
+    { key = "background", advanced = true, name = L.LOOTFEED_BACKGROUND, description = L.LOOTFEED_BACKGROUND_DESC, section = LOOK,
       min = 0, max = 100, step = 5, format = "%d%%" },
     { key = "side", editMode = true, advanced = true, name = L.LOOTFEED_SIDE, description = L.LOOTFEED_SIDE_DESC, section = LOOK,
       choices = { { "auto", L.LOOTFEED_SIDE_AUTO }, { "right", L.LOOTFEED_SIDE_RIGHT }, { "left", L.LOOTFEED_SIDE_LEFT } } },
-    { key = "compact", editMode = true, name = L.LOOTFEED_COMPACT, description = L.LOOTFEED_COMPACT_DESC, section = LOOK },
-    { key = "look", editMode = true, name = L.LOOTFEED_LOOK, description = L.LOOTFEED_LOOK_DESC, section = LOOK,
-      choices = { { "card", L.LOOTFEED_LOOK_CARD }, { "dark", L.LOOTFEED_LOOK_DARK }, { "band", L.LOOTFEED_LOOK_BAND },
-          { "clean", L.LOOTFEED_LOOK_CLEAN } } },
+    { key = "compact", name = L.LOOTFEED_COMPACT, description = L.LOOTFEED_COMPACT_DESC, section = LOOK },
+    { key = "look", name = L.LOOTFEED_LOOK, description = L.LOOTFEED_LOOK_DESC, section = LOOK,
+      choices = { { "card", L.LOOTFEED_LOOK_CARD }, { "clean", L.LOOTFEED_LOOK_CLEAN } } },
     { key = "icons", advanced = true, name = L.LOOTFEED_ICONS, description = L.LOOTFEED_ICONS_DESC, section = LOOK,
       choices = { { "game", L.LOOTFEED_ICONS_GAME }, { "none", L.LOOTFEED_ICONS_NONE } } },
     { key = "growUp", editMode = true, advanced = true, name = L.LOOTFEED_GROW_UP, description = L.LOOTFEED_GROW_UP_DESC, section = LOOK },
@@ -119,7 +110,6 @@ local XP_COLOR = { 0.58, 0.42, 1 }   -- the experience bar's purple
 local SKILL_COLOR = { 0.25, 0.75, 1 }
 local QUEST_GLOW = { 1, 0.82, 0 }
 local DONE = { 0.25, 1, 0.25 }
-local GREY = { 0.62, 0.62, 0.62 }
 local RED = { 1, 0.3, 0.3 }
 local RARE = 3 -- item quality from which `rareDuration` applies
 local UP, DOWN = { 0.25, 1, 0.25 }, { 1, 0.3, 0.3 }
@@ -177,8 +167,6 @@ end
 local readItem = reader({ "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_SELF", "LOOT_ITEM_PUSHED_SELF_MULTIPLE",
     "LOOT_ITEM_PUSHED_SELF", "LOOT_ITEM_CREATED_SELF_MULTIPLE", "LOOT_ITEM_CREATED_SELF",
     "LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE", "LOOT_ITEM_BONUS_ROLL_SELF" })
--- Other players' loot (party and raid members): who, item link, count.
-local readPartyItem = reader({ "LOOT_ITEM_MULTIPLE", "LOOT_ITEM", "LOOT_ITEM_PUSHED_MULTIPLE", "LOOT_ITEM_PUSHED" })
 -- Self money lines (CHAT_MSG_MONEY), only to take them out of chat.
 local readMoney = reader({ "YOU_LOOT_MONEY", "LOOT_MONEY_SPLIT" })
 
@@ -228,11 +216,6 @@ local function qualityFromLink(link)
     end
 end
 
--- Whether an item is junk: poor quality.
-local function isJunk(_, quality)
-    return quality == 0
-end
-
 -- Whether the item's tooltip says it starts a quest (ITEM_STARTS_QUEST), from the tooltip data.
 local function startsQuest(link)
     local data = C_TooltipInfo and C_TooltipInfo.GetHyperlink and C_TooltipInfo.GetHyperlink(link)
@@ -242,8 +225,6 @@ local function startsQuest(link)
     end
     return false
 end
-
-local junkPending = false -- junk was looted; the summary waits for the bags to settle
 
 -- Session history (this login only, not saved): what the player gained, for /loot
 -- (LootHistory.lua). Each record: { time, kind, id, link, name, icon, quality, count }; money and
@@ -267,41 +248,16 @@ function History.Watch(fn)
     History.listeners[#History.listeners + 1] = fn
 end
 
--- Another group member's loot, as a dimmer row with who looted it under the name.
-local function onPartyItem(text, who)
-    if not (module.db.party and IsInGroup()) then return end
-    local args = readPartyItem(text)
-    if not (args and args[1] and args[2]) then return end
-    local looter, link = args[1], args[2]
-    local id = tonumber(link:match("item:(%d+)"))
-    if not id then return end
-    local quality = C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(link)
-    if not Kit.IsNumber(quality) then quality = qualityFromLink(link) end
-    if not Kit.IsNumber(quality) then quality = nil end
-    if quality and quality < math.max(lowestQuality(), 1) then return end -- never others' junk
-    local name = Kit.IsText(who) and who ~= "" and who or looter
-    feed.Add({ kind = "item", key = "party:" .. name .. ":" .. id, id = id, link = link,
-        count = tonumber(args[3]) or 1, quality = quality, minor = true,
-        name = link:match("%[(.-)%]") or link, icon = C_Item.GetItemIconByID(id),
-        color = quality and Rows.QualityColor(quality) or Rows.WHITE,
-        sub = function() return Ambiguate and Ambiguate(name, "short") or name end })
-end
-
 local function onItem(_, text, who)
     if not module.db.items or not Kit.IsText(text) then return end
     local args = readItem(text)
     local link = args and args[1]
-    if not link then
-        onPartyItem(text, who)
-        return
-    end
+    if not link then return end -- someone else's loot: it stays in chat
     local id = tonumber(link:match("item:(%d+)"))
     if not id then return end
     local quality = C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(link)
     if not Kit.IsNumber(quality) then quality = qualityFromLink(link) end -- not cached yet
     if not Kit.IsNumber(quality) then quality = nil end
-    local junk = isJunk(id, quality)
-    if junk and module.db.junkSummary then junkPending = true end
     History.Add({ kind = "item", id = id, link = link, name = link:match("%[(.-)%]") or link,
         icon = C_Item.GetItemIconByID(id), quality = quality, count = tonumber(args[2]) or 1 })
     if quality and quality < lowestQuality() then return end
@@ -309,7 +265,7 @@ local function onItem(_, text, who)
     local db = module.db
     feed.Add({ kind = "item", key = "item:" .. id, id = id, link = link, count = tonumber(args[2]) or 1,
         quality = quality, name = link:match("%[(.-)%]") or link, icon = C_Item.GetItemIconByID(id), color = color,
-        sub = ownedText, short = ownedShort, junk = db.junkCoin and junk or nil,
+        sub = ownedText, short = ownedShort,
         glow = db.questGlow and startsQuest(link) and QUEST_GLOW or nil,
         duration = quality and quality >= RARE and db.rareDuration > 0 and db.rareDuration or nil })
 end
@@ -449,17 +405,6 @@ local function onInfo(_, _, message)
 end
 
 -- Bags: the general-purpose bags only (family 0); quivers and profession bags hold one kind of thing.
-local function eachBagSlot(fn)
-    local Container = C_Container
-    if not (Container and Container.GetContainerNumSlots and Container.GetContainerItemInfo) then return end
-    for bag = BACKPACK_CONTAINER or 0, NUM_BAG_SLOTS or 4 do
-        for slot = 1, Container.GetContainerNumSlots(bag) or 0 do
-            local info = Container.GetContainerItemInfo(bag, slot)
-            if info then fn(info) end
-        end
-    end
-end
-
 local function freeSlots()
     local Container = C_Container
     if not (Container and Container.GetContainerNumFreeSlots) then return end
@@ -469,23 +414,6 @@ local function freeSlots()
         if Kit.IsNumber(n) and (not Kit.IsNumber(family) or family == 0) then free = free + n end
     end
     return free
-end
-
--- Junk summary: how many bag slots junk fills and what a vendor pays for all of it.
-local function showJunk()
-    local slots, value = 0, 0
-    eachBagSlot(function(info)
-        local id = info.itemID
-        if id and isJunk(id, info.quality) then
-            slots = slots + 1
-            local price = select(11, C_Item.GetItemInfo(info.hyperlink or id))
-            if Kit.IsNumber(price) then value = value + price * (info.stackCount or 1) end
-        end
-    end)
-    if slots == 0 then return end
-    feed.Add({ kind = "junk", key = "junk", replace = true, count = slots, icon = Rows.COIN, color = GREY,
-        nameColor = Rows.WHITE, name = L.LOOTFEED_JUNK_LINE:format(slots),
-        sub = function() return value > 0 and L.LOOTFEED_JUNK_VALUE:format(GetMoneyString(value, true)) or "" end })
 end
 
 -- Bag space: a row when free slots drop to `bagWarn` or fewer, and again when the bags are full.
@@ -504,17 +432,13 @@ local function checkBags()
 end
 
 local function onBags()
-    if junkPending then
-        junkPending = false
-        showJunk()
-    end
     checkBags()
 end
 
 -- Hide Loot in Chat ---------------------------------------------------------------------------------
--- A chat filter takes out the lines the feed shows instead: your own loot (when Items is on),
--- others' loot (when Party Loot is on), your money (Money) and currencies (Currency). Lines the
--- feed doesn't show, such as rolls, stay in chat.
+-- A chat filter takes out the lines the feed shows instead: your own loot (when Items is on), your
+-- money (Money) and currencies (Currency). It moves your loot from chat to the feed; it deletes
+-- nothing: lines the feed doesn't show, others' loot and rolls, stay in chat.
 local addFilter = ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter or ChatFrame_AddMessageEventFilter
 local removeFilter = ChatFrameUtil and ChatFrameUtil.RemoveMessageEventFilter or ChatFrame_RemoveMessageEventFilter
 
@@ -522,9 +446,7 @@ local function shownInFeed(event, text)
     if not (module.enabled and module.db.hideChat and Kit.IsText(text)) then return false end
     local db = module.db
     if event == "CHAT_MSG_LOOT" then
-        if readItem(text) then return db.items end
-        if readPartyItem(text) then return db.items and db.party and IsInGroup() end
-        return false
+        return readItem(text) ~= nil and db.items
     end
     if event == "CHAT_MSG_MONEY" then return db.money and readMoney(text) ~= nil end
     if event == "CHAT_MSG_CURRENCY" then return db.currency end
@@ -554,7 +476,7 @@ module.OnEnable = function(self)
     local frame = feed.Show()
     lastMoney = GetMoney() -- baseline; without it the first gain after enabling is dropped
     lastXP, lastMax, lastLevel = readXP()
-    lastFree, junkPending = freeSlots(), false
+    lastFree = freeSlots()
     self:On("CHAT_MSG_LOOT", onItem)
     self:On("PLAYER_MONEY", onMoney)
     self:On("CURRENCY_DISPLAY_UPDATE", onCurrency)

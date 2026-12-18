@@ -148,23 +148,80 @@ local folded = 0
 for _, row in ipairs(SkillUp.Rows(view)) do if row.kind == "step" then folded = folded + 1 end end
 check(folded == 0, "panel: a folded section shows only its bar")
 su.db.closed.later = nil
+-- The plan's facts sit on the Later bar, folded or not: its crafts, and how many recipes are skipped.
+do
+  local v = { line = 4243, skill = 1, target = 75, most = 75, result = {
+    steps = { view.result.steps[1], { kind = "craft", recipe = craftA, from = 30, to = 60, crafts = 40, cost = 0 },
+      { kind = "learn", recipe = learnB, cost = 500, at = 60 } },
+    shopping = {}, total = 0, spend = 0, back = 0, fees = 0, reached = 75, crafts = 69 } }
+  SkillUp.LeaveOut(4243, 555, true)
+  local function laterBar()
+    for _, row in ipairs(SkillUp.Rows(v)) do
+      if row.kind == "header" and row.label == L.SKILLUP_LATER then return row end
+    end
+  end
+  local open = laterBar()
+  su.db.closed.later = true
+  local shut = laterBar()
+  su.db.closed.later = nil
+  SkillUp.LeaveOut(4243, 555, false)
+  runTimers()
+  check(open and open.figure == L.SKILLUP_SUMMARY:format(40) and open.skipped == 1
+    and shut and shut.figure == open.figure and shut.skipped == 1,
+    "panel: the Later bar says its crafts and the skipped count, folded too")
+end
 check(SkillUp.Coins(96 * 10000 + 5) == "96|cffffd100g|r" and SkillUp.Coins(681) == "6|cffc7c7cfs|r 81|cffeda55fc|r", "panel: money in its two largest coins")
--- The header says in words what the total is; a step that earns says so in green; a material says
--- what to buy where for this step.
-check(SkillUp.TotalText({ total = -25300, spend = 1000, back = 26300, fees = 0 }) == L.SKILLUP_SPEND:format(SkillUp.Coins(1000))
-  and SkillUp.TotalText({ total = 5000, spend = 4000, back = 0, fees = 1000 }) == L.SKILLUP_SPEND:format(SkillUp.Coins(5000))
+-- The header's money: what the route costs once what it makes is sold (white like the list's),
+-- or earns (green); what you spend where nothing is sold back or a price is missing.
+local t1, c1 = SkillUp.TotalText({ total = -25300, spend = 1000, back = 26300, fees = 0 })
+local t2, c2 = SkillUp.TotalText({ total = 240000, spend = 1960000, back = 1720000, fees = 0 })
+check(t1 == "+" .. SkillUp.Coins(25300) and c1[2] > c1[1]
+  and t2 == SkillUp.Coins(240000) and c2[1] == c2[2]
+  and SkillUp.TotalText({ total = 5000, spend = 4000, back = 0, fees = 1000 }) == SkillUp.Coins(5000)
+  and SkillUp.TotalText({ total = -5, spend = 5, back = 10, fees = 0, unpriced = true }) == SkillUp.Coins(5) .. "+"
   and SkillUp.TotalText({ total = 0, spend = 0, back = 0, fees = 0, unpriced = true }) == L.SKILLUP_TOTAL_UNKNOWN
-  and SkillUp.NetText({ total = -25300, spend = 1000, back = 26300, fees = 0 }) == L.SKILLUP_PROFIT:format(SkillUp.Coins(25300))
-  and SkillUp.NetText({ total = 280000, spend = 300000, back = 20000, fees = 0 }) == L.SKILLUP_NET:format(SkillUp.Coins(280000))
-  and SkillUp.NetText({ total = 5000, spend = 5000, back = 0, fees = 0 }) == nil
-  and SkillUp.NetText({ total = -5, back = 10, unpriced = true }) == nil, "panel: what you spend, and the profit or cost after selling")
+  and SkillUp.SpendText({ spend = 1960000, fees = 0 }) == SkillUp.Coins(1960000),
+  "panel: the cost after selling (196g spent, 172g back: 24g), or the spend where nothing is sold back")
+local head = SkillUp.HeaderText({ total = 240000, spend = 1960000, back = 1720000, fees = 0 })
+check(head:find(L.SKILLUP_HEAD_SPEND, 1, true) and head:find(SkillUp.Coins(1960000), 1, true)
+  and head:find(L.SKILLUP_HEAD_NET, 1, true) and head:find(SkillUp.Coins(240000), 1, true)
+  and not SkillUp.HeaderText({ total = 5000, spend = 4000, back = 0, fees = 1000 }):find(L.SKILLUP_HEAD_NET, 1, true),
+  "panel: header shows Spend and After selling, labelled; only the spend when nothing is sold back")
 local earns, earnsColor = SkillUp.StepFigure({ kind = "craft", recipe = craftA, from = 1, to = 30, crafts = 29, cost = -2803, back = 5000 })
 check(earns == "", "panel: a step that pays for itself shows no figure (the header's total says it)")
 local title, sub = SkillUp.StepText({ kind = "craft", recipe = craftA, from = 212, to = 240, crafts = 28, back = 10 })
 check(title:find("×28", 1, true) and sub == L.SKILLUP_SPAN:format(212, 240) .. " · " .. L.SKILLUP_SELL_THEM, "panel: a craft step reads name ×crafts, from to to · sell them")
-check(SkillUp.MaterialFigure(75, 27, { cost = 9600, missing = 96, source = "auction" }) == L.SKILLUP_BUY_AUCTION:format(48, SkillUp.Coins(4800))
-  and SkillUp.MaterialFigure(30, 0, { cost = 150, missing = 30, source = "merchant" }) == L.SKILLUP_BUY_MERCHANT:format(30, SkillUp.Coins(150)),
-  "panel: a material says how many to buy where, at this step's share of the cost")
+check(SkillUp.MaterialFigure(75, 27, { cost = 9600, missing = 96, source = "auction" }) == ""
+  and SkillUp.MaterialFigure(30, 0, { cost = 150, missing = 30, source = "merchant" }) == ""
+  and SkillUp.MaterialFigure(30, 30, nil) == L.SKILLUP_HAVE_ALL
+  and SkillUp.MaterialFigure(30, 0, { craft = { crafts = 3 } }) == L.SKILLUP_MAKE_SHORT:format(3),
+  "panel: a bought material shows no source or price (the trip says it); made or had, it says so")
+-- A right-click on a step opens a menu whose one entry skips the recipe; nothing is skipped before.
+do
+  local made
+  local real, wasRoute = MenuUtil.CreateContextMenu, SkillUp.route
+  MenuUtil.CreateContextMenu = function(owner, gen) made = gen end
+  local su = GB.modules.ExtrasSkillUp
+  local keep = su.db.keptRoutes[4242]
+  SkillUp.route = { line = 4242 }
+  SkillUp.StepMenu({ kind = "craft", recipe = { id = 777, name = "Pants" } })
+  local entries = {}
+  local root = { CreateTitle = function(_, t) entries[#entries + 1] = { title = t } end,
+    CreateButton = function(_, t, fn) entries[#entries + 1] = { text = t, fn = fn } end }
+  local before = SkillUp.IsLeftOut(4242, 777)
+  if made then made(nil, root) end
+  local ok = not before and entries[1] and entries[1].title == "Pants" and entries[2] and entries[2].text == L.SKILLUP_SKIP
+  if entries[2] then entries[2].fn() end
+  check(ok and SkillUp.IsLeftOut(4242, 777) and #SkillUp.LeftOut(4242) == 1,
+    "panel: right-click a step for Skip This Recipe; skipped only once picked")
+  made = nil
+  SkillUp.StepMenu({ kind = "rank", recipe = { id = 778 } })
+  check(made == nil, "panel: a training step has no skip menu")
+  SkillUp.LeaveOut(4242, 777, false)
+  su.db.keptRoutes[4242] = keep
+  SkillUp.route, MenuUtil.CreateContextMenu = wasRoute, real
+  runTimers()
+end
 local hintRow
 for _, row in ipairs(SkillUp.Rows({ line = 197, skill = 30, target = 75, most = 75, result = {
   steps = { { kind = "learn", recipe = { id = 9, name = "Boots", learn = { cost = 500, kind = "auction", item = 77 } }, cost = 500, at = 30 } },
@@ -239,6 +296,23 @@ BAGS[2996] = 3; fire("BAG_UPDATE_DELAYED"); settle()
 check(runs == 0, "re-plan: an item the route doesn't use in the bags plans nothing")
 fire("CHAT_MSG_SKILL", "Your skill in Swords has increased to 120."); fire("SKILL_LINES_CHANGED"); settle()
 check(runs == 0, "re-plan: another skill going up plans nothing")
+do -- a recipe spell not loaded yet: asked for once, and the route planned again when it comes in
+  local missing
+  for id, row in pairs(ns.RecipeSources) do if row[1] == 129 then missing = id break end end
+  local getName, asked = C_Spell.GetSpellName, {}
+  local saveReq = C_Spell.RequestLoadSpellData
+  C_Spell.GetSpellName = function(id) if id == missing then return nil end return getName(id) end
+  C_Spell.RequestLoadSpellData = function(id) asked[#asked + 1] = id end
+  SkillUp.Forget(); SkillUp.Replan(true); settle()
+  runs = 0
+  fire("SPELL_DATA_LOAD_RESULT", missing, true); settle()
+  local first = runs
+  fire("SPELL_DATA_LOAD_RESULT", missing, false); settle()
+  check(missing and #asked == 1 and asked[1] == missing and first >= 1 and runs == first,
+    "re-plan: a recipe spell not loaded yet is asked for once, and the route planned again when it loads (" .. #asked .. " asked, " .. first .. "/" .. runs .. " runs)")
+  C_Spell.GetSpellName, C_Spell.RequestLoadSpellData = getName, saveReq
+  runs = 0
+end
 SkillUp.OnCommodityResults(nil, 2996)
 settle()
 check(runs == 0, "re-plan: an auction search for an item no recipe uses plans nothing")

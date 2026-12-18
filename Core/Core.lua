@@ -28,7 +28,7 @@
 --   ns.AddonLoaded(name)      whether another addon is loaded
 --   ns.Replaces(module, spec) a module standing in for another addon: notice, import, staying idle
 --   ns.SetCompartment(h)      what the addon compartment entry does (Stockpile's window sets it)
---   ns.Flyout                 the pop-up grid of action buttons (Core/Flyout.lua)
+--   ns.Flyout                 the game's flyout strip and its buttons (Core/Flyout.lua)
 --   ns.Stockpile              Stockpile's list and buying, for its window and Ammo Count; nil while
 --                             the module couldn't register (Modules/Items/Stockpile.lua)
 --   ns.LootFeedRows           Loot Feed's rows: New(module) makes the feed (Modules/Items/LootFeedRows.lua)
@@ -53,6 +53,8 @@
 --                             Stockpile's Leveling Route section (Modules/Professions/Leveling*.lua)
 --   ns.LevelingPlan           the route planner, pure Lua (Modules/Professions/LevelingPlan.lua)
 local ADDON, ns = ...
+-- When this file started loading: /fgb profile reports how long loading our files took (Data/ included).
+ns.loadStarted = debugprofilestop and debugprofilestop()
 local L = ns.L
 
 ns.ADDON = ADDON

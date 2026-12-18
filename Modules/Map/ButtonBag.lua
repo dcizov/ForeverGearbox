@@ -497,8 +497,28 @@ local function applyScale()
     if tray then tray:SetScale(module.db.buttonScale / 100) end
 end
 
+-- Every RESCAN seconds, but the minimap's children are only gone through when their number
+-- changed (a new button is a new child), or every FULL_EVERY rescans in case one moved onto the
+-- edge: going through them every time (map pins included) took up to 5 ms (/fgb profile, 2026-12-18).
+local FULL_EVERY = 10
+local lastCount, sinceFull = nil, 0
+local function childCount()
+    local n = 0
+    for _, parent in ipairs({ Minimap, MinimapBackdrop }) do
+        if parent and parent.GetNumChildren then n = n + (parent:GetNumChildren() or 0) end
+    end
+    local icons = LibStub and LibStub("LibDBIcon-1.0", true)
+    if icons and icons.GetButtonList then n = n + #icons:GetButtonList() end
+    return n
+end
+
 local function rescan()
-    scan()
+    local count = childCount()
+    sinceFull = sinceFull + 1
+    if count ~= lastCount or sinceFull >= FULL_EVERY then
+        if not InCombatLockdown() then lastCount, sinceFull = count, 0 end
+        scan()
+    end
     scanTimer:Start(RESCAN, rescan)
 end
 
@@ -532,6 +552,7 @@ module.OnEnable = function(self)
     applyScale()
     placeInEditMode()
     self:On("PLAYER_REGEN_ENABLED", scan)
+    lastCount = nil -- a full look when turned on
     rescan()
 end
 

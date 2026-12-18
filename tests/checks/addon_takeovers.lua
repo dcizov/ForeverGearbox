@@ -123,6 +123,7 @@ local function menuEntry(name)
     function n:CreateButton(label, fn) local k = node(); k.label, k.fn = label, fn; self.kids[#self.kids+1] = k; if label == name then found = k end; return k end
     function n:CreateCheckbox(label, get, set) local k = { label = label, get = get, set = set }; self.kids[#self.kids+1] = k; return k end
     return n end
+  MENUUTIL_WAS = MenuUtil
   MenuUtil = { CreateContextMenu = function(owner, gen) gen(owner, node()) end }
   bagButton._scripts.OnClick(bagButton, "RightButton")
   return found
@@ -145,5 +146,5 @@ check(bagButton._parent == Minimap, "button bag: back on the minimap")
 disable(bb); BUGSACK.showOnMouseover = true; enable(bb)
 check(BUGSACK.showOnMouseover == false, "button bag: LibDBIcon's mouseover fade paused in the bag")
 disable(bb); check(BUGSACK.showOnMouseover == true, "button bag: and back when given back")
-BUGSACK.showOnMouseover = nil; MenuUtil = nil
+BUGSACK.showOnMouseover = nil; MenuUtil = MENUUTIL_WAS; MENUUTIL_WAS = nil
 

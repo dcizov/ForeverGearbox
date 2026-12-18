@@ -4,14 +4,11 @@
 -- Row styles (option "look"), all built from stock game art:
 --   card   the loot window's item card atlases (looting_itemcard_*, LootFrame.xml), vertex-tinted
 --          with the quality color as LootFrame does
---   dark   black fill at 0.8 alpha (DialogBorderTranslucentTemplate's Bg) plus a quality-colored
---          edge bar
---   band   black horizontal gradient fading toward the far side, plus the edge bar
 --   clean  no background; text is outlined to stay legible over the world
 -- Icon styles (option "icons"):
 --   game    a real ItemButton (quality border via SetItemButtonQuality, stack count)
 --   none    no icon; a 1 px slot keeps the text anchors valid
--- "side" is where rows fade and slide out to: "right" (LootFrame's own way: icon and edge bar on
+-- "side" is where rows fade and slide out to: "right" (LootFrame's own way: icon on
 -- the left), "left" (mirrored), or "auto": toward the nearer screen edge, from the feed's x, so a
 -- feed on the left fades out to the left. Card art is mirrored for the left. Animations copy
 -- LootFrame's ShowAnim (fade in) and, shorter, its SlideOutRightAnim (exit; money rows only fade); merging into a live row plays a short
@@ -34,11 +31,8 @@
 --             counts (rows that show a current state: bag space, an objective, a skill level)
 --   duration  seconds this row stays, instead of the `duration` option (longer rare loot)
 --   glow      {r, g, b}: a glow around the icon (an item that starts a quest)
---   junk      true: a small coin on the icon's corner (poor items and Junk List's junk)
---   minor     true: drawn at MINOR opacity (other players' loot)
 --   preview   true for Edit Mode samples: never expire, never merge, cleared when Edit Mode closes
 local _, ns = ...
-local MINOR = 0.7 -- opacity of minor rows (party loot)
 local L = ns.L
 
 local Rows = {}
@@ -51,23 +45,15 @@ local BUTTON = 37     -- ItemButtonTemplate's native size; smaller slots scale t
 local COMPACT = { height = 24, icon = 20, inset = 2 }
 local LOOKS = {
     card = { height = 46, icon = 37, inset = 5 },
-    dark = { height = 40, icon = 32, inset = 4 },
-    band = { height = 36, icon = 30, inset = 5 },
     clean = { height = 32, icon = 28, inset = 2 },
 }
-local DARK = 0.8      -- "dark" fill alpha at 100% background (DialogBorderTranslucentTemplate's Bg)
 local FLASH = 0.35    -- peak alpha of the merge flash
 local CARD_HOVER = 0.7 -- alpha of the click-state stroke shown on card hover, as LootFrame uses
 local STAGGER = 0.25  -- delay between expiries of rows added in the same batch
 local BATCH = 0.3     -- adds within this many seconds of the previous one form a batch
 local SLIDE = 60      -- how far a leaving row slides toward its faded side
-local BAND = 0.75     -- "band" gradient alpha at its solid end, at 100% background
-local HOVER = 0.2     -- alpha added to dark/band backgrounds while hovered (tooltip rows only)
-local BLACK = { 0, 0, 0 }
 local GREY = { 0.6, 0.6, 0.6 }
 local GLOW = "Interface\\Buttons\\UI-ActionButton-Border" -- the action bar's glow ring, additive
-local COIN_ATLAS = "bags-junkcoin" -- Blizzard's junk coin, as Junk List uses it in bags
-local COIN_FILE = "Interface\\Buttons\\UI-GroupLoot-Coin-Up"
 
 Rows.GOLD = { 1, 0.82, 0 }
 Rows.WHITE = { 1, 1, 1 }
@@ -117,17 +103,6 @@ function Rows.New(module)
         end
     end
 
-    -- A horizontal gradient from `color` at `alpha` on the solid side to transparent.
-    local function fade(texture, color, alpha)
-        local solid = CreateColor(color[1], color[2], color[3], alpha)
-        local clear = CreateColor(color[1], color[2], color[3], 0)
-        if fadesLeft() then
-            texture:SetGradient("HORIZONTAL", clear, solid)
-        else
-            texture:SetGradient("HORIZONTAL", solid, clear)
-        end
-    end
-
     -- Shows only the textures of the active style and applies tint, opacity and hover lift.
     -- Called on every draw and on hover changes.
     local function paintBackground(row)
@@ -135,26 +110,17 @@ function Rows.New(module)
         local look = style()
         local card = look == "card"
         local c = row.entry.color or Rows.GOLD
-        local lift = row.hover and HOVER or 0
         row.card:SetShown(card)
         row.stroke:SetShown(card)
         row.highlight:SetShown(card and row.hover == true)
-        row.dark:SetShown(look == "dark")
-        row.band:SetShown(look == "band")
-        row.edge:SetShown(look == "dark" or look == "band")
         row.flash:SetVertexColor(c[1], c[2], c[3])
         if card then
             row.card:SetVertexColor(c[1], c[2], c[3])
             row.card:SetAlpha(opacity)
-        elseif look == "dark" then
-            row.dark:SetAlpha(math.min(1, DARK * opacity + lift))
-        elseif look == "band" then
-            fade(row.band, BLACK, math.min(1, BAND * opacity + lift))
         end
-        row.edge:SetVertexColor(c[1], c[2], c[3])
     end
 
-    -- Icon slot and edge bar on the solid side, card art mirrored for the left, the exit slide
+    -- Icon slot on the solid side, card art mirrored for the left, the exit slide
     -- toward the faded side.
     local function arrangeEnds(row)
         local left = fadesLeft()
@@ -163,9 +129,6 @@ function Rows.New(module)
         row.slot:ClearAllPoints()
         row.slot:SetPoint(solid, left and -inset or inset, 0)
         for _, texture in ipairs({ row.card, row.stroke, row.highlight }) do mirror(texture, left) end
-        row.edge:ClearAllPoints()
-        row.edge:SetPoint("TOP" .. solid)
-        row.edge:SetPoint("BOTTOM" .. solid)
         -- Text with coin icons in it (money) only fades: the coins in a font string can lag behind a
         -- sliding row and show over the row below for a moment.
         local coins = row.entry and row.entry.kind == "money"
@@ -261,8 +224,7 @@ function Rows.New(module)
         arrangeText(row, sub ~= "", compact)
         if e.glow then row.glow:SetVertexColor(e.glow[1], e.glow[2], e.glow[3]) end
         row.glow:SetShown(e.glow ~= nil and icons ~= "none")
-        row.junk:SetShown(e.junk == true and icons ~= "none")
-        row.fadeInAlpha:SetToAlpha(e.minor and MINOR or 1)
+        row.fadeInAlpha:SetToAlpha(1)
         row.link = module.db.tooltips and e.link or nil
         row:EnableMouse(feed.Interactive(row))
     end
@@ -334,7 +296,7 @@ function Rows.New(module)
         alpha:SetToAlpha(1)
         alpha:SetDuration(0.1)
         alpha:SetSmoothing("IN")
-        group:SetScript("OnPlay", function() row:SetAlpha(row.entry and row.entry.minor and MINOR or 1) end)
+        group:SetScript("OnPlay", function() row:SetAlpha(1) end)
         row.fadeIn, row.fadeInAlpha = group, alpha
     end
 
@@ -378,19 +340,6 @@ function Rows.New(module)
         row.highlight = cardArt("OVERLAY", "looting_itemcard_stroke_clickstate")
         row.highlight:SetBlendMode("ADD")
         row.highlight:SetAlpha(CARD_HOVER)
-        -- "dark": solid black; alpha set in paintBackground.
-        row.dark = row:CreateTexture(nil, "BACKGROUND")
-        row.dark:SetColorTexture(0, 0, 0)
-        row.dark:SetAllPoints()
-        -- "band": white base so SetGradient fully controls color and alpha.
-        row.band = row:CreateTexture(nil, "BACKGROUND")
-        row.band:SetColorTexture(1, 1, 1)
-        row.band:SetAllPoints()
-        -- Quality-colored edge bar for "dark" and "band"; anchored to the solid side in arrangeEnds.
-        row.edge = row:CreateTexture(nil, "BORDER")
-        row.edge:SetColorTexture(1, 1, 1)
-        row.edge:SetWidth(2)
-        row.edge:SetAlpha(0.9)
         -- Icon slot: container sized per style; holds either the ItemButton or the bare icon.
         row.slot = CreateFrame("Frame", nil, row)
         -- ItemButton for icons = "game", scaled to the slot. Mouse disabled so the row gets hover.
@@ -398,19 +347,13 @@ function Rows.New(module)
         row.item:SetSize(BUTTON, BUTTON)
         row.item:SetPoint("CENTER")
         row.item:EnableMouse(false)
-        -- Quest-start glow (the action bar's border ring, additive) and the junk coin.
+        -- Quest-start glow (the action bar's border ring, additive).
         row.glow = row.slot:CreateTexture(nil, "OVERLAY", nil, 2)
         row.glow:SetTexture(GLOW)
         row.glow:SetBlendMode("ADD")
         row.glow:SetPoint("TOPLEFT", -0.45 * BUTTON / 2, 0.45 * BUTTON / 2)
         row.glow:SetPoint("BOTTOMRIGHT", 0.45 * BUTTON / 2, -0.45 * BUTTON / 2)
         row.glow:Hide()
-        row.junk = row.slot:CreateTexture(nil, "OVERLAY", nil, 3)
-        local atlas = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(COIN_ATLAS)
-        if atlas then row.junk:SetAtlas(COIN_ATLAS) else row.junk:SetTexture(COIN_FILE) end
-        row.junk:SetSize(14, 14)
-        row.junk:SetPoint("TOPLEFT", 1, -1)
-        row.junk:Hide()
         row.name = row:CreateFontString(nil, "ARTWORK", "GameFontNormal")
         row.name:SetWordWrap(false)
         row.sub = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")

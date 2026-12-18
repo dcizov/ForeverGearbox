@@ -20,7 +20,7 @@ end
 print("  groups: " .. table.concat(keys, ", "))
 -- ExtrasLootLogDE (loot.lua) is made after login, so it isn't listed.
 check(table.concat(keys, ",") == "automation,character,chat,interface,items,map,nameplates,professions,quests,units"
-  and listed == #GB.order - 1 and not twice, "settings: every module in one group (" .. listed .. "), groups in order")
+  and listed == #GB.order - 1 and not twice, "settings: every module in one group (" .. listed .. "/" .. #GB.order .. "), groups in order")
 local function groupOf(name) return Model.GroupOf(GB.modules[name]) end
 check(groupOf("ExtrasDrawers") == "interface" and groupOf("QuestLevelWatch") == "quests"
   and groupOf("ExtrasThreatPlates") == "nameplates" and groupOf("ExtrasReagentCount") == "professions",
@@ -43,15 +43,20 @@ local desc = page.elements[at + 1]
 check(header and desc and desc.template == "ForeverGearboxSettingsTextTemplate" and desc.data.text == stock.description
   and desc:GetExtent() > 12 and page.elements[at + 2] == enable and enable.kind == "checkbox",
   "settings: a module's header, its description shown on the page, then its Enable box")
-local fps, warn = Pages.inits[stock].fps, Pages.inits[stock].fpsWarn
+local fps, warn = Pages.inits[stock].mouse, Pages.inits[stock].fpsWarn
 check(fps and fps.kind == "checkbox" and warn and warn.kind == "slider" and warn.data.options.min ~= nil,
   "settings: its options as a checkbox and a slider")
+-- Every option is on the page; the Edit Mode dialog also lists only how the frame is arranged.
+local inDialog, count = {}, 0
+for _, row in ipairs(ns.Kit.EditMode.Options(stock)) do inDialog[row.option.key] = true; count = count + 1 end
+check(Pages.inits[stock].fps ~= nil and Pages.inits[stock].vertical ~= nil and inDialog.vertical and count == 1,
+  "settings: all options on the page; Edit Mode also has Vertical, nothing else")
 check(fps.parent == enable and fps.modify() == Model.ModuleOn(stock), "settings: an option sits under Enable, greyed out while the module is off")
 
 -- Values go through Host.
-local was = stock.db.fps
+local was = stock.db.mouse
 fps.data.setting.SetValue(not was)
-check(stock.db.fps == not was and fps.data.setting.GetValue() == not was, "settings: a checkbox sets its option")
+check(stock.db.mouse == not was and fps.data.setting.GetValue() == not was, "settings: a checkbox sets its option")
 fps.data.setting.SetValue(was)
 local limit = stock.db.fpsWarn
 warn.data.setting.SetValue(warn.data.options.max + 1000)

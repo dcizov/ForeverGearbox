@@ -3,7 +3,7 @@
 ## Notes: Small tools for WoW Forever: profession leveling plans, restocking at merchants, a loot feed, buff reminders, and more. Type /fgb to see them all.
 ## Title-deDE: ForeverGearbox
 ## Notes-deDE: Kleine Werkzeuge für WoW Forever: Pläne zum Berufe leveln, Nachkaufen beim Händler, eine Beuteanzeige, Buff-Erinnerungen und mehr. Gebt /fgb ein, um alle zu sehen.
-## Version: 0.2.0
+## Version: 0.3.0
 ## OptionalDeps: Plumber, PetPet, MBB, QuiverCount, ForeverThreatPlate, SpeedyAutoLoot, RPGLootFeed, Crafteer, QuestieDB, Syndicator, Auctionator
 ## SavedVariables: ForeverGearboxDB
 ## SavedVariablesPerCharacter: ForeverGearboxCharDB
@@ -46,6 +46,8 @@ Modules\Character\Drawers.xml
 Modules\Character\Drawers.lua
 Modules\Character\DrawerEditor.lua
 Modules\Character\BuffReminder.lua
+Modules\Character\Trinkets.lua
+Modules\Character\SpellRanks.lua
 
 Modules\Chat\LeaveChannel.lua
 Modules\Chat\ChatFade.lua

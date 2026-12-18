@@ -1,9 +1,11 @@
 -- Mailbox (module ExtrasMailbox): additions to Blizzard_MailFrame's inbox. The stock inbox already
 -- has Open All (OpenAllMail), which takes items and gold, skips GM and cash-on-delivery mail, and
 -- pages past the first 50 letters. This module adds:
---   goldButton     a coin button right of Open All that takes only gold, letter by letter. Unlike
---                  Open All it keeps going with full bags.
---   waiting        "gold waiting" text above the first letter (hidden while InboxTooMuchMail shows)
+--   goldButton     a Take Gold button (UIPanelButtonTemplate, as Open All) at the right of the band
+--                  above the letters, that takes only gold, letter by letter. Unlike Open All it
+--                  keeps going with full bags. Beside Open All there is no room: the page buttons
+--                  sit at its height.
+--   waiting        "gold waiting" text left of it (hidden while InboxTooMuchMail shows)
 --   bagsFull       a chat note when Open All stops on full bags with items left
 --   summary        one chat line on MAIL_CLOSED listing gold and items taken this visit
 --   keepRecipient  refills the Send Mail "To" box after a successful send
@@ -18,7 +20,7 @@
 --
 -- Layout constraint: Open All is 120 px wide centered at the inbox bottom and the page arrows
 -- (32 px) sit 14 px from each edge (MailFrame.xml), leaving about 60 px per side. That is why the
--- gold control is a 24 px icon button and the waiting text lives above the letter list.
+-- Take Gold button and the waiting text live in the band above the letter list.
 local _, ns = ...
 local L = ns.L
 local Kit = ns.Kit
@@ -58,7 +60,6 @@ local REPLY_WAIT = 2      -- max seconds to wait for MAIL_INBOX_UPDATE after a t
 local MAX_STEPS = 200     -- safety cap on loop iterations in case the inbox never changes
 local ATTACHMENTS = ATTACHMENTS_MAX_RECEIVE or ATTACHMENTS_MAX or 16
 local SUMMARY_ITEMS = 6   -- item types named in the summary; further ones are only counted
-local COIN = "Interface\\Icons\\INV_Misc_Coin_02"
 
 local mailOpen = false
 local goldButton, waitingText -- created on first MAIL_SHOW, parented to InboxFrame
@@ -114,7 +115,6 @@ local function updateControls()
     goldButton:SetShown(module.enabled and module.db.goldButton)
     local usable = money > 0 and not taking and not openAllBusy()
     goldButton:SetEnabled(usable)
-    goldButton.icon:SetDesaturated(not usable)
     -- InboxTooMuchMail uses the same spot above the letters; it takes precedence.
     local warned = InboxTooMuchMail and InboxTooMuchMail.IsShown and InboxTooMuchMail:IsShown()
     waitingText:SetShown(module.enabled and module.db.waiting and money > 0 and not warned)
@@ -177,30 +177,26 @@ end
 
 local function createControls()
     if goldButton or not (InboxFrame and OpenAllMail) then return end
-    -- Plain Button styled like an action/item slot: coin icon, square ADD highlight, quickslot
-    -- pushed texture.
-    goldButton = CreateFrame("Button", nil, InboxFrame)
-    goldButton:SetSize(24, 24)
-    goldButton:SetPoint("LEFT", OpenAllMail, "RIGHT", 6, 0)
-    goldButton.icon = goldButton:CreateTexture(nil, "ARTWORK")
-    goldButton.icon:SetAllPoints()
-    goldButton.icon:SetTexture(COIN)
-    goldButton:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    goldButton:SetPushedTexture("Interface\\Buttons\\UI-Quickslot-Depress")
+    -- The band between the title and the first letter (MailItem1 starts 70 px down): Open All's
+    -- template and height, sized to its text.
+    goldButton = CreateFrame("Button", nil, InboxFrame, "UIPanelButtonTemplate")
+    goldButton:SetText(L.MAIL_GOLD)
+    local textWidth = goldButton:GetFontString() and goldButton:GetFontString():GetStringWidth() or 0
+    goldButton:SetSize(math.max(90, textWidth + 24), 22)
+    if MailItem1 then
+        goldButton:SetPoint("BOTTOMRIGHT", MailItem1, "TOPRIGHT", 0, 4)
+    else
+        goldButton:SetPoint("TOPRIGHT", InboxFrame, "TOPRIGHT", -24, -34)
+    end
     goldButton:SetScript("OnClick", function(self)
         startGold()
         if GameTooltip:IsOwned(self) then onGoldEnter(self) end -- refresh "taking..." text
     end)
     goldButton:SetScript("OnEnter", onGoldEnter)
     goldButton:SetScript("OnLeave", GameTooltip_Hide)
-    -- Above the first letter's right end, in the empty band under the title. The space left of
-    -- Open All is taken by the page counter. Fallback anchor if MailItem1 is missing.
+    -- Left of the button, in the same band.
     waitingText = InboxFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    if MailItem1 then
-        waitingText:SetPoint("BOTTOMRIGHT", MailItem1, "TOPRIGHT", -4, 8)
-    else
-        waitingText:SetPoint("TOPRIGHT", InboxFrame, "TOPRIGHT", -24, -36)
-    end
+    waitingText:SetPoint("RIGHT", goldButton, "LEFT", -8, 0)
     waitingText:SetJustifyH("RIGHT")
     waitingText:SetWordWrap(false)
 end

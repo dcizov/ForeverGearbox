@@ -1,0 +1,195 @@
+-- Trinkets: the bar's buttons, the menu, the combat queue and the rotation's rules.
+local tr = GB.modules.GearboxTrinkets
+check(tr and tr.category == "character" and tr.defaults.enabled == false, "trinkets: registered, off by default")
+check(tr.perCharacter.list13 and tr.perCharacter.list14, "trinkets: rotation lists are per character")
+
+-- 1001, 1002, 1004 have a Use (spells 501, 502, 504); 1003 and 1005 don't.
+local USE = { [1001] = 501, [1002] = 502, [1004] = 504 }
+TRINKETS = { [1001] = true, [1002] = true, [1003] = true, [1004] = true, [1005] = true }
+WORN = { [13] = 1001, [14] = 1005 }
+TBAG = { 1002, 1003, 1004 } -- bag 1
+CD = {} -- item ID -> seconds left
+PAURAS = {} -- spell ID -> true while on the player
+EQUIPS = {}
+
+local oldWorn, oldSlots, oldID = GetInventoryItemID, C_Container.GetContainerNumSlots, C_Container.GetContainerItemID
+local oldInstant, oldSpell, oldCooldown = C_Item.GetItemInfoInstant, C_Item.GetItemSpell, C_Item.GetItemCooldown
+local oldEquip, oldAura = C_Item.EquipItemByName, C_UnitAuras.GetPlayerAuraBySpellID
+function GetInventoryItemID(u, slot) if slot >= 13 and slot <= 17 then return WORN[slot] end return oldWorn(u, slot) end
+C_Container.GetContainerNumSlots = function(b) if b == 1 then return 6 end return oldSlots(b) end
+C_Container.GetContainerItemID = function(b, s) if b == 1 then return TBAG[s] end return oldID(b, s) end
+C_Item.GetItemInfoInstant = function(id) if TRINKETS[id] then return id, nil, nil, "INVTYPE_TRINKET", 1 end return oldInstant(id) end
+C_Item.GetItemSpell = function(id) if USE[id] then return "Use", USE[id] end return oldSpell(id) end
+C_Item.GetItemCooldown = function(id) local left = CD[id]; if left then return now - (300 - left), 300, true end return 0, 0, true end
+C_UnitAuras.GetPlayerAuraBySpellID = function(id) if PAURAS[id] then return { spellId = id } end end
+-- Equipping swaps the bag's trinket (or the other slot's) with the worn one.
+C_Item.EquipItemByName = function(id, slot)
+  assert(not COMBAT, "equipping in combat")
+  EQUIPS[#EQUIPS + 1] = { id, slot }
+  local old = WORN[slot]
+  for i, b in ipairs(TBAG) do if b == id then table.remove(TBAG, i); if old then table.insert(TBAG, i, old) end break end end
+  local other = slot == 13 and 14 or 13
+  if WORN[other] == id then WORN[other] = old end
+  WORN[slot] = id
+end
+local function last() local e = EQUIPS[#EQUIPS]; return e and e[1], e and e[2] end
+
+tr.db.list13 = {}; tr.db.list14 = {}
+disable(tr); enable(tr)
+local b13 = tr.Buttons[13]
+check(b13 and b13:GetAttribute("type1") == "item" and b13:GetAttribute("item") == "13", "trinkets: the bar's left click uses the worn trinket")
+check(tr.Buttons[14]:GetAttribute("type2") == nil and tr.Buttons[14]:GetAttribute("type") == nil, "trinkets: the right click has no secure action")
+
+-- The menu: that slot's list first, then the bag, then the other slot's trinket.
+tr.db.list13 = { 1004 }
+tr.OpenMenu(13)
+local E = tr.Entries
+check(E[1].itemID == 1004 and E[2].itemID == 1002 and E[3].itemID == 1003 and E[4].itemID == 1005 and E[1].rank._text == "1",
+  "trinkets: the menu lists the rotation first, then the bags and the other slot")
+ALT = true; E[2]._scripts.OnClick(E[2]); ALT = false
+check(#tr.db.list13 == 2 and tr.db.list13[2] == 1002, "trinkets: Alt-click adds to the rotation")
+tr.OpenMenu(13); ALT = true; E[1]._scripts.OnClick(E[1]); ALT = false
+check(#tr.db.list13 == 1 and tr.db.list13[1] == 1002, "trinkets: Alt-click again takes it off")
+tr.db.list13 = {}
+
+-- Choosing: at once out of combat, queued in combat or while casting.
+tr.db.rotation = false
+tr.Choose(14, 1003)
+check(last() == 1003 and WORN[14] == 1003, "trinkets: a click equips")
+COMBAT = true; tr.Choose(14, 1005)
+check(last() == 1003 and tr.Buttons[14]._checked, "trinkets: in combat it is queued (marked on the slot)")
+COMBAT = false; tr.Rotate()
+check(last() == 1005 and WORN[14] == 1005, "trinkets: and equipped once combat is over")
+CASTING = { "Frostbolt" }; tr.Choose(14, 1003)
+check(WORN[14] == 1005, "trinkets: not while casting")
+CASTING = nil; tr.Rotate()
+check(WORN[14] == 1003, "trinkets: after the cast")
+tr.Choose(14, 1005)
+
+-- Rotation.
+tr.db.rotation = true
+tr.db.list13 = { 1001, 1002, 1003 }
+CD[1001] = 120
+tr.Rotate()
+local id, slot = last()
+check(id == 1002 and slot == 13, "trinkets: a spent Use trinket gives way to the first ready one")
+CD[1002] = 200; PAURAS[502] = true; local n = #EQUIPS
+tr.Rotate()
+check(#EQUIPS == n, "trinkets: not while its effect is up")
+PAURAS[502] = nil; CD[1001] = 20
+tr.Rotate()
+check(last() == 1001, "trinkets: 30 s or less left counts as ready")
+CD[1001] = 200; CD[1002] = 60
+tr.Rotate()
+check(last() == 1003 and WORN[13] == 1003, "trinkets: a trinket without a Use fills in while the others cool down")
+n = #EQUIPS; tr.Rotate()
+check(#EQUIPS == n, "trinkets: the filler stays while nothing above it is ready")
+CD[1002] = 10; tr.Rotate()
+check(last() == 1002, "trinkets: a ready one above the filler takes its place")
+CD[1002] = nil; n = #EQUIPS; tr.Rotate()
+check(#EQUIPS == n, "trinkets: a ready Use trinket stays until used")
+
+-- Hand-worn trinkets not on the list.
+tr.Choose(13, 1004); n = #EQUIPS
+CD[1001], CD[1002] = nil, nil
+tr.Rotate()
+check(#EQUIPS == n, "trinkets: one put on by hand stays while ready")
+CD[1004] = 100; tr.Rotate()
+check(last() == 1001, "trinkets: and gives way once used")
+
+-- Both slots wanting the same trinket: one gets it.
+tr.db.list14 = { 1002 }; tr.db.list13 = { 1002 }
+WORN[13], WORN[14] = 1004, 1001; TBAG = { 1002, 1003, 1005 }
+CD[1004], CD[1001] = 100, 100
+EQUIPS = {}; tr.Rotate()
+check(#EQUIPS == 1 and EQUIPS[1][1] == 1002, "trinkets: two slots never take the same trinket")
+
+-- The next check waits for a trinket getting ready.
+tr.db.list13 = { 1003, 1002 }; tr.db.list14 = {}
+WORN[13] = 1004; TBAG = { 1002, 1003 }; CD[1004] = 100; CD[1003] = 70; CD[1002] = 90
+EQUIPS = {}; tr.Rotate()
+check(#EQUIPS == 0, "trinkets: nothing ready yet")
+CD[1003] = 25; runUntil(now + 45)
+check(last() == 1003, "trinkets: looked at again when the first gets ready")
+
+-- Clearing and turning off.
+COMBAT = true; tr.Choose(14, 1005); COMBAT = false
+for _, a in ipairs(tr.actions) do a.fn() end
+check(#tr.db.list13 == 0 and #tr.db.list14 == 0, "trinkets: the action clears both lists")
+disable(tr)
+EQUIPS = {}; enable(tr); tr.Rotate()
+check(#EQUIPS == 0, "trinkets: turning off forgets the queue")
+disable(tr)
+
+-- Places: mount trinkets, the Argent Dawn trinket, the torch.
+enable(tr); tr.db.rotation = false; tr.db.list13 = {}; tr.db.list14 = {}; wipe(tr.db.saved)
+for _, id in ipairs({ 11122, 274648, 12846, 13209 }) do TRINKETS[id] = true end
+WORN[13], WORN[14] = 1001, 1005; TBAG = { 11122, 1002, 1003 }; CD = {}
+EQUIPS = {}; MOUNTED = true; tr.Rotate()
+check(WORN[14] == 11122 and WORN[13] == 1001, "trinkets: mounting puts the Carrot on (slot 2)")
+MOUNTED = false; tr.Rotate()
+check(WORN[14] == 1005 and next(tr.db.saved) == nil, "trinkets: getting off brings your own back")
+MOUNTED = true; tr.Rotate(); MOUNTED = false; COMBAT = true; tr.Rotate()
+check(WORN[14] == 11122, "trinkets: not while in combat after getting off")
+COMBAT = false; tr.Rotate()
+check(WORN[14] == 1005, "trinkets: but once it ends")
+-- A Ctrl-click makes a slot's mount trinket.
+local ctrl = IsControlKeyDown; function IsControlKeyDown() return true end
+tr.OpenMenu(13)
+for _, e in ipairs(tr.Entries) do if e._shown and e.itemID == 1003 then e._scripts.OnClick(e) end end
+IsControlKeyDown = ctrl
+check(tr.db.mount13 == 1003, "trinkets: Ctrl-click marks a slot's mount trinket")
+MOUNTED = true; tr.Rotate()
+check(WORN[13] == 1003 and WORN[14] == 11122, "trinkets: both mount trinkets go on")
+MOUNTED = false; tr.Rotate()
+check(WORN[13] == 1001 and WORN[14] == 1005, "trinkets: and both come back")
+tr.db.mount13 = 0
+-- A swap by hand while mounted is kept until getting off.
+MOUNTED = true; tr.Rotate(); tr.Choose(14, 1002); tr.Rotate(); tr.Rotate()
+check(WORN[14] == 1002, "trinkets: a trinket put on by hand while mounted stays")
+MOUNTED = false; tr.Rotate()
+check(WORN[14] == 1002 and next(tr.db.saved) == nil, "trinkets: and nothing is swapped back over it")
+tr.Choose(14, 1005)
+-- Battlegrounds.
+tr.db.mountPvP = false; local inst = INSTANCE; INSTANCE = { true, "pvp", 0 }
+MOUNTED = true; tr.Rotate()
+check(WORN[14] == 1005, "trinkets: no mount trinket in battlegrounds with that option off")
+MOUNTED = false; INSTANCE = inst; tr.db.mountPvP = true
+-- Argent Dawn: the Seal for a hunter, in the chosen slot.
+TBAG = { 11122, 1002, 1003, 12846, 13209 }; INSTANCE = { true, "party", 329 }
+tr.Rotate()
+check(WORN[14] == 13209, "trinkets: the Seal of the Dawn goes on in Stratholme")
+INSTANCE = inst; tr.Rotate()
+check(WORN[14] == 1005, "trinkets: the old trinket comes back on leaving")
+tr.db.dawn = "off"; INSTANCE = { true, "party", 329 }; tr.Rotate()
+check(WORN[14] == 1005, "trinkets: not with the option off")
+INSTANCE = inst; tr.db.dawn = "dungeons"
+-- The torch: no automatic swaps while it is held; the player's own still go on.
+WORN[16] = 279887
+MOUNTED = true; tr.Rotate()
+check(WORN[14] == 1005, "trinkets: nothing swaps by itself while the torch is held")
+tr.Choose(13, 1002)
+check(WORN[13] == 1002, "trinkets: a pick of yours still goes on")
+MOUNTED = false; WORN[16] = nil
+-- The bar sits bare; the menu is the flyout's strip, opening upward from the slot.
+-- Edit Mode: the bar follows its box while it is dragged, not only when the drag ends.
+do
+  local reg = EDITREG.GearboxTrinkets
+  local anchor, bar = reg.frame, tr.Buttons[13]:GetParent()
+  reg.sample(true)
+  anchor.GetCenter = function() return 640, 300 end
+  anchor._scripts.OnUpdate(anchor)
+  check(bar._point and bar._point[1] == "CENTER" and bar._point[4] == 640 and bar._point[5] == 300,
+    "trinkets: in Edit Mode the bar follows its box as it is dragged")
+  reg.sample(false)
+  check(anchor._scripts.OnUpdate == nil and bar._point[2] == UIParent and bar._point[3] == "CENTER",
+    "trinkets: and goes back to its saved spot when Edit Mode closes")
+  anchor.GetCenter = nil
+end
+check(tr.Buttons[13]:GetParent().background == nil and not option(tr, "background") and not option(tr, "columns"),
+  "trinkets: the bar has no box behind it; no Background or Menu Columns options")
+disable(tr)
+
+GetInventoryItemID, C_Container.GetContainerNumSlots, C_Container.GetContainerItemID = oldWorn, oldSlots, oldID
+C_Item.GetItemInfoInstant, C_Item.GetItemSpell, C_Item.GetItemCooldown = oldInstant, oldSpell, oldCooldown
+C_Item.EquipItemByName, C_UnitAuras.GetPlayerAuraBySpellID = oldEquip, oldAura

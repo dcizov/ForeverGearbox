@@ -436,28 +436,51 @@ end)
 
 SLASH_FOREVERGEARBOX1 = "/fgb"
 SLASH_FOREVERGEARBOX2 = "/gearbox"
--- "/gearbox perf": start timing every module's events, hooks and timers; again: the slowest. A
--- developer's tool, so only with the debug flag on: /run ForeverGearboxDB.debug = true
-local PERF_SHOWN = 12
+-- "/fgb profile" (or "perf"): start timing every module's events, hooks and timers; again: what
+-- they cost, slowest first, with the slowest frame we made and how many frames we kept over 5 ms.
+-- Both times it lists what starting up cost (loading the files, each module's OnEnable), noted at
+-- every login and /reload, when no profile can be running yet.
+local PERF_SHOWN, STARTUP_SHOWN = 10, 6
+local function startupLine()
+    local list = ns.Kit.Startup()
+    if #list == 0 then return end
+    local parts = {}
+    for i = 1, math.min(STARTUP_SHOWN, #list) do
+        local e = list[i]
+        parts[i] = L.PERF_STARTUP_PART:format(e[1] == "files" and L.PERF_STARTUP_FILES or e[1], e[2])
+    end
+    ns.Say(nil, L.PERF_STARTUP:format(table.concat(parts, ", ")))
+end
+
 local function perf()
     local Kit = ns.Kit
     if not Kit.PerfOn() then
         Kit.PerfStart()
         ns.Say(nil, L.PERF_TIMING_ON)
+        startupLine()
         return
     end
     local seconds = math.floor(GetTime() - (Kit.perfStarted or GetTime()) + 0.5)
-    local list = Kit.PerfStop()
-    ns.Say(nil, L.PERF_TIMING_RESULT:format(seconds))
-    if #list == 0 then ns.Say(nil, L.PERF_TIMING_NONE) end
+    local list, sum = Kit.PerfStop()
+    if #list == 0 then
+        ns.Say(nil, L.PERF_TIMING_NONE:format(seconds))
+    else
+        local worst = sum.worst
+        ns.Say(nil, L.PERF_TIMING_RESULT:format(seconds, worst and worst.ms or 0, worst and worst.key or "-", sum.slowFrames))
+    end
     for i = 1, math.min(PERF_SHOWN, #list) do
         local e = list[i]
-        ns.Say(nil, L.PERF_TIMING_LINE:format(e[1], e[4], e[2], e[3]))
+        ns.Say(nil, L.PERF_TIMING_LINE:format(e[1], e[4], e[2], e[3], e[5]))
     end
+    startupLine()
 end
 ns.PerfCommand = perf -- for the checks
 
+-- Everything has loaded once this last file runs: note what loading took.
+if ns.loadStarted and debugprofilestop then ns.Kit.NoteStartup("files", debugprofilestop() - ns.loadStarted) end
+
 SlashCmdList.FOREVERGEARBOX = function(text)
-    if ns.DB().debug == true and tostring(text or ""):lower():match("^%s*perf") then return perf() end
+    local word = tostring(text or ""):lower():match("^%s*(%a+)")
+    if word == "profile" or word == "perf" then return perf() end
     if not ns.OpenSettings() then ns.Refuse(L.SETTINGS_NOT_IN_COMBAT) end
 end

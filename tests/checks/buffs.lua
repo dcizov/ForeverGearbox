@@ -1,4 +1,4 @@
--- Buff Reminder: weapon buffs, Well Fed, Paladin auras and Hunter aspects as secure click rows.
+-- Buff Reminder: weapon buffs, Well Fed, Paladin auras and Hunter aspects as a row of secure icon buttons.
 br = GB.modules.ExtrasBuffReminder
 check(br and br.category == "character" and br.enabled, "buff reminder: registered under Character and on")
 check(EDITREG.ExtrasBuffReminder and EDITREG.ExtrasBuffReminder.frame, "buff reminder: in Edit Mode")
@@ -12,10 +12,11 @@ function brRows()
   for _, f in ipairs(FRAMES) do
     if f._parent == holderDriver and f._shown and rawget(f, "face") then list[#list + 1] = f end
   end
-  table.sort(list, function(a, b) return (a._point and a._point[5] or 0) > (b._point and b._point[5] or 0) end)
+  table.sort(list, function(a, b) return (a._point and a._point[4] or 0) < (b._point and b._point[4] or 0) end)
   return list
 end
 function brRefresh() fire("BAG_UPDATE_DELAYED"); runTimers() end
+br.db.pet, br.db.group = "never", "never" -- each has its own checks below
 
 -- A Hunter with a sword, no weapon buff, no aspect, out of an instance.
 WEAPONS = { [16] = 2491 } -- a one-handed sword
@@ -30,12 +31,13 @@ brRefresh()
 rows = brRows()
 check(#rows == 1 and rows[1].row.key == "aspect" and rows[1]._attr.type == "spell" and rows[1]._attr.spell == "Aspect of the Hawk",
   "buff reminder: a Hunter without an aspect gets Aspect of the Hawk to click; no weightstone for a sword")
-check(rows[1].face.title._text == "Aspect", "buff reminder: the row says what it's for")
+check(rows[1].row.label == "Aspect" and rows[1]._point[4] == 0, "buff reminder: the icon knows what it's for, one alone in the middle")
 BAGS[2862], BAGS[2871] = 2, 1 -- rough and heavy sharpening stones
 C_Item.GetItemInfo = (function(old) return function(id) if id == 2871 then return "Heavy Sharpening Stone", nil, 1, 25 end
   if id == 2862 then return "Rough Sharpening Stone", nil, 1, 5 end return old(id) end end)(C_Item.GetItemInfo)
 brRefresh(); rows = brRows()
-check(#rows == 1 and rows[1].row.key == "weapon16" and #rows[1].rest == 1 and rows[1].rest[1].key == "aspect"
+check(#rows == 2 and rows[1].row.key == "weapon16" and rows[2].row.key == "aspect"
+  and rows[1]._point[4] == -rows[2]._point[4] and rows[1]._point[4] < 0
   and rows[1]._attr.type == "item" and rows[1]._attr.item == "item:2871"
   and rows[1]._attr["target-slot"] == 16, "buff reminder: the best sharpening stone you carry, put on the main hand by a click")
 check(rows[1]._attr["*type2"] == "", "buff reminder: a right click does nothing secure")
@@ -45,10 +47,16 @@ check(rows[1]._attr.item == "item:2862", "buff reminder: what you put on last co
 WEAPONBUFF[16] = 30 * 60 * 1000; brRefresh(); rows = brRows()
 check(#rows == 1 and rows[1].row.key == "aspect", "buff reminder: a weapon with half an hour left is fine")
 WEAPONBUFF[16] = 2 * 60 * 1000; brRefresh(); rows = brRows()
-check(#rows == 1 and rows[1].face.title._text == "Main Hand: 2 min left", "buff reminder: says when a weapon's buff runs out soon")
+check(#rows == 2 and rows[1].row.label == "Main Hand" and rows[1].face.left._text == "2m"
+  and rows[1].row.title == "Main Hand: 2 min left", "buff reminder: the minutes left in the corner of a weapon running out")
+check(rows[1]._w == rows[2]._w and rows[1]._w == rows[1]._h
+  and EDITREG.ExtrasBuffReminder.frame._w > 2 * rows[1]._w,
+  "buff reminder: every button one size; the Edit Mode box holds three")
+local boxW = EDITREG.ExtrasBuffReminder.frame._w
 WEAPONBUFF[16] = nil
 AURAS = { { name = "Aspect of the Hawk", sourceUnit = "player" } }; fire("UNIT_AURA", "player"); runTimers(); rows = brRows()
-check(#rows == 1 and rows[1].row.key == "weapon16", "buff reminder: an aspect on, no aspect row")
+check(#rows == 1 and rows[1].row.key == "weapon16" and EDITREG.ExtrasBuffReminder.frame._w == boxW,
+  "buff reminder: an aspect on, no aspect button; the box keeps its size")
 rows[1]._scripts.PostClick(rows[1], "RightButton", true); rows = brRows()
 check(#rows == 1, "buff reminder: the press of a right click does nothing yet")
 rows[1]._scripts.PostClick(rows[1], "RightButton", false); rows = brRows()
@@ -69,7 +77,7 @@ check(#brRows() == before, "buff reminder: rows untouched in combat"); COMBAT = 
 EDITREG.ExtrasBuffReminder.sample(true); runTimers()
 samplesShown = 0
 for _, f in ipairs(FRAMES) do if f._parent == EDITREG.ExtrasBuffReminder.frame and f._shown and rawget(f, "face") then samplesShown = samplesShown + 1 end end
-check(samplesShown == 1 and #brRows() == 0, "buff reminder: Edit Mode shows one sample, the button's size")
+check(samplesShown == 3 and #brRows() == 0, "buff reminder: Edit Mode shows three samples filling its box")
 EDITREG.ExtrasBuffReminder.sample(false); runTimers()
 disable(br); check(#brRows() == 0, "buff reminder: off, no rows"); enable(br); runTimers()
 -- A Paladin: another Paladin's aura on you isn't yours.
@@ -87,10 +95,6 @@ do
     "buff reminder: the button sits where its Edit Mode box is, at half size too")
   br.db.scale, br.db.x, br.db.y = 100, 0, -180; EDITREG.ExtrasBuffReminder.apply()
 end
--- Drawn in a tooltip-style box.
-local bordered = false
-for _, f in ipairs(FRAMES) do if f._template == "TooltipBorderedFrameTemplate" then bordered = true end end
-check(bordered, "buff reminder: rows in a TooltipBorderedFrameTemplate box")
 
 -- A Hunter's aspect that doesn't fit: before a pull, Pack in a dungeon, a warning as a fight starts.
 do
@@ -115,7 +119,8 @@ do
   local _, n = only(); check(n == 0, "aspect: Cheetah with nothing targeted, no row")
   target = true; fire("PLAYER_TARGET_CHANGED"); runTimers()
   local row = only()
-  check(row and row.key == "aspectPull" and row.title == "Aspect of the Cheetah is on" and brRows()[1]._attr.spell == "Aspect of the Hawk",
+  check(row and row.key == "aspectPull" and row.title == "Aspect of the Cheetah is on" and brRows()[1]._attr.spell == "Aspect of the Hawk"
+    and brRows()[1].face.border._shown,
     "aspect: an enemy targeted with Cheetah on offers Hawk")
   close = true; brRefresh(); row = only()
   check(row and brRows()[1]._attr.spell == "Aspect of the Monkey", "aspect: in melee range it offers Monkey")
@@ -146,4 +151,151 @@ do
   UnitExists, UnitCanAttack, IsResting, CheckInteractDistance = saved.UnitExists, saved.UnitCanAttack, saved.IsResting, saved.CheckInteractDistance
   fire("PLAYER_REGEN_ENABLED")
   PlaySound = oldPlay; UIErrorsFrame.AddMessage = oldErr; br.db.weapons, br.db.food = saved.weapons, saved.food; AURAS = {}; brRefresh()
+end
+
+-- Class buffs running out, a pet, buffs for the group, a ready check.
+do
+  -- Only the timers due within a moment: runTimers would jump the clock past what is tested.
+  local function soon()
+    local stop = now + 0.3
+    for _ = 1, 100 do
+      table.sort(timers, function(a, b) return a.t < b.t end)
+      local x = timers[1]
+      if not x or x.t > stop then break end
+      table.remove(timers, 1); now = math.max(now, x.t); if not x.cancelled then x.fn() end
+    end
+  end
+  local function look() fire("BAG_UPDATE_DELAYED"); soon() end
+  local saved = { weapons = br.db.weapons, food = br.db.food, UnitExists = UnitExists, UnitIsDead = UnitIsDead,
+    aura = C_UnitAuras.GetAuraDataByIndex, UnitIsVisible = UnitIsVisible, range = C_Spell.IsSpellInRange,
+    UnitClass = UnitClass, ingroup = INGROUP, power = UnitPowerType }
+  br.db.weapons, br.db.food = "never", "never"
+  SPELLNAMES[19506] = "Trueshot Aura"; KNOWN[19506] = true
+  AURAS = { { name = "Aspect of the Hawk", sourceUnit = "player" },
+    { name = "Trueshot Aura", sourceUnit = "player", expirationTime = now + 20 * 60, duration = 1800 } }
+  look(); check(#brRows() == 0, "class buffs: Trueshot Aura with 20 minutes left is fine")
+  AURAS[2].expirationTime = now + 100; look(); local rows = brRows()
+  check(#rows == 1 and rows[1].row.key == "trueshot" and rows[1].face.left._text == "2m" and rows[1].row.sweep
+    and rows[1].row.sweep[2] == 1800 and rows[1]._attr.spell == "Trueshot Aura",
+    "class buffs: one running out shows with its minutes and a clock sweep")
+  AURAS = { { name = "Aspect of the Hawk", sourceUnit = "player" } }; KNOWN[19506] = nil
+
+  -- A Hunter's pet: Call Pet while it's away, Revive Pet once it was seen dead.
+  SPELLNAMES[883], SPELLNAMES[982] = "Call Pet", "Revive Pet"
+  local pet, dead = false, false
+  UnitExists = function(u) if u == "pet" then return pet end return saved.UnitExists(u) end
+  UnitIsDead = function(u) return u == "pet" and dead end
+  br.db.pet = "always"; look(); rows = brRows()
+  check(#rows == 1 and rows[1].row.key == "pet" and rows[1]._attr.spell == "Call Pet", "pet: none out, Call Pet")
+  pet = true; look(); check(#brRows() == 0, "pet: out and alive, nothing")
+  dead = true; look(); pet, dead = false, false; look(); rows = brRows()
+  check(#rows == 1 and rows[1]._attr.spell == "Revive Pet" and rows[1].row.label == ns.L.BUFFREM_REVIVE,
+    "pet: seen dead, then gone: Revive Pet")
+  pet = true; look(); pet = false; look(); rows = brRows()
+  check(#rows == 1 and rows[1]._attr.spell == "Call Pet", "pet: once back alive, Call Pet again")
+  br.db.pet = "never"; look()
+  UnitExists, UnitIsDead = saved.UnitExists, saved.UnitIsDead
+
+  -- A Priest in a party: Fortitude for those who lack it, alive and in range, on the first of them.
+  UnitClass = function(u) if u == nil or u == "player" then return "Priest", "PRIEST" end return saved.UnitClass(u) end
+  disable(br); enable(br); runTimers(); br.db.weapons, br.db.food, br.db.class = "never", "never", "never"
+  SPELLNAMES[1243], SPELLNAMES[21562] = "Power Word: Fortitude", "Prayer of Fortitude"; KNOWN[1243] = true
+  INGROUP = true
+  local auras = { party1 = {}, party2 = { { name = "Prayer of Fortitude", sourceUnit = "party3" } }, party3 = {} }
+  local far = { party3 = true }
+  UnitExists = function(u) if auras[u] then return true end return saved.UnitExists(u) end
+  UnitIsVisible = function() return true end
+  C_Spell.IsSpellInRange = function(_, u) return not far[u] end
+  C_UnitAuras.GetAuraDataByIndex = function(u, i) return (auras[u] or AURAS)[i] end
+  br.db.group = "always"; look(); rows = brRows()
+  check(#rows == 1 and rows[1].row.key == "groupFortitude" and rows[1]._attr.unit == "party1"
+    and rows[1]._attr.spell == "Power Word: Fortitude" and rows[1].face.left._text == "",
+    "group buffs: Fortitude on the one who lacks it; Prayer of Fortitude counts, out of range doesn't")
+  far.party3 = nil; look(); rows = brRows()
+  check(#rows == 1 and rows[1].face.left._text == 2, "group buffs: how many lack it, in the corner")
+  auras.party1[1] = { name = "Power Word: Fortitude", sourceUnit = "party2" }
+  auras.party3[1] = { name = "Power Word: Fortitude", sourceUnit = "player" }
+  look(); check(#brRows() == 0, "group buffs: everyone has it, nothing")
+  br.db.group = "never"; look(); check(#brRows() == 0, "group buffs: can be left out")
+
+  -- A ready check: everything missing shows and pulses, dismissed and Dungeons-only ones too.
+  auras.party1 = {}; br.db.group = "instance"; look(); check(#brRows() == 0, "ready check: none before it")
+  fire("READY_CHECK", "Leader", 30); soon(); rows = brRows()
+  check(#rows == 1 and rows[1].row.pulse == true, "ready check: a Dungeons-only reminder shows, pulsing")
+  now = now + 31; soon(); check(#brRows() == 0, "ready check: gone once it ends")
+  fire("READY_CHECK", "Leader", 30); fire("READY_CHECK_FINISHED"); soon()
+  check(#brRows() == 0, "ready check: gone when it finishes early")
+
+  br.db.group, br.db.class = "never", "always"
+  UnitClass, UnitExists, UnitIsVisible, C_Spell.IsSpellInRange = saved.UnitClass, saved.UnitExists, saved.UnitIsVisible, saved.range
+  C_UnitAuras.GetAuraDataByIndex, INGROUP = saved.aura, saved.ingroup
+  br.db.weapons, br.db.food = saved.weapons, saved.food; AURAS = {}
+  disable(br); enable(br); runTimers()
+end
+
+
+-- Leveling: experience food and the Cozy Sleeping Bag.
+do
+  local saved = { level = UnitLevel, aura = C_UnitAuras.GetPlayerAuraBySpellID, cd = C_Item.GetItemCooldown,
+    weapons = br.db.weapons, class = br.db.class, food = br.db.food }
+  local level, xpAura, bagCD = 30, nil, { 0, 0, true }
+  UnitLevel = function(u) if u == "player" then return level end return saved.level(u) end
+  C_UnitAuras.GetPlayerAuraBySpellID = function(id) if id == xpAura then return { spellId = id } end end
+  C_Item.GetItemCooldown = function(id) if id == 211527 then return bagCD[1], bagCD[2], bagCD[3] end return 0, 0, true end
+  br.db.weapons, br.db.class, br.db.food = "never", "never", "instance"
+  INSTANCE = { false, "none", 0 }; AURAS = {}
+  SPELLNAMES[429959] = "Well-Rested"
+  local function keys() local t = {} for _, r in ipairs(brRows()) do t[#t + 1] = r.row.key end return table.concat(t, ",") end
+  brRefresh()
+  check(keys() == "", "leveling: outdoors with no experience food or bag, nothing (Well Fed is for dungeons)")
+  BAGS[2680] = 4; brRefresh(); local rows = brRows()
+  check(keys() == "food" and rows[1].row.item == 2680 and rows[1]._attr.type == "item" and rows[1]._attr["target-slot"] == nil,
+    "leveling: carrying experience food, it shows outdoors too; a click eats it")
+  do -- the food in the bags is looked up again only when the bags change
+    local asked, count = 0, C_Item.GetItemCount
+    C_Item.GetItemCount = function(...) asked = asked + 1; return count(...) end
+    fire("PLAYER_TARGET_CHANGED"); runTimers()
+    local quiet = asked
+    brRefresh()
+    C_Item.GetItemCount = count
+    check(quiet < 5 and asked > 50 and keys() == "food", "leveling: experience food counted again only after the bags change (" .. quiet .. ", then " .. asked .. ")")
+  end
+  AURAS = { { name = "Well Fed", sourceUnit = "player" } }; brRefresh(); rows = brRows()
+  check(keys() == "food" and rows[1].row.title == ns.L.BUFFREM_NO_XP, "leveling: Well Fed without the experience bonus still shows")
+  xpAura = 1248420; brRefresh()
+  check(keys() == "", "leveling: Well Fed from experience food is fine")
+  xpAura = nil; br.db.xpFood = false; brRefresh()
+  check(keys() == "", "leveling: Experience Food off, plain Well Fed is fine")
+  br.db.xpFood = true
+  level = 60; brRefresh()
+  check(keys() == "", "leveling: at the level cap, plain Well Fed is fine")
+  level = 30; AURAS = { { name = "Well Fed", sourceUnit = "player" } }; xpAura = 1248420
+  BAGS[211527] = 1; brRefresh(); rows = brRows()
+  check(keys() == "sleep" and rows[1].row.item == 211527 and rows[1].row.hint == ns.L.BUFFREM_SLEEP_HINT,
+    "sleeping bag: no Well-Rested, the bag ready: a click unrolls it, the tooltip says to rest inside")
+  local start = now
+  AURAS[2] = { name = "Well-Rested", sourceUnit = "player", expirationTime = now + 3600, duration = 7200 }; brRefresh(); rows = brRows()
+  check(keys() == "sleep" and rows[1].row.left == 3 and now >= start + 3600 - 3 * 60 - 1,
+    "sleeping bag: Well-Rested with an hour left is fine until Running Out before its end, then it shows with its minutes")
+  bagCD = { GetTime() - 60, 3600, true }; brRefresh()
+  check(keys() == "", "sleeping bag: not while the bag is cooling down")
+  bagCD = { 0, 0, true }; INSTANCE = { true, "party", 36 }; br.db.food = "never"; brRefresh()
+  check(keys() == "", "sleeping bag: not in a dungeon")
+  INSTANCE = { false, "none", 0 }; br.db.sleepingBag = false; brRefresh()
+  check(keys() == "", "sleeping bag: can be turned off")
+  br.db.sleepingBag = true; BAGS[211527] = nil; BAGS[2680] = nil; AURAS = {}
+  UnitLevel, C_UnitAuras.GetPlayerAuraBySpellID, C_Item.GetItemCooldown = saved.level, saved.aura, saved.cd
+  br.db.weapons, br.db.class, br.db.food = saved.weapons, saved.class, saved.food
+  brRefresh()
+end
+-- Auras hidden from addons (C_Secrets.ShouldAurasBeSecret): not read at all, nothing shown.
+do
+  local read, getAura = 0, C_UnitAuras.GetAuraDataByIndex
+  C_UnitAuras.GetAuraDataByIndex = function(...) read = read + 1; return getAura(...) end
+  C_Secrets = { ShouldAurasBeSecret = function() return true end }
+  brRefresh()
+  local shown = 0; for _, r in ipairs(brRows()) do if r._shown then shown = shown + 1 end end
+  check(read == 0 and shown == 0, "buff reminder: no aura reads and no rows while the game hides auras (" .. read .. " reads)")
+  C_Secrets = nil; C_UnitAuras.GetAuraDataByIndex = getAura
+  brRefresh()
 end

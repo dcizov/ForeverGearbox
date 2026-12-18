@@ -5,8 +5,8 @@
 --     for the panel's Check Prices button and, with `checkOnOpen`, for what the route still needs
 --     when the auction house opens; Check.Item(itemID) for a click on a material, which jumps the
 --     queue and then opens the item in Blizzard's Buy tab.
---   * Send to Auctionator (SkillUp.SendList): what the route buys at the auction house (and, with
---     `sendVendor`, at merchants) as Auctionator's shopping list "<Profession> to <target>".
+--   * Send to Auctionator (SkillUp.SendList): what the route buys at the auction house as
+--     Auctionator's shopping list "<Profession> to <target>" (merchant items are bought at the merchant).
 --
 -- Rules: one search out at a time; only when C_AuctionHouse.IsThrottledMessageSystemReady() (and
 -- again on AUCTION_HOUSE_THROTTLED_SYSTEM_READY); none while Blizzard's window lists one item's
@@ -250,7 +250,7 @@ function SkillUp.ListToSend(route)
     local items, merchant, unnamed = {}, 0, 0
     for _, row in ipairs(route and route.result and route.result.shopping or {}) do
         if not row.craft and (row.missing or 0) > 0 then
-            if row.source == "merchant" and not module.db.sendVendor then
+            if row.source == "merchant" then
                 merchant = merchant + 1
             else
                 local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(row.itemID)

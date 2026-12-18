@@ -1,8 +1,8 @@
 -- Pet Food (hunters): clicking the pet's happiness icon (PetFrameHappiness) opens a row of the
 -- foods in the bags that the pet will eat; clicking one feeds it. Feeding is a spell cast, so the
 -- row is secure action buttons, configured out of combat only (the game doesn't allow feeding in
--- combat anyway). The row uses the shared flyout (Core/Flyout.lua) with small buttons, as Blizzard's
--- spell flyouts, and opens above the icon. Escape (UISpecialFrames) or a click anywhere else closes it.
+-- combat anyway). It is the shared flyout (Core/Flyout.lua), as Blizzard's spell flyouts, opening
+-- upward from the icon. Escape (UISpecialFrames) or a click anywhere else closes it.
 --
 -- Events: PLAYER_REGEN_DISABLED (closes the row before lockdown starts), GLOBAL_MOUSE_DOWN (a
 -- click outside the row closes it). No settings beyond enabled.
@@ -55,11 +55,13 @@ local function createBar()
     bar:SetFrameStrata("DIALOG")
     bar:SetClampedToScreen(true)
     bar:Hide()
-    bar.background = Flyout.Box(bar)
+    -- The open border around the happiness icon the row comes out of, as an action button shows
+    -- while its flyout is open; the strip's end tucks into it (Flyout.OFFSET).
+    bar.opener = Flyout.Border(bar, PetFrameHappiness)
+    bar.background = Flyout.Strip(bar)
     bar.buttons = {}
     for i = 1, MAX_FOODS do
-        local button = Flyout.Button(bar, Flyout.SMALL)
-        button:SetPoint("TOPLEFT", Flyout.Point(i, 1, Flyout.SMALL))
+        local button = Flyout.Button(bar, Flyout.BUTTON)
         button:SetAttribute("type", "macro")
         button:SetScript("OnEnter", function(self)
             if GameTooltip:IsForbidden() then return end
@@ -109,9 +111,16 @@ local function toggle()
             button:Hide()
         end
     end
-    bar:SetSize(Flyout.Size(#list, 1, Flyout.SMALL))
-    bar:ClearAllPoints()
-    bar:SetPoint("BOTTOMLEFT", PetFrameHappiness, "TOPLEFT", -4, 2)
+    -- Sideways from the pet frame where it usually sits; up or down near the screen's bottom or top.
+    local direction = Flyout.DirectionFor(PetFrameHappiness)
+    Flyout.SetDirection(bar.background, direction, Flyout.BUTTON)
+    for i, button in ipairs(bar.buttons) do
+        button:ClearAllPoints()
+        button:SetPoint(Flyout.LinePoint(i, direction, Flyout.BUTTON))
+    end
+    bar:SetSize(Flyout.LineSize(#list, direction, Flyout.BUTTON))
+    Flyout.SetCount(bar.background, #list)
+    Flyout.Attach(bar, PetFrameHappiness, direction)
     bar:Show()
 end
 

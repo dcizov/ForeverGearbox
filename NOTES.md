@@ -19,8 +19,181 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 | R10 | Stockpile buys exactly what is missing at merchants within a spending limit; Ammo Count refills through it | Modules/Items/Stockpile*.lua, AmmoCount.lua |
 | R11 | Instant Loot takes only what fits and leaves group-roll items; Loot Feed shows loot, money, currency, reputation, experience and skill-ups with a session history | Modules/Automation/FastLoot.lua, Modules/Items/LootFeed*.lua |
 | R12 | Our frames are placed in Edit Mode; positions saved in our own data | Core/Mover.lua |
+| R13 | Trinkets: use from a bar, swap from a menu (queued while the game refuses), a per-slot priority rotation out of combat | Modules/Character/Trinkets.lua |
+| R14 | Best Spell Rank: a newly learned higher rank replaces lower ranks on the action bars, out of combat; ranks kept on purpose stay | Modules/Character/SpellRanks.lua |
 
 ## Change log
+
+### 2026-12-18: First profile's findings
+- The player's first /fgb profile (201 s, a group, a fight, looting): our slowest frame 7.5 ms,
+  4 frames over 5 ms; login 43 ms for Drawer Macros, 36 ms loading files. The 232 ms peak didn't
+  come back (the profession window wasn't opened).
+- Button Bag: its 3-second look at every minimap child (map pins included) took up to 5.2 ms. It
+  now looks only when the number of children changed, and in full every 30 s.
+- Buff Reminder: each refresh asked for the count of ~120 experience foods (~1 ms). The answer is
+  now kept until BAG_UPDATE_DELAYED or PLAYER_LEVEL_UP.
+
+### 2026-12-18: /fgb profile
+- The player's profiler readings: 0.045 ms a frame on average (fine), but a 232 ms peak and 1,740
+  frames over 5 ms, which averages can't place. The old timing ("/gearbox perf", behind a debug
+  switch) becomes /fgb profile for everyone, and now also reports our slowest frame and what was in
+  it, how many frames we kept over 5 ms, calls over 5 ms per key, and timers by the file and line
+  that made them (debugstack, read once at load). What starting up cost (loading our files, each
+  module's OnEnable) is noted at every login and /reload and shown with it.
+- Still not timed: our frames' own scripts (OnClick, OnUpdate, OnShow), Kit.AfterCombat callbacks
+  and direct C_Timer calls.
+
+### 2026-12-18: Profession Leveling tab icon and header width
+- The side tab's icon is a closed book (INV_Misc_Book_09), the player's pick, instead of the map
+  (disliked) and then a scroll (didn't fit). The header menu is 170 px wide (was 210) so "Spend …  After selling …" fits beside it
+  on one small line. Not verified in game: the fit, above all with silver amounts or in German.
+
+### 2026-12-18: Taint audit ("Interface action failed because of an AddOn")
+Seen in game in combat. BugGrabber's saved errors naming us (newest 2026-12-17) and a read of all
+code against the taint rules found four places where our code ran Blizzard's own Lua or wrote its
+state, and one aura read that raises:
+- Edit Mode: picking one of our boxes called EditModeManagerFrame:ClearSelectedSystem, so Edit
+  Mode ran tainted; the Cooldown Manager then failed on secret values "while execution tainted by
+  ForeverGearbox" (431 times). Removed: Blizzard's selection is left as it is.
+- Profession Leveling: clicking a craft step filled in the craft page's amount box (SetValue on
+  CreateMultipleInputBox), making it ours; Create can then be blocked. Removed.
+- Drawer editor: wrote MacroFrameText and called MacroFrame:SaveMacro. Now EditMacro on the
+  selected macro; the window reloads its own text on UPDATE_MACROS.
+- Fast Loot: turning on the game's Auto Loot (a CVar) now waits for combat to end.
+- Buff Reminder: GetAuraDataByIndex raises from addon code while auras are restricted
+  ("RequiresUnitAuraAccess", FailureMode Error); logged 10 times. Every aura read now checks
+  C_Secrets.ShouldAurasBeSecret first (and is pcall'd); nothing shows while auras are hidden.
+- Left as they are: opening our settings (Settings.OpenToCategory) taints Blizzard's settings
+  window, which then trips over IsUserOAuthed on the Social page; several other addons log the
+  same. Adding our frames to UISpecialFrames (Escape closes them) is the usual, accepted way.
+- Checked and fine: every protected call (equip, PlaceAction, EditMacro, secure attributes, moving
+  frames with secure buttons) is combat-guarded; no combat log; tooltips check IsForbidden.
+- Not verified in game: whether the message seen came from one of these; the taint log would say.
+
+### 2026-12-18: Flyout direction, tooltip block, both leveling figures
+- Pet Food and the Trinkets menu opened upward always, so Pet Food covered the player frame.
+  Flyout.DirectionFor picks the way by where the opener sits: up from the bottom third of the
+  screen, down from the top third, sideways toward the middle between (Pet Food: to the right).
+- Our item tooltip lines (Stockpile, Reagent Count) start after an empty line, so they read as
+  their own block and not as part of the game's or another addon's lines. In the player's
+  screenshot no line was ours: Sell Price/Disenchant, DE value and Inventory come from other
+  addons.
+- Profession Leveling header: "Spend 196g   After selling 24g", both labelled, on the player's
+  request (replaces the single after-selling figure of earlier today).
+- Drawers confirmed working in game (Traps & CC opened; FGBDrawer6, the root and the frame atlas
+  exist).
+
+### 2026-12-18: #drawer macros work while drawers are left to Plumber
+- Plumber reads only #plumber:drawer macros. Left to Plumber, Drawer Macros used to go idle, so a
+  #drawer macro (the syntax our editor writes) did nothing at all. Now it keeps running #drawer
+  macros, leaves only #plumber:drawer ones to Plumber, and takes its /click out of those. Turning
+  the module off takes its /click out of both kinds.
+- The editor under the macro window shows for #drawer macros whatever is left to Plumber.
+
+### 2026-12-18: Profession Leveling header leads with the cost after selling
+- Cheapest is chosen by what the route costs once what it makes is sold to merchants, but the
+  header showed what you spend up front first, so Cheapest could read dearer than Fastest (196g
+  spent, 24g after selling, against 158g and 32g). The header now shows one figure, the cost after
+  selling ("24g", or green "+82s" when it earns); the tooltip lists materials, training, what you
+  spend up front, what merchants pay back, and that figure. Where nothing is sold back, or a price
+  is missing, the figure is what you spend, as before.
+- The cost model is unchanged: merchant sales count against each craft's materials, never below
+  5% of them.
+
+### 2026-12-18: Flyouts in the action bars' frame
+- The spell flyout's strip looked cut off on one side in Forever: its art there (Forever draws
+  several action bar atlases from "-c60" variants, the flyout's middle among them) has a border on
+  one side only. Drawers, Pet Food and the Trinkets menu now sit in the frame of the game's own
+  action bars instead: MainActionBar's BorderArt ("UI-HUD-ActionBar-Frame", nine-sliced, 6 px left
+  and above the buttons, 4 right, 5 below) and its dividers between buttons
+  ("ui-hud-actionbar-frame-divider" three-slices, centred on the gap), buttons 2 px apart (the
+  bars' default padding). An atlas missing under its plain name is looked up with "-c60".
+- Flyouts sit 1 px off the button they open from (no overlap: the frame would cover it); that
+  button keeps the open border while its flyout is open. The flyout arrow on the Trinkets slots is
+  gone: the menu opens on a right-click, and the arrow stayed on the slots all the time, reading as
+  "click here"; Pet Food and drawers never had one.
+- Not verified in game: the frame and dividers, above all in columns (Pet Food, Trinkets menu).
+
+### 2026-12-18: Flyouts at full size, opened like the game's; leveling reminders
+- Drawers, Pet Food and the Trinkets menu use action-bar-sized (45 px) buttons again on the strip:
+  the small 30 px ones (the spell flyout's size) were too small for the player.
+- The button a flyout opens from shows what an action button with a flyout shows
+  (FlyoutButtonTemplate, which ActionButtonTemplate inherits): the flyout arrow on its top,
+  turned round while open, and while open the FlyoutBorderShadow border that the strip's flat end
+  tucks into. The Trinkets slots have both; Pet Food draws the border alone round the happiness icon
+  (Blizzard's, so in a frame of ours anchored to it), and its row now overlaps the icon by 3 px
+  (popupOffset) instead of sitting 2 px above it. Drawers open at the cursor, from no button.
+- Buff Reminder, while leveling (below GetMaxPlayerLevel, experience not turned off):
+  - Experience Food (on): Well Fed from food without the kill experience bonus counts as missing.
+    Outdoors, where the Well Fed setting doesn't apply, it shows only when such food is in the
+    bags; a click eats it (the highest item level one). The foods and their Well Fed auras come
+    from the client tables (ItemEffect, SpellEffect, Spell of build 1.60.1.71542): Nutritious Food
+    and Drink, whose Well Fed aura also raises experience from kills.
+  - Sleeping Bag (on): Well-Rested (429959) missing or under Running Out, the Cozy Sleeping Bag
+    (211527) in the bags and off cooldown, outside instances: a click unrolls it; the tooltip says
+    to rest inside for a minute.
+- Not verified in game: the arrow and border, whether the Well Fed experience auras are readable
+  with C_UnitAuras.GetPlayerAuraBySpellID, the bag's cooldown read with C_Item.GetItemCooldown.
+
+### 2026-12-18: Native look: flyouts, bare trinket bar, fewer looks
+- Flyouts (Core/Flyout.lua) are Blizzard's spell flyout now: one line of small (30 px) action
+  buttons on the flyout strip's atlases (FlyoutPopupTemplate: End, Start and a tiled middle,
+  rotated per direction, 4 px apart, 9 px at the ends), not a grid on a tooltip box.
+  Drawers run left to right above the cursor (Buttons per Row is gone); Pet Food opens upward
+  from the happiness icon; the Trinkets menu opens upward from its slot, overlapping it by 3 px
+  as the game's flyout buttons do (Menu Columns is gone). A client without the atlases shows the
+  buttons bare. The drawer editor under the macro window uses the macro window's own text-box
+  backdrop.
+- Trinkets: the bar is two bare 45 px buttons 2 px apart, as the action bars; the Background
+  option (added earlier the same day) is gone. A queued pick shows as the slot's checked state,
+  as an action waiting to go off, not a gold mark. The bar follows its Edit Mode box while it is
+  dragged (before, it jumped there when the drag ended).
+- Buff Reminder: no word under the icons; the tooltip says what each is for. The row is 44 px a
+  button.
+- Mailbox: Take Gold is a text button (Open All's template) at the right of the band above the
+  letters, the waiting gold left of it, instead of a coin icon next to Open All.
+- Ammo Count's warning uses the game's error font (ErrorFont); Interrupt Alert uses
+  GameFontNormalHugeOutline only (no hand-made outline).
+- FPS and Latency: Background is off by default (plain text, as the game's own framerate).
+- Loot Feed: the Dark Card and Fading Band styles are gone; a saved one reads as Loot Window.
+- Not verified in game: the strip art and rotation in Forever, the menu's overlap with its slot,
+  the follow while dragging, the Take Gold button's fit above the letters.
+
+### 2026-12-18: Trinkets: mount and Argent Dawn trinkets, the torch, Background
+- Mount Trinkets (on): mounted, each slot's mount trinket goes on and the one it replaced comes
+  back on getting off (after combat if need be). Carrot on a Stick (11122) goes in slot 2, The
+  Desert Rose (274648, IDs from Forever's dungeon data) in slot 1; Ctrl-click in a slot's menu
+  picks another ("M" in its corner). Also in Battlegrounds (on). A hand swap while mounted is kept.
+- Argent Dawn Trinket (Stratholme and Scholomance by default; also the Plaguelands, or never):
+  Rune of the Dawn for Mages, Warlocks and Priests, else the Seal, else the Commission, in the
+  chosen slot (Trinket 2); the old one comes back on leaving. Instance IDs 289/329 and uiMapIDs
+  1422/1423 are Classic's; Seal 13209 and Rune 19812 are Classic's IDs, not in the client table.
+- What a place replaced is saved per character, so a /reload while mounted still knows.
+- Night Watchman's Torch held: no automatic swaps (gear changes put it out); picks still go on.
+  Recognised by its item ID, 279887 (read in game: `GetInventoryItemID` on the main hand).
+- Background (on, also in Edit Mode): the dark box behind the bar; off leaves the buttons bare.
+- Not verified in game.
+
+### 2026-12-18: Trinkets and Best Spell Rank
+- Trinkets (`GearboxTrinkets`, off by default): a bar of the two worn trinkets (secure item
+  buttons, left click uses), right click or hover opens a menu of bag trinkets and the other
+  slot's (plain buttons, so it opens in combat). A choice made in combat, while casting, targeting
+  or holding the cursor is queued and equipped once nothing is in the way. Rotation lists per slot
+  and per character (Alt-click in the menu): a spent Use trinket (over 30 s left, its aura gone)
+  gives way to the first ready list trinket (30 s or less counts as ready); a list trinket without
+  a Use is a filler that gives way to a ready one above it; one put on by hand that isn't listed
+  stays until used. A timer rechecks when the next one gets ready. Edit Mode moves a plain anchor;
+  the secure bar takes the same numbers out of combat (as Buff Reminder).
+- Best Spell Rank (`GearboxSpellRanks`, off by default): reads the spellbook into name -> best
+  rank; when a name's best rank goes up (LEARNED_SPELL_IN_SKILL_LINE, SPELLS_CHANGED,
+  PLAYER_LEVEL_UP), slots 1-120 with a lower rank get the new one (C_Spell.PickupSpell, PlaceAction,
+  ClearCursor), after combat if needed, not while the cursor holds something. The first reading
+  after turning on is only remembered, so lower ranks kept on purpose stay across logins.
+- Not in the generated docs, used guarded: GetInventoryItemID, GetActionInfo, PlaceAction,
+  ClearCursor. C_Item.EquipItemByName, C_Item.GetItemCooldown, C_Spell.PickupSpell,
+  C_UnitAuras.GetPlayerAuraBySpellID are.
+- Not verified in game: PlaceAction from an event handler, EquipItemByName from the rotation and
+  the queue, the aura wait, the menu's look, whether the spellbook lists lower ranks.
 
 ### 2026-12-18: Fresh notes and spec
 - The old notes and spec moved to `dev/`, which git ignores; this file and `SPEC.md` start over.
@@ -29,4 +202,116 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   once, whether they are loaded) and on the Other Addons page.
 - Removed the last plain warnings about other addons (Stockpile's "another addon buys at merchants
   too", Loot Feed's "another loot window is on"); notices that say why a module waits stay.
+- Not verified in game.
+
+### 2026-12-18: Edit Mode: one selection; look settings only in Edit Mode
+- A click outside our Edit Mode box, our dialog, an open menu or the Edit Mode window lets go of
+  ours (GLOBAL_MOUSE_DOWN while Edit Mode is open, GetMouseFoci for what was clicked). Other addons'
+  Edit Mode boxes keep their own selection, which Blizzard's SelectSystem hook never heard of, so
+  ours stayed gold and two dialogs showed. A click on the empty world keeps it, as Blizzard's does.
+- Every option stays on its settings page. The Edit Mode dialog also lists only how a frame is
+  arranged, as Blizzard's own Edit Mode settings: Loot Feed's Lines, Fade Toward and Grow Upward,
+  FPS and Latency's Vertical (plus Button Bag's layout, Ammo's Warn Below and Interrupt Alert's
+  sound, as before). Style and content (Line Style, Compact Lines, Font Size, Background, what FPS
+  shows) left the dialog. An Edit-Mode-only kind of option was tried the same day and dropped:
+  players look for a feature's settings on its settings page.
+- Not verified in game.
+
+### 2026-12-18: Edit Mode boxes follow Blizzard's brightness; Buff Reminder one width
+- Our Edit Mode boxes copy the alpha of a shown Blizzard box's pieces (a system frame's
+  `Selection`, read only) every 0.25 s while Edit Mode is open, so an addon that dims or hides
+  Blizzard's boxes does the same to ours, without our reading that addon.
+- Buff Reminder is 210 wide whatever it says (title and text end in "..." when long; the tooltip
+  has them whole). Its width used to follow the text, centered on its spot, so both edges moved
+  and it was hard to line up.
+- Not verified in game.
+
+
+### 2026-12-18: Profession Leveling header: total back on line 2
+- Line 1: the target and mode menu, now 210 wide so "To 225 · Cheapest" isn't cut; "Planning..." or
+  "Plan Again saves ..." at its right. Line 2: "206 to 225 · 19 crafts · 79s 99c profit", and at its
+  right "15g to spend" (was "Spend 15g" on line 1). The header band is 8 px taller, so line 2 no
+  longer sits on the list's top edge.
+- Not verified in game.
+
+### 2026-12-18: Profession Leveling panel review: five changes
+- Right-click on a craft or learn step opens a menu, "Skip This Recipe", instead of skipping at
+  once. Skipped recipes: a "2 skipped" link at the header's top right (only while any are), whose
+  menu lists them as checkboxes; they left the target menu. The stuck note points at the link.
+- "Planning..." and "Plan Again saves ..." left the header: Plan Again reads "Planning..." while
+  it plans and is lit (LockHighlight) when planning again would spend less; its tooltip says how
+  much. Plan Again still shows only while a plan is kept.
+- Under Next, a bought material shows only have/need: the Shopping Trip says where and for how much,
+  and the material's tooltip does too while the trip is folded. "make 3" and "have all" stay.
+- Shopping Trip's stop count shows only while the section is folded (to say what it holds).
+  Folding stays on both sections: Later and the trip can get long.
+- Shopping List: auction house items only; the right-click toggle for merchant items and the
+  `sendVendor` setting are gone (an old saved value is ignored). With nothing bought at the
+  auction house the button is greyed and its tooltip says why (SetMotionScriptsWhileDisabled).
+- Not verified in game; the panel's frames aren't covered by the checks (logic only).
+
+### 2026-12-18: Profession Leveling header as tall as the craft window's
+- The header band is 52 under the title bar, so the list starts 72 below the top like the craft
+  window's recipe list (Blizzard_ProfessionsCrafting.xml), and both lists start level.
+- Line 1: the target menu and "192g to spend". Line 2: "206 to 300 · 135 crafts", then
+  "· 2 skipped" (the link) while recipes are skipped, and "31g after selling" at the right (its
+  tooltip explains it). The left part is cut short before it meets the right one.
+- Not verified in game.
+
+### 2026-12-18: Profession Leveling header in one row
+- The header holds one row in the middle of the band, like the craft window's rank bar: the target
+  menu, then what you spend ("192g", white, as the list shows money) and where you end up after
+  selling, by colour only ("-31g" red, "+82s" green). The tooltip names both. "to spend", "profit"
+  and "after selling" left the header.
+- "206 to 300" is gone: the craft window's rank bar and the menu say it. The plan's crafts and the
+  skipped link moved to the Later bar ("133 crafts · 2 skipped", Later's crafts; the bar shows them
+  folded too), to Next's bar when nothing comes later. A stuck note with skipped recipes opens
+  their list on click.
+- Not verified in game.
+
+### 2026-12-18: Buff Reminder as a row of icons
+- Each missing self-buff is its own icon button (40, in the action bars' frame atlases, the classic
+  Quickslot frame without them), in a row centred on the Edit Mode box: a short word under it,
+  the minutes left in the corner of a weapon running out, a red border on an aspect mistake.
+  Replaces the one text box with "Also missing:" in its tooltip; right-click hides that one only.
+- The Edit Mode box is three buttons wide and never changes size; it shows three samples.
+- Drawn on our own secure buttons, not ActionButtonTemplate: its mixin acts as an action slot.
+- Not verified in game.
+
+### 2026-12-18: Instant Loot: the loot window no longer flashes
+- Two causes. The loot window's open fade (ShowAnim, 0.1 s, setToFinalAlpha) set its alpha back
+  to 1 when it ended, undoing our 0 for the rest of a slow loot: the fade is now stopped while the
+  window is to stay invisible, and alpha 0 put back if it ends anyway (HookScript OnPlay and
+  OnFinished on LootFrame.ShowAnim). And the leftover check 0.6 s in counted slots already asked
+  for but not yet cleared by the server: those now get up to 3 s before the window comes back;
+  slots not asked for (a roll, no room) still bring it back at 0.6 s.
+- Not verified in game (watch a slow loot, fishing, and a full-bags loot).
+
+### 2026-12-18: Buff Reminder: every class, running out, pets, group buffs, ready checks
+- Class buffs for every class with one (Warriors and Rogues have none to keep up): Mage Arcane
+  Intellect and armor, Priest Fortitude, Inner Fire, Divine Spirit, Druid Mark of the Wild and Omen
+  of Clarity, Warlock armor, Shaman Lightning Shield, Paladin Blessing (anyone's counts, Greater
+  ones too), Hunter Trueshot Aura, beside the aura, Righteous Fury and aspect. A group version
+  (Prayer of Fortitude, Arcane Brilliance, …) counts. Buffs that run out show again under the
+  Running Out minutes, with the minutes in the corner and a clock sweep (CooldownFrameTemplate).
+- Pet (Hunter, Warlock; setting Pet): Call Pet; Revive Pet once the pet was seen dead (UnitIsDead
+  on refresh and UNIT_HEALTH), since nothing says a pet is dead once its body is gone; a Warlock's
+  last demon. Buffs for Your Group (Priest, Mage, Druid; default In a Group): party members (a
+  raid: your subgroup) lacking it or running out, connected, visible, alive, mana users for
+  Intellect and Spirit, in range (C_Spell.IsSpellInRange); one icon per buff casting on the first
+  (the button's unit attribute), the count in the corner; looked at again every 5 s while it
+  applies, as range changes with no event.
+- Ready check (READY_CHECK, its seconds; READY_CHECK_FINISHED): everything not set to Never shows,
+  dismissed ones too, and the icons pulse.
+- Spell IDs are Classic's rank 1 (Mage Armor 6117, Blessings and their Greater versions 2578x-2589x,
+  Call Pet 883, Revive Pet 982, demons 688/697/712/691); not checked against the client's table.
+- Not verified in game.
+
+### 2026-12-18: Loot Feed only shows what you gain
+- Party Loot is gone: the feed shows only what you gain. Others' loot stays in chat, also with
+  Hide Loot in Chat on, which now moves your own loot, money and currency lines from chat to the
+  feed and deletes nothing the feed doesn't show (others' loot, rolls). In a group, chat is where
+  you see who got what. The old setting's saved value is ignored.
+- Junk Summary (a row with how many slots junk fills and what it sells for) and Coin on Junk are
+  gone: junk is a junk addon's job (Keep or Toss). Junk items still show as loot.
 - Not verified in game.

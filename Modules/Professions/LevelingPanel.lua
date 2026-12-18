@@ -7,10 +7,9 @@
 --     header band (Profession-Background-Template2) and, inside the client's inset frame, the art the
 --     craft page has behind the profession's recipes (Professions.GetProfessionBackgroundAtlas);
 --   * the header, two lines: one dropdown "To 300 · Cheapest" (WowStyle1DropdownTemplate: the targets,
---     then Cheapest / Fastest) left, the route's total right ("Costs 28g", green "Earns 2g", after
---     selling what is made; its tooltip has the parts and how old the auction prices are);
---     under them one line "206 to 300 · 108 crafts · 146g up front" left, and Planning…, what planning
---     again saves, or Check Prices while the auction house is open, right;
+--     then Cheapest / Fastest) left, the money right, small: "Spend 196g  After selling 24g" (green "+2g"
+--     when it earns; After selling is the figure Cheapest is chosen by), only the spend when nothing
+--     is sold back; its tooltip has the parts and how old the auction prices are;
 --   * one list (WowScrollBoxList + MinimalScrollBar) in sections under the recipe list's category bars
 --     (common-button-list-collapseexpand with its -/+ glyphs, gold Game15Font_Shadow), each folded with
 --     a click (module.db.closed): Next (the step now; for a craft its materials with have/need, what to
@@ -38,18 +37,22 @@ local L = ns.L
 local module = SkillUp.module
 
 local WIDTH = 384
-local HEAD = 62   -- the header band: two lines under the title bar
-local HEAD_ROW = -42
-local SUMMARY_Y = -64 -- clear of the inset's top edge, drawn from 20 + HEAD down
+-- The header band under the title bar, as tall as the craft window's (its recipe list starts 72 below
+-- its top: Blizzard_ProfessionsCrafting.xml), so the two windows' lists start level side by side.
+local HEAD = 52
+local HEAD_ROW = -46 -- its one row, in the middle: the menu, what you spend and where you end up
 local FOOT = 38   -- the footer's buttons; the list ends above it
 local TAB_ROOM = 40
 local SOFT = { 0.73, 0.67, 0.56 } -- secondary text, the craft page's tan
 local GOLD = { 1, 0.82, 0 }
 local GREEN = { 0.25, 0.75, 0.25 }
+local RED = { 1, 0.35, 0.3 }
 local WHITE = { 1, 1, 1 }
 local STAR = "|cffffd100*|r"
 local MERCHANT_ICON = 132060  -- a merchant's bag
-local TAB_ICON = "Interface\\Icons\\INV_Misc_Map_01"
+-- The side tab: a closed book (a guide to follow), the player's pick. Was a map (INV_Misc_Map_01),
+-- whose red marks read as "crossed out", then a scroll (INV_Scroll_03), which didn't fit.
+local TAB_ICON = "Interface\\Icons\\INV_Misc_Book_09"
 local STOP_ICONS = {
     merchant = 132060,
     trainer = "Interface\\Icons\\INV_Misc_Book_09",
@@ -61,7 +64,7 @@ local HEIGHT = { header = 28, step = 36, next = 40, material = 24, line = 20, re
 local SLOT_FRAMES = { [1] = "Professions-Slot-Frame", [2] = "Professions-Slot-Frame-Green",
     [3] = "Professions-Slot-Frame-Blue", [4] = "Professions-Slot-Frame-Epic", [5] = "Professions-Slot-Frame-Legendary" }
 
-local panel, tab, scrollBox, dataProvider, targetMenu, totalText, status, summary
+local panel, tab, scrollBox, dataProvider, targetMenu, totalText
 local checkButton, planAgain, startTrip, sendButton, emptyText
 local attached = false
 
@@ -311,12 +314,9 @@ local function openRecipe(step)
     if not (r and r.learned) then return end
     local t = C_TradeSkillUI
     if t.OpenRecipe then t.OpenRecipe(r.id) end
-    -- OpenRecipe selects later and resets the amount box: set it a moment after.
-    C_Timer.After(0.1, function()
-        local page = _G.ProfessionsFrame and _G.ProfessionsFrame.CraftingPage
-        local box = page and page.CreateMultipleInputBox
-        if box and box.SetValue and box.IsEnabled and box:IsEnabled() then pcall(box.SetValue, box, step.crafts) end
-    end)
+    -- The amount box is left to the player: filling it in (its SetValue) made the craft page's
+    -- amount ours, and the Create button then failed with "Interface action failed because of an
+    -- AddOn" (taint audit, 2026-12-18). The step's text says how many to make.
 end
 
 -- The trip stop that a learn or rank step is bought at, pinned.
@@ -336,13 +336,43 @@ local function pinStep(step)
     end
 end
 
-local function clickStep(step, button)
-    if button == "RightButton" then
-        if step.kind == "craft" or step.kind == "learn" then
-            SkillUp.LeaveOut(SkillUp.route and SkillUp.route.line, step.recipe.id, true)
+local function recipeName(id)
+    local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+    return Kit.IsText(name) and name or tostring(id)
+end
+
+-- A right-click on a craft or learn step: a small menu whose one entry skips the recipe, so nothing
+-- is skipped by a stray click. The plan is made again without it.
+local function stepMenu(step)
+    local line = SkillUp.route and SkillUp.route.line
+    if not (line and (step.kind == "craft" or step.kind == "learn")) then return end
+    if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+    MenuUtil.CreateContextMenu(panel, function(_, root)
+        root:CreateTitle(step.recipe.name or recipeName(step.recipe.id))
+        root:CreateButton(L.SKILLUP_SKIP, function() SkillUp.LeaveOut(line, step.recipe.id, true) end)
+    end)
+end
+SkillUp.StepMenu = stepMenu
+
+-- The skipped recipes of the open profession, each checked while skipped; a click uses it again.
+-- Opened from the "2 skipped" link at the header's right.
+local function skippedMenu(owner)
+    local route = SkillUp.route
+    if not (route and MenuUtil and MenuUtil.CreateContextMenu) then return end
+    local line = route.line
+    MenuUtil.CreateContextMenu(owner, function(_, root)
+        root:CreateTitle(L.SKILLUP_LEFT_OUT)
+        for _, id in ipairs(SkillUp.LeftOut(line)) do
+            if root.CreateCheckbox then
+                root:CreateCheckbox(recipeName(id), function() return SkillUp.IsLeftOut(line, id) end,
+                    function() SkillUp.LeaveOut(line, id, not SkillUp.IsLeftOut(line, id)) end)
+            end
         end
-        return
-    end
+    end)
+end
+
+local function clickStep(step, button)
+    if button == "RightButton" then return stepMenu(step) end
     if step.kind == "learn" and learnKind(step) == "auction" and step.recipe.learn.item
         and SkillUp.Check and SkillUp.Check.HouseOpen() then
         return SkillUp.SearchAuction(step.recipe.learn.item)
@@ -458,6 +488,24 @@ local function build(row)
     w.fold:SetPoint("RIGHT", -10, 0)
     w.figure = w.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     w.figure:SetPoint("RIGHT", -28, 0)
+    -- "· 2 skipped" after the figure while recipes are skipped: its own click lists them (the rest
+    -- of the bar folds).
+    w.link = CreateFrame("Button", nil, w.bar)
+    w.link:SetHeight(16)
+    w.link:SetPoint("RIGHT", -28, 0)
+    w.link:SetFrameLevel(row:GetFrameLevel() + 5)
+    w.link.text = w.link:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    w.link.text:SetPoint("RIGHT")
+    w.link.text:SetTextColor(SOFT[1], SOFT[2], SOFT[3])
+    w.link:SetScript("OnClick", function(self) skippedMenu(self) end)
+    w.link:SetScript("OnEnter", function(self)
+        self.text:SetTextColor(1, 1, 1)
+        simpleTip(self, L.SKILLUP_LEFT_OUT, L.SKILLUP_SKIPPED_TIP)
+    end)
+    w.link:SetScript("OnLeave", function(self)
+        self.text:SetTextColor(SOFT[1], SOFT[2], SOFT[3])
+        GameTooltip_Hide()
+    end)
     w.active = row:CreateTexture(nil, "BACKGROUND", nil, 1)
     w.active:SetAllPoints()
     setAtlas(w.active, "Professions_Recipe_Active", 1, 0.8, 0.2, 0.12)
@@ -560,6 +608,17 @@ local function init(row, d)
         w.bar:Show()
         w.label:SetText(d.label)
         w.figure:SetText(d.figure or "")
+        w.figure:ClearAllPoints()
+        if (d.skipped or 0) > 0 then
+            w.link.text:SetText(L.SKILLUP_SKIPPED_COUNT:format(d.skipped))
+            w.link:SetWidth(w.link.text:GetStringWidth() + 2)
+            w.link:Show()
+            w.figure:SetPoint("RIGHT", w.link, "LEFT", -4, 0)
+            if d.figure then w.figure:SetText(d.figure .. " ·") end
+        else
+            w.link:Hide()
+            w.figure:SetPoint("RIGHT", -28, 0)
+        end
         w.minus:SetShown(w.glyphs and not d.closed)
         w.plus:SetShown(w.glyphs and d.closed == true)
         w.fold:SetText(w.glyphs and "" or (d.closed and "+" or "-"))
@@ -679,27 +738,22 @@ end
 
 local function folded(key) return module.db.closed[key] == true end
 
-local function header(add, key, label, figure)
+local function header(add, key, label, figure, skipped)
     local closed = folded(key)
-    add({ kind = "header", label = label, figure = figure, closed = closed, click = function()
+    add({ kind = "header", label = label, figure = figure, skipped = skipped, closed = closed, click = function()
         module.db.closed[key] = not closed or nil
         SkillUp.OnRoute()
     end })
     return not closed
 end
 
--- What a material of the step still takes, said where to get it: "auction x48 · 2g 16s" at the
--- auction house, "merchant x30 · 1g 50s" at a merchant, "make 3" when the route makes it, "have all" (green).
--- The shopping row's cost is for the whole route's missing amount: this step's share is priced per unit.
+-- What a material of the step still takes, at the row's right: "have all" (green), "make 3" when
+-- the plan makes it; nothing when it is bought, since the Shopping Trip below says where and for how
+-- much (the material's tooltip says it too, for a folded trip).
 function SkillUp.MaterialFigure(need, have, row)
     if have >= need then return L.SKILLUP_HAVE_ALL, GREEN end
     if row and row.craft then return L.SKILLUP_MAKE_SHORT:format(row.craft.crafts), SOFT end
-    local buy = need - have
-    local cost = row and row.cost
-    if cost and (row.missing or 0) > 0 then cost = cost * math.min(buy, row.missing) / row.missing end
-    local what = (row and row.source == "merchant") and L.SKILLUP_BUY_MERCHANT or L.SKILLUP_BUY_AUCTION
-    if not cost then return what:format(buy, "?"), SOFT end
-    return what:format(buy, coins(cost)), WHITE
+    return "", WHITE
 end
 
 local function materialRow(add, reagent, step, byItem, indent)
@@ -761,8 +815,10 @@ end
 local function tripSection(add, route)
     local trip = SkillUp.Trip(route)
     if not trip then return end
-    -- No total on the bar: it is what the header's "up front" already says.
-    if not header(add, "trip", L.SKILLUP_TRIP, #trip.stops > 0 and tostring(#trip.stops) or nil) then return end
+    -- No total on the bar: the header says what you spend. The number of stops only while folded,
+    -- to say what the folded section holds.
+    local count = folded("trip") and #trip.stops > 0 and tostring(#trip.stops) or nil
+    if not header(add, "trip", L.SKILLUP_TRIP, count) then return end
     if #trip.stops == 0 and #trip.unknown == 0 then
         add({ kind = "line", text = L.SKILLUP_TRIP_NONE })
     end
@@ -787,8 +843,7 @@ local function tripSection(add, route)
                 tip = thing.itemID and function(self) materialTip(self, thing.itemID, thing.row) end or nil })
         end
     end
-    -- Start Trip and Shopping List are in the footer, under the list; right-clicking Shopping List
-    -- adds or leaves out what merchants sell.
+    -- Start Trip and Shopping List are in the footer, under the list.
 end
 
 -- A recipe's icon: the item it makes, as the recipe list shows it; the recipe's own icon, the spell's
@@ -815,11 +870,15 @@ function SkillUp.Rows(route)
     local byItem = {}
     for _, row in ipairs(result.shopping) do byItem[row.itemID] = row end
     local steps = result.steps
-    if steps[1] and header(add, "next", L.SKILLUP_NEXT, nil) then nextSection(add, steps[1], byItem) end
-    -- The Later bar's span only when it isn't the header's (Next is a learn or rank step: the same).
-    local laterFrom = steps[2] and (steps[2].from or steps[2].at or route.skill)
-    local span = laterFrom and laterFrom ~= route.skill and L.SKILLUP_SPAN:format(laterFrom, result.reached) or nil
-    if #steps > 1 and header(add, "later", L.SKILLUP_LATER, span) then
+    -- The plan's facts on the Later bar ("133 crafts · 2 skipped"), on Next's when nothing comes later.
+    -- The skill it goes from and to is on the craft window's rank bar and in the target menu.
+    local skipped = #SkillUp.LeftOut(route.line)
+    local later = 0
+    for i = 2, #steps do later = later + (steps[i].kind == "craft" and steps[i].crafts or 0) end
+    if steps[1] and header(add, "next", L.SKILLUP_NEXT, nil, #steps == 1 and skipped or 0) then
+        nextSection(add, steps[1], byItem)
+    end
+    if #steps > 1 and header(add, "later", L.SKILLUP_LATER, later > 0 and L.SKILLUP_SUMMARY:format(later) or nil, skipped) then
         for i = 2, #steps do
             local step = steps[i]
             add({ kind = "step", step = step, click = function(b) clickStep(step, b) end, tip = function(self) stepTip(self, step) end })
@@ -827,8 +886,12 @@ function SkillUp.Rows(route)
     end
     if result.stuck then
         local text = #steps > 0 and L.SKILLUP_STOPS_AT:format(result.reached) or L.SKILLUP_NO_ROUTE:format(result.reached)
-        if #SkillUp.LeftOut(route.line) > 0 then text = text .. " " .. L.SKILLUP_LEFT_OUT_HINT end
-        add({ kind = "note", text = text, color = { 1, 0.35, 0.3 } })
+        local click
+        if skipped > 0 then
+            text = text .. " " .. L.SKILLUP_LEFT_OUT_HINT
+            click = function() skippedMenu(panel) end
+        end
+        add({ kind = "note", text = text, color = { 1, 0.35, 0.3 }, click = click })
     end
     if result.unpriced then add({ kind = "note", text = L.SKILLUP_UNPRICED_NOTE, color = GOLD }) end
     tripSection(add, route)
@@ -919,23 +982,43 @@ local function checkLabel()
     return L.SKILLUP_CHECK
 end
 
--- What the plan makes you spend (materials, training, recipes, fees), in words: "Spend 15g", "+" after
--- it while a material has no price.
+-- What you spend up front (materials, training, recipes), as money like the list's ("192g"), "+"
+-- after it while a material has no price.
+function SkillUp.SpendText(result)
+    local pay = (result.spend or 0) + (result.fees or 0)
+    return coins(pay) .. (result.unpriced and "+" or "")
+end
+
+-- The header's figure, the one Cheapest is chosen by: what the route costs once what it makes is sold
+-- to merchants ("24g", white like the list's money), or what it earns ("+82s", green). Where nothing
+-- is sold back, or a material has no price, it is what you spend. Words only when there is no figure.
 function SkillUp.TotalText(result)
     if not result then return "", WHITE end
     local pay = (result.spend or 0) + (result.fees or 0)
+    if not result.unpriced and (result.back or 0) > 0 then
+        local total = result.total or 0
+        if total < 0 then return "+" .. coins(-total), GREEN end
+        if total == 0 then return L.SKILLUP_COSTS_NOTHING, GOLD end
+        return coins(total), WHITE
+    end
     if pay <= 0 and result.unpriced then return L.SKILLUP_TOTAL_UNKNOWN, SOFT end
     if pay <= 0 then return L.SKILLUP_COSTS_NOTHING, GOLD end
-    return L.SKILLUP_SPEND:format(coins(pay) .. (result.unpriced and "+" or "")), GOLD
+    return SkillUp.SpendText(result), WHITE
 end
 
--- Where you end up once what you make is sold to merchants: "82s profit" (green) or "3g after
--- selling"; nil when nothing is sold back or a price is missing (no claim then).
-function SkillUp.NetText(result)
-    if not result or result.unpriced or (result.back or 0) <= 0 then return nil end
-    local total = result.total or 0
-    if total < 0 then return L.SKILLUP_PROFIT:format(coins(-total)), GREEN end
-    return L.SKILLUP_NET:format(coins(total)), SOFT
+local function hex(c)
+    return ("|cff%02x%02x%02x"):format(c[1] * 255, c[2] * 255, c[3] * 255)
+end
+
+-- The header's money, both figures labelled where something is sold back, on one line in small
+-- type beside the menu ("Spend 196g  After selling 24g"; two lines didn't fit the row, and a
+-- non-wrapping string shows only its first); labels gold, the after-selling figure green when it
+-- earns. Otherwise the one figure, unlabelled: what you spend.
+function SkillUp.HeaderText(result)
+    local total, color = SkillUp.TotalText(result)
+    if not result or result.unpriced or (result.back or 0) <= 0 then return hex(color) .. total .. "|r" end
+    return ("%s%s|r %s  %s%s|r %s%s|r"):format(hex(GOLD), L.SKILLUP_HEAD_SPEND, SkillUp.SpendText(result),
+        hex(GOLD), L.SKILLUP_HEAD_NET, hex(color), total)
 end
 
 -- When the auction prices the route buys at were seen: the oldest, or nil when it buys nothing there.
@@ -998,29 +1081,20 @@ local function refresh()
     if art then panel.art:SetAtlas(art); panel.art:Show() else panel.art:Hide() end
     local route = SkillUp.route
     local result = route and route.result
-    -- Header line 1: the target and the mode, the total in words.
+    -- Header line 1: the target and the mode. Line 2: the plan's size, the net, what you spend.
     targetMenu:SetShown(route ~= nil)
     if targetMenu.SetDefaultText and route then
         targetMenu:SetDefaultText(L.SKILLUP_TO:format(route.target) .. " · " .. modeLabel(module.db.mode))
     end
     if targetMenu.GenerateMenu then targetMenu:GenerateMenu() end
-    local total, totalColor = SkillUp.TotalText(result)
-    totalText:SetText(total)
-    totalText:SetTextColor(totalColor[1], totalColor[2], totalColor[3])
+    local head = SkillUp.HeaderText(result)
+    -- Two figures: small type, so they fit beside the menu; one: the list's size.
+    totalText:SetFontObject(head:find(L.SKILLUP_HEAD_NET, 1, true) and "GameFontHighlightSmall" or "GameFontHighlight")
+    totalText:SetText(head)
+    totalText:SetTextColor(1, 1, 1)
     totalText.result = result
     totalText.seen = pricesSeen(result)
-    -- Line 2: the size of the plan and where you end up after selling; at the right Planning… or what
-    -- planning again saves.
-    local line = result and L.SKILLUP_SUMMARY:format(route.skill, result.reached, result.crafts) or ""
-    local net, netColor = SkillUp.NetText(result)
-    if net then
-        line = line .. " · " .. ("|cff%02x%02x%02x"):format(netColor[1] * 255, netColor[2] * 255, netColor[3] * 255) .. net .. "|r"
-    end
-    summary:SetText(line)
-    local parts = {}
-    if route and route.planning then parts[#parts + 1] = L.SKILLUP_PLANNING end
-    if route and result and route.saving then parts[#parts + 1] = "|cff40bf40" .. L.SKILLUP_SAVING:format(coins(route.saving)) .. "|r" end
-    status:SetText(table.concat(parts, " · "))
+    -- After it, where you end up once you sell what you make, by colour.
     local items = {}
     for _, row in ipairs(result and result.shopping or {}) do
         if not row.craft and row.source ~= "merchant" then items[#items + 1] = row.itemID end
@@ -1041,11 +1115,16 @@ local function refresh()
         local sent = SkillUp.sent and GetTime() < SkillUp.sent.untilTime and SkillUp.sent.text
         sendButton:SetText(sent or L.SKILLUP_SEND)
         sendButton:SetEnabled(not sent and #list.items > 0)
-        sendButton.tip = L.SKILLUP_SEND_TIP:format(list.name) .. "\n\n"
-            .. (module.db.sendVendor and L.SKILLUP_SEND_MERCHANT_ON or L.SKILLUP_SEND_MERCHANT_OFF)
+        sendButton.tip = #list.items > 0 and L.SKILLUP_SEND_TIP:format(list.name) or L.SKILLUP_SEND_NOTHING
     end
+    -- Plan Again: shown while the plan is kept; "Planning..." while it plans; lit when planning again
+    -- would spend less (its tooltip says how much).
     planAgain:SetShown(route ~= nil and route.kept == true)
     planAgain.line = route and route.line
+    planAgain.saving = route and result and route.saving or nil
+    planAgain:SetText(route and route.planning and L.SKILLUP_PLANNING or L.SKILLUP_PLAN_AGAIN)
+    planAgain:SetEnabled(not (route and route.planning))
+    if planAgain.saving then planAgain:LockHighlight() else planAgain:UnlockHighlight() end
     -- The list.
     -- Re-plans come often (bags, prices) and mostly change nothing on screen: the list is only rebuilt
     -- when what it shows changed, and then keeps where it was scrolled to.
@@ -1210,7 +1289,7 @@ function SkillUp.Attach()
     -- it and plans again). It reads "To 300 · Cheapest".
     targetMenu = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
     targetMenu:SetPoint("LEFT", panel, "TOPLEFT", 16, HEAD_ROW)
-    targetMenu:SetWidth(150)
+    targetMenu:SetWidth(170) -- "To 300, Cheapest" whole, and room beside it for the money
     if targetMenu.SetupMenu then
         targetMenu:SetupMenu(function(_, root)
             local route = SkillUp.route
@@ -1226,37 +1305,37 @@ function SkillUp.Attach()
                 root:CreateRadio(modeLabel(mode), function() return (module.db.mode or "cheapest") == mode end,
                     function() SkillUp.SetMode(mode) end)
             end
-            -- Recipes skipped with a right-click on their step: checked while skipped; a click uses
-            -- one again.
-            local skipped = SkillUp.LeftOut(route.line)
-            if #skipped == 0 or not root.CreateCheckbox then return end
-            root:CreateDivider()
-            root:CreateTitle(L.SKILLUP_LEFT_OUT)
-            for _, id in ipairs(skipped) do
-                local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id) or tostring(id)
-                root:CreateCheckbox(name, function() return SkillUp.IsLeftOut(route.line, id) end,
-                    function() SkillUp.LeaveOut(route.line, id, not SkillUp.IsLeftOut(route.line, id)) end)
-            end
         end)
     end
     targetMenu:HookScript("OnEnter", function(self) simpleTip(self, L.SKILLUP_MODE, L.SKILLUP_MODE_DESC) end)
     targetMenu:HookScript("OnLeave", GameTooltip_Hide)
-    totalText = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    totalText:SetPoint("LEFT", targetMenu, "RIGHT", 6, 0)
+    -- Across from the menu: what you spend and, labelled, what the route costs once you sell what
+    -- you make, on one line in small type ("+82s" green when it earns). Its tooltip has the parts.
+    totalText = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     totalText:SetPoint("RIGHT", panel, "TOPRIGHT", -15, HEAD_ROW)
+    totalText:SetPoint("LEFT", targetMenu, "RIGHT", 8, 0) -- never under the menu
     totalText:SetJustifyH("RIGHT")
     totalText:SetWordWrap(false)
     local totalHit = CreateFrame("Frame", nil, panel)
-    totalHit:SetAllPoints(totalText)
+    totalHit:SetHeight(22)
+    totalHit:SetPoint("LEFT", totalText, "LEFT", -2, 0)
+    totalHit:SetPoint("RIGHT", panel, "TOPRIGHT", -13, HEAD_ROW)
     totalHit:EnableMouse(true)
     totalHit:SetScript("OnEnter", function(self)
         local r = totalText.result
         if not r or GameTooltip:IsForbidden() then return end
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
-        GameTooltip:SetText(L.SKILLUP_TOTAL_TIP, 1, 1, 1)
+        local sold = not r.unpriced and r.back > 0
+        GameTooltip:SetText(sold and L.SKILLUP_NET_TITLE or L.SKILLUP_TOTAL_TIP, 1, 1, 1)
         GameTooltip:AddDoubleLine(L.SKILLUP_TIP_SPEND, coins(r.spend), 1, 0.82, 0, 1, 1, 1)
         if r.fees > 0 then GameTooltip:AddDoubleLine(L.SKILLUP_TIP_FEES, coins(r.fees), 1, 0.82, 0, 1, 1, 1) end
-        if r.back > 0 then GameTooltip:AddDoubleLine(L.SKILLUP_TIP_BACK, "-" .. coins(r.back), 1, 0.82, 0, 1, 1, 1) end
+        if sold then
+            GameTooltip:AddDoubleLine(L.SKILLUP_TIP_UP_FRONT, SkillUp.SpendText(r), 1, 0.82, 0, 1, 1, 1)
+            GameTooltip:AddDoubleLine(L.SKILLUP_TIP_BACK, "-" .. coins(r.back), 1, 0.82, 0, 1, 1, 1)
+            local net, c = SkillUp.TotalText(r)
+            GameTooltip:AddDoubleLine(L.SKILLUP_TIP_NET, net, 1, 0.82, 0, c[1], c[2], c[3])
+            GameTooltip:AddLine(L.SKILLUP_NET_TIP, SOFT[1], SOFT[2], SOFT[3], true)
+        end
         if r.unpriced then GameTooltip:AddLine(L.SKILLUP_UNPRICED_NOTE, 1, 0.82, 0, true) end
         if totalText.seen then
             GameTooltip:AddLine(L.SKILLUP_PRICES_SEEN:format(ago(totalText.seen)), SOFT[1], SOFT[2], SOFT[3], true)
@@ -1278,23 +1357,6 @@ function SkillUp.Attach()
     checkButton:SetScript("OnLeave", GameTooltip_Hide)
     checkButton:Hide()
 
-    status = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    status:SetPoint("RIGHT", panel, "TOPRIGHT", -15, SUMMARY_Y)
-    status:SetJustifyH("RIGHT")
-    status:SetWordWrap(false)
-    status:SetTextColor(SOFT[1], SOFT[2], SOFT[3])
-
-    summary = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    summary:SetPoint("LEFT", panel, "TOPLEFT", 20, SUMMARY_Y)
-    summary:SetPoint("RIGHT", panel, "TOPRIGHT", -15, SUMMARY_Y)
-    summary:SetJustifyH("LEFT")
-    summary:SetWordWrap(false)
-    summary:SetTextColor(SOFT[1], SOFT[2], SOFT[3])
-    local summaryHit = CreateFrame("Frame", nil, panel)
-    summaryHit:SetAllPoints(summary)
-    summaryHit:EnableMouse(true)
-    summaryHit:SetScript("OnEnter", function(self) simpleTip(self, summary:GetText() or "", L.SKILLUP_NET_TIP) end)
-    summaryHit:SetScript("OnLeave", GameTooltip_Hide)
 
     scrollBox = CreateFrame("Frame", nil, panel, "WowScrollBoxList")
     scrollBox:SetPoint("TOPLEFT", 14, -(20 + HEAD + 6))
@@ -1324,7 +1386,11 @@ function SkillUp.Attach()
     planAgain:SetText(L.SKILLUP_PLAN_AGAIN)
     planAgain:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -10, 8)
     planAgain:SetScript("OnClick", function(self) SkillUp.PlanAgain(self.line) end)
-    planAgain:SetScript("OnEnter", function(self) simpleTip(self, L.SKILLUP_PLAN_AGAIN, L.SKILLUP_PLAN_AGAIN_TIP) end)
+    planAgain:SetScript("OnEnter", function(self)
+        local tip = L.SKILLUP_PLAN_AGAIN_TIP
+        if self.saving then tip = L.SKILLUP_SAVING:format(coins(self.saving)) .. "\n\n" .. tip end
+        simpleTip(self, L.SKILLUP_PLAN_AGAIN, tip)
+    end)
     planAgain:SetScript("OnLeave", GameTooltip_Hide)
     planAgain:Hide()
 
@@ -1340,18 +1406,9 @@ function SkillUp.Attach()
     sendButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     sendButton:SetSize(110, 22)
     sendButton:SetPoint("LEFT", startTrip, "RIGHT", 4, 0)
-    sendButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    sendButton:SetScript("OnClick", function(self, button)
-        if button == "RightButton" then
-            module.db.sendVendor = not module.db.sendVendor
-            SkillUp.OnRoute()
-            C_Timer.After(0.1, function()
-                if self:IsMouseOver() and self:GetScript("OnEnter") then self:GetScript("OnEnter")(self) end
-            end)
-            return
-        end
-        SkillUp.SendList(SkillUp.route)
-    end)
+    sendButton:SetScript("OnClick", function() SkillUp.SendList(SkillUp.route) end)
+    -- Disabled buttons still show their tooltip, so the player learns why.
+    if sendButton.SetMotionScriptsWhileDisabled then sendButton:SetMotionScriptsWhileDisabled(true) end
     sendButton:SetScript("OnEnter", function(self) simpleTip(self, L.SKILLUP_SEND, self.tip) end)
     sendButton:SetScript("OnLeave", GameTooltip_Hide)
     sendButton:Hide()

@@ -115,7 +115,7 @@ function GetMacroInfo(x) if type(x) == "string" then for _, m in pairs(MACROS) d
   local m = MACROS[x]; if m then return m[1], m[2], m[3] end end
 function GetMacroIndexByName(n) for i, m in pairs(MACROS) do if m[1] == n then return i end end return 0 end
 EDITS = 0
-function EditMacro(i, name, icon, body) assert(not COMBAT, "EditMacro in combat"); EDITS = EDITS + 1; MACROS[i] = { name, icon, body }; return i end
+function EditMacro(i, name, icon, body) assert(not COMBAT, "EditMacro in combat"); EDITS = EDITS + 1; local old = MACROS[i] or {}; MACROS[i] = { name or old[1], icon or old[2], body or old[3] }; return i end
 COMBAT = false
 function InCombatLockdown() return COMBAT end
 KNOWN = { [14319] = true, [5118] = true, [13163] = true, [13161] = true, [883] = true, [982] = true, [1494] = true, [19883] = true, [1499] = true, [13809] = true }
@@ -142,6 +142,8 @@ function mock(name)
     elseif k == "IsShown" then f = function(s) return s._shown end
     elseif k == "SetShown" then f = function(s, v) s._shown = v and true or false end
     elseif k == "SetAlpha" then f = function(s, a) s._alpha = a end
+    elseif k == "GetAlpha" then f = function(s) return s._alpha end
+    elseif k == "SetWordWrap" then f = function(s, v) s._wrap = v end
     elseif k == "SetScript" then f = function(s, n, fn) s._scripts[n] = fn end
     elseif k == "HookScript" then f = function(s, n, fn) local o2 = s._scripts[n]; s._scripts[n] = function(...) if o2 then o2(...) end fn(...) end end
     elseif k == "SetText" then f = function(s, v) s._text = v end
@@ -162,6 +164,8 @@ function mock(name)
     elseif k == "GetNumber" then f = function() return 0 end
     elseif k == "GetPoint" then f = function(s) if s._point then return unpack(s._point) end return "CENTER", nil, "CENTER", 10, 20 end
     elseif k == "IsEnabled" then f = function(s) return s._enabled end
+    elseif k == "SetChecked" then f = function(s, v) s._checked = v end
+    elseif k == "GetChecked" then f = function(s) return s._checked end
     elseif k == "SetEnabled" then f = function(s, v) s._enabled = v end
     elseif k == "SetAttribute" then f = function(s, a, v) s._attr = s._attr or {}; s._attr[a] = v end
     elseif k == "GetAttribute" then f = function(s, a) return s._attr and s._attr[a] end

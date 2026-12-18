@@ -1,7 +1,7 @@
 -- Drawer Macros: macros converted, the secure open snippet, combat, layout, turning it off.
 
 dr = GB.modules.ExtrasDrawers
-check(dr and dr.category == "interface" and option(dr, "perRow") and option(dr, "hideUnusable") and #dr.notice == 2, "drawers module registered with options and notices")
+check(dr and dr.category == "interface" and not option(dr, "perRow") and option(dr, "hideUnusable") and #dr.notice == 2, "drawers module registered with options and notices")
 runTimers()
 check(MACROS[121][3]:find("/click FGBDrawer1$") and not MACROS[121][3]:find("PLMR"), "Aspects now clicks FGBDrawer1: " .. MACROS[121][3]:gsub("\n", " | "))
 check(MACROS[126][3]:find("/click FGBDrawer5$"), "Traps & CC clicks FGBDrawer5")
@@ -40,17 +40,41 @@ COMBAT = true; MACROS[127] = { "New", 1, "#drawer\n#/cast spell:1494" }; fire("U
 check(not MACROS[127][3]:find("/click"), "no edit in combat")
 COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED")
 check(MACROS[127][3]:find("/click FGBDrawer6$"), "new #drawer macro set up after combat")
--- perRow = 2: the four Aspects buttons form a 2x2 grid.
-dr.db.perRow = 2; dr.OnOptionChanged(dr, "perRow")
-F = ns.Flyout; side = F.PADDING * 2 + 2 * F.BUTTON + F.GAP
-check(box1._w == side and box1._h == side, "2 per row lays Aspects out 2x2 (" .. tostring(box1._w) .. "x" .. tostring(box1._h) .. ")")
-check(box1.background and box1.background._template == "TooltipBackdropTemplate", "drawer box drawn on the tooltip backdrop")
-check(box1.buttons[1]._template == F.TEMPLATE and box1.buttons[1]._w == F.BUTTON, "drawer buttons are full-size action buttons")
+-- One line of action-bar-sized buttons on the action bars' frame art: the four Aspects side by side.
+F = ns.Flyout
+check(box1._w == F.LEFT + 4 * F.BUTTON + 3 * F.GAP + F.RIGHT and box1._h == F.TOP + F.BUTTON + F.BOTTOM,
+  "Aspects in one line (" .. tostring(box1._w) .. "x" .. tostring(box1._h) .. ")")
+check(box1.background and box1.background.art and box1.background.dividers,
+  "drawer box drawn on the action bars' frame art (hidden where the client lacks it)")
+-- With the art: the frame atlas, and a divider in each of the three gaps, centred on it.
+C_Texture = { GetAtlasInfo = function() return {} end }
+local strip = F.Strip(CreateFrame("Frame")); F.SetDirection(strip, "RIGHT", F.BUTTON); F.SetCount(strip, 4)
+local d1 = strip.dividers[1]
+check(strip.art._atlas == "UI-HUD-ActionBar-Frame" and #strip.dividers == 3 and d1.a._atlas == "UI-HUD-ActionBar-Frame-Divider-ThreeSlice-EdgeTop"
+  and d1.a._point[4] == F.LEFT + F.BUTTON + F.GAP / 2, "the frame art and the bar's dividers between buttons")
+C_Texture = { GetAtlasInfo = function(name) if name:find("%-c60$") then return {} end end }
+F.SetCount(strip, 2)
+check(d1.a._atlas == "UI-HUD-ActionBar-Frame-Divider-ThreeSlice-EdgeTop-c60" and d1.a._shown and not strip.dividers[2].a._shown,
+  "Forever's -c60 art where the plain name is missing; unused dividers hidden")
+C_Texture = nil
+check(box1.buttons[1]._template == F.TEMPLATE and box1.buttons[1]._w == F.BUTTON, "drawer buttons are action-bar-sized")
 -- The editor under the macro window.
 D = ns.Drawers
 MacroFrame = mock("MacroFrame"); MacroFrame._shown = true
 MacroFrameText = mock("MacroFrameText"); MacroFrameText._shown = true
-SAVED = 0; MacroFrame.SaveMacro = function() SAVED = SAVED + 1 end
+-- The selected macro is 130 (character macros start after 120); the window shows a saved macro's
+-- new text by itself (UPDATE_MACROS), as Blizzard's does. SaveMacro must never be called.
+MacroFrame.macroBase = 120; MacroFrame.GetSelectedIndex = function() return 10 end
+MacroFrame.SaveMacro = function() error("editor called Blizzard's SaveMacro") end
+SAVED = 0
+do local edit = EditMacro
+  function EditMacro(i, name, icon, body)
+    local r = edit(i, name, icon, body)
+    if i == 130 then SAVED = SAVED + 1; MacroFrameText._text = MACROS[130][3] end
+    return r
+  end
+end
+MACROS[130] = { "Editing", 1, "#drawer\n#/cast spell:13165\n/click FGBDrawer1" }
 CLEARED = 0; function ClearCursor() CLEARED = CLEARED + 1 end
 MacroFrameText:SetText("#drawer\n#/cast spell:13165\n/click FGBDrawer1")
 D.CreateEditor()
@@ -87,3 +111,33 @@ function GetCursorInfo() end
 -- Off: macros lose our click, so Plumber could take them back.
 disable(dr)
 check(not MACROS[121][3]:find("/click"), "turning off removes our /click lines")
+check(not MACROS[127][3]:find("/click"), "turning off removes it from #drawer macros too")
+-- Left to Plumber: Plumber reads only #plumber:drawer, so #drawer macros stay ours.
+LOADED.Plumber = true
+enable(dr); ns.SetLeftTo(dr, "Plumber", true); runTimers()
+check(ns.LeftTo(dr, "Plumber") and not MACROS[121][3]:find("/click FGB") and MACROS[127][3]:find("/click FGBDrawer1$"),
+  "left to Plumber: its #plumber:drawer macros lose our click; a #drawer macro still opens ours")
+ns.SetLeftTo(dr, "Plumber", false); runTimers()
+check(MACROS[121][3]:find("/click FGBDrawer"), "taken back from Plumber: its macros are ours again")
+LOADED.Plumber = nil; ns.DB().leaveTo["ExtrasDrawers@Plumber"] = nil
+-- Which way a flyout opens: up near the bottom, down near the top, sideways (toward the middle) between.
+do
+  local gw, gh = UIParent.GetWidth, UIParent.GetHeight
+  UIParent.GetWidth = function() return 1200 end; UIParent.GetHeight = function() return 900 end
+  local function at(x, y) local f = mock(); f.GetCenter = function() return x, y end; return f end
+  check(F.DirectionFor(at(100, 100)) == "UP" and F.DirectionFor(at(100, 800)) == "DOWN"
+    and F.DirectionFor(at(400, 450)) == "RIGHT" and F.DirectionFor(at(900, 450)) == "LEFT"
+    and F.DirectionFor(at(nil, nil)) == "UP", "flyouts open up, down or sideways by where the opener sits")
+  UIParent.GetWidth, UIParent.GetHeight = gw, gh
+end
+-- Our item tooltip lines come as one block after an empty line.
+do
+  local tip = mock(); local lines = { "Rune of the Guard Captain" }
+  tip.NumLines = function() return #lines end
+  tip.AddLine = function(_, t) lines[#lines + 1] = t end
+  tip.AddDoubleLine = function(_, a) lines[#lines + 1] = a end
+  ns.Kit.ItemTooltip.Start(tip)
+  ns.Kit.ItemTooltip.AddInfo(tip, "Stockpile", "3/20")
+  ns.Kit.ItemTooltip.AddInfo(tip, "Can make", "", "gold", "inline")
+  check(#lines == 4 and lines[2] == " " and lines[3] == "Stockpile", "item tooltip: one empty line before our block, none between our lines")
+end

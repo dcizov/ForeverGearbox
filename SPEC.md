@@ -24,7 +24,9 @@ counts on alts and in the mail).
 | Automation | Instant Loot | Loots everything at once, without waiting for the loot window. |
 | Quests | Track Quests by Level | Untracks quests far above or below your level until they fit. |
 | Interface | Drawer Macros | Macros starting with `#drawer` open a bar of buttons at the cursor. |
-| Character | Buff Reminder | One button for a missing weapon buff, Well Fed, aura or aspect. |
+| Character | Buff Reminder | Clickable icons for missing or running-out weapon buffs, Well Fed, your class buffs and pet, and buffs your group lacks from you; all of them during a ready check. While leveling: experience food and the Cozy Sleeping Bag. |
+| Character | Trinkets | Your two trinkets on a bar: use, swap from a menu (queued in combat), a priority rotation that puts on the next ready one; mount trinkets while mounted, the Argent Dawn trinket where Scourgestones drop. |
+| Character | Best Spell Rank | A newly learned higher rank replaces the lower one on your action bars. |
 | Chat | Leave Channel, Fade Chat, Hide Chat Input | Channel menu entry; fading lines; the box only while typing. |
 | Interface | Cast Bar, Interrupt Alert, Bigger Error Text, FPS and Latency | Simpler cast bar with ticks; a warning when an interrupt hits nothing; larger errors; framerate and latency. |
 | Items | Stockpile | Keeps reagents, food and ammo stocked at merchants; a shopping list for the auction house. |

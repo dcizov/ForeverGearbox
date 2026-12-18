@@ -21,6 +21,12 @@
 --
 -- Fishing: we only make the loot window invisible (alpha), so Blizzard's own loot window still
 -- plays the reel-in sound.
+--
+-- The window's open fade (ScrollingFlatPanel's ShowAnim, 0.1 s, setToFinalAlpha) sets its alpha
+-- back to 1 when it ends: while we keep the window invisible the fade is stopped as it starts
+-- (and alpha 0 put back if it ends anyway), else the window showed for the rest of a slow loot.
+-- Slots asked for but not yet cleared by the server don't count as left over until LATE: on a
+-- laggy server the window came back for a moment just before the loot closed.
 local _, ns = ...
 local L = ns.L
 local Kit = ns.Kit
@@ -80,6 +86,7 @@ local KEY_FAMILY = 256 -- C_Item.GetItemFamily bit for keys, which go on the key
 local RETRY = 0.4  -- after a slot changes, before trying it again
 local PACE = 0.033 -- between two slot requests
 local CHECK = 0.6  -- after starting, when anything still there brings the window back
+local LATE = 3     -- how long a slot asked for may stay before it counts as left over
 -- Errors that mean looting more now would only fail again (and could flood the server).
 local STOP_ERRORS = { "ERR_INV_FULL", "ERR_LOOT_CANT_LOOT_THAT", "ERR_LOOT_CANT_LOOT_THAT_NOW",
     "ERR_LOOT_ROLL_PENDING", "ERR_ITEM_MAX_COUNT" }
@@ -93,6 +100,7 @@ local stopped = false  -- a STOP_ERRORS message arrived; do nothing more until L
 local taken = {}       -- slot -> LootSlot already requested
 local hidden = false   -- we set LootFrame's alpha to 0 and must restore it
 local sounded = false  -- the bags-full sound has played for this loot
+local waited = 0       -- seconds the leftover check has waited on slots asked for
 
 local function showWindow()
     if hidden and LootFrame then
@@ -101,13 +109,32 @@ local function showWindow()
     end
 end
 
+-- The window's open fade, when this client has it.
+local function fade()
+    local anim = LootFrame and LootFrame.ShowAnim
+    if type(anim) == "table" and anim.IsPlaying and anim.Stop then return anim end
+end
+
 -- Alpha only: hiding LootFrame would end the loot session, and its contents must stay
--- clickable the moment we hand control back.
+-- clickable the moment we hand control back. A fade already running would undo it: stopped.
 local function hideWindow()
     if module.db.hideWindow and LootFrame and not hidden then
-        LootFrame:SetAlpha(0)
         hidden = true
+        local anim = fade()
+        if anim and anim:IsPlaying() then anim:Stop() end
+        LootFrame:SetAlpha(0)
     end
+end
+
+-- The open fade starting or ending while the window is to stay invisible.
+local function onFadePlay(anim)
+    if hidden and module.enabled then
+        anim:Stop()
+        LootFrame:SetAlpha(0)
+    end
+end
+local function onFadeEnd()
+    if hidden and module.enabled then LootFrame:SetAlpha(0) end
 end
 
 -- The master looter distributes loot from the window, so never take it automatically.
@@ -197,18 +224,30 @@ local function takeable(slot)
     return false
 end
 
-local function anyLeft()
+-- What is still in the loot: slots not asked for (left for a roll, no room), and slots asked
+-- for that the server hasn't cleared yet.
+local function left()
+    local mine, waiting = false, false
     for slot = 1, GetNumLootItems() do
-        if LootSlotHasItem(slot) then return true end
+        if LootSlotHasItem(slot) then
+            if taken[slot] then waiting = true else mine = true end
+        end
     end
-    return false
+    return mine, waiting
 end
 
 -- Shortly after taking, anything still in the loot makes the window visible again, so loot is
--- never stranded in an invisible window.
+-- never stranded in an invisible window. Slots only waiting on the server get until LATE.
 local function watch()
     check:Start(CHECK, function()
-        if active and anyLeft() then showWindow() end
+        if not active then return end
+        local mine, waiting = left()
+        waited = waited + CHECK
+        if mine or (waiting and waited >= LATE) then
+            showWindow()
+        elseif waiting then
+            watch()
+        end
     end)
 end
 
@@ -258,14 +297,14 @@ local function start(isAutoLoot)
         return
     end
     if not wanted(isAutoLoot) then return end
-    active, stopped = true, false
+    active, stopped, waited = true, false, 0
     wipe(taken)
     hideWindow()
     takeAll()
 end
 
 local function reset()
-    active, stopped, sounded = false, false, false
+    active, stopped, sounded, waited = false, false, false, 0
     wipe(taken)
     wipe(queue)
     retry:Cancel()
@@ -276,6 +315,8 @@ end
 
 -- Turns the game's Auto Loot on (the setting is account-wide) when the option asks for it.
 local function autoLootOn()
+    -- A CVar change from addon code can be blocked in combat: wait for it to end.
+    if InCombatLockdown() then return Kit.AfterCombat(function() if module.enabled then autoLootOn() end end) end
     if module.db.autoLootOn and C_CVar and C_CVar.GetCVarBool and not C_CVar.GetCVarBool("autoLootDefault") then
         C_CVar.SetCVar("autoLootDefault", "1")
     end
@@ -301,6 +342,11 @@ local replaced = ns.Replaces(module, {
 module.OnEnable = function(self)
     if not replaced.Enable() then return end
     autoLootOn()
+    local anim = fade()
+    if anim then
+        self:HookScript(anim, "OnPlay", onFadePlay)
+        self:HookScript(anim, "OnFinished", onFadeEnd)
+    end
     self:On("LOOT_READY", function(_, isAutoLoot)
         if module.db.speed == "instant" then start(isAutoLoot) end
     end)

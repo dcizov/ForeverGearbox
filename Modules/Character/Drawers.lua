@@ -17,11 +17,14 @@
 -- macros); build() rewrites each macro's /click line to match, so reordering macros is handled.
 -- Frames are only ever added, never destroyed, since secure frames cannot be released.
 --
--- When Plumber is loaded this module stays inactive (Plumber owns the same macro syntax) and only
--- shows a notice. No Blizzard frames are modified here; DrawerEditor.lua adds the editing strip
+-- Plumber reads only #plumber:drawer macros. While drawers are left to Plumber (Leave This to
+-- Plumber, its notice) this module still runs #drawer macros, which Plumber ignores, and takes its
+-- /click out of #plumber:drawer ones. (Until 2026-12-18 it went idle, and #drawer macros did
+-- nothing.) No Blizzard frames are modified here; DrawerEditor.lua adds the editing strip
 -- under the macro window and reuses the helpers exported via ns.Drawers at the bottom.
 --
--- Settings (module.db): enabled, closeAfterClick, perRow, hideUnusable.
+-- Settings (module.db): enabled, closeAfterClick, hideUnusable. A drawer is one line of
+-- action-bar-sized buttons in the action bars' frame (Core/Flyout.lua), above the cursor.
 -- Events: UPDATE_MACROS, SPELLS_CHANGED, BAG_UPDATE_DELAYED (rebuild), SPELL_UPDATE_COOLDOWN,
 -- BAG_UPDATE_COOLDOWN, SPELL_UPDATE_USABLE (refresh visible drawers).
 -- XML: Drawers.xml defines the root template (must load before this file).
@@ -32,7 +35,6 @@ local Kit = ns.Kit
 local module = ns.Register("ExtrasDrawers", L.DRAWERS_DESC, {
     enabled = true,
     closeAfterClick = true,
-    perRow = 4,
     hideUnusable = true,
 })
 if not module then
@@ -44,8 +46,6 @@ module.category = "interface"
 module.options = {
     { key = "closeAfterClick", name = L.DRAWERS_CLOSE, description = L.DRAWERS_CLOSE_DESC },
     { key = "hideUnusable", name = L.DRAWERS_HIDE_UNUSABLE, description = L.DRAWERS_HIDE_UNUSABLE_DESC },
-    { key = "perRow", name = L.DRAWERS_PER_ROW, description = L.DRAWERS_PER_ROW_DESC,
-        min = 1, max = 12, step = 1, format = "%d" },
 }
 
 local function plumberLoaded()
@@ -63,6 +63,7 @@ module.notice = {
 local HANDLER = "FGBDrawer"     -- global name prefix; handler N is FGBDrawerN, the macro's /click target
 local OLD_HANDLER = "FPPXDrawer" -- the prefix older versions wrote into macros; replaced on rebuild
 local MAX_BUTTONS = 16
+local DIRECTION = "RIGHT" -- a drawer's line runs left to right above the cursor
 local Flyout = ns.Flyout          -- shared flyout box/button helpers (Flyout.lua)
 local MAX_BODY = 255             -- macro body character limit
 local QUESTION = 134400          -- INV_Misc_QuestionMark file ID, for actions without an icon
@@ -70,9 +71,22 @@ local QUESTION = 134400          -- INV_Misc_QuestionMark file ID, for actions w
 -- Macro parsing -------------------------------------------------------------------------------------
 
 -- True when the macro's first line starts with #drawer or #plumber:drawer.
+-- Plumber reads only its own syntax (#plumber:drawer), so #drawer macros are always ours; Plumber's
+-- are ours too unless they are left to Plumber.
+local function firstLine(body)
+    return body and body:match("^%s*([^\n]*)")
+end
+
+local function isPlumberDrawer(body)
+    local first = firstLine(body)
+    return first ~= nil and first:find("^#plumber:drawer") ~= nil
+end
+
 local function isDrawer(body)
-    local first = body and body:match("^%s*([^\n]*)")
-    return first ~= nil and (first:find("^#plumber:drawer") or first:find("^#drawer")) ~= nil
+    local first = firstLine(body)
+    if first == nil then return false end
+    if first:find("^#drawer") then return true end
+    return isPlumberDrawer(body) and not plumberOwns()
 end
 
 -- Parses one #/ line into an action: { kind, id, label, icon, type, value }, where type/value are
@@ -126,13 +140,14 @@ end
 
 -- All drawer macros as { index, name, icon, body }: account macros (1..numAccount), then character
 -- macros, which start at MAX_ACCOUNT_MACROS + 1.
-local function drawerMacros()
+-- `all`: Plumber's too, even while they are left to it (to take our /click out of them).
+local function drawerMacros(all)
     local found = {}
     local numAccount, numChar = GetNumMacros()
     local first = MAX_ACCOUNT_MACROS or 120
     local function look(index)
         local name, icon, body = GetMacroInfo(index)
-        if isDrawer(body) then
+        if isDrawer(body) or (all and isPlumberDrawer(body)) then
             found[#found + 1] = { index = index, name = name, icon = icon, body = body }
         end
     end
@@ -277,10 +292,11 @@ local function createDrawer(n)
     box:SetFrameStrata("FULLSCREEN_DIALOG")
     box:SetClampedToScreen(true)
     box:Hide()
-    box.background = Flyout.Box(box)
+    box.background = Flyout.Strip(box)
+    Flyout.SetDirection(box.background, DIRECTION, Flyout.BUTTON)
     box.buttons = {}
     for i = 1, MAX_BUTTONS do
-        local button = Flyout.Button(box)
+        local button = Flyout.Button(box, Flyout.BUTTON)
         decorate(button)
         SecureHandlerWrapScript(button, "OnClick", root, PRE, POST)
         box.buttons[i] = button
@@ -314,14 +330,13 @@ local warned = {} -- macro names already reported as too long, to avoid repeatin
 -- Assigns `actions` to drawer n's buttons, sets their secure attributes and grid positions, and
 -- sizes the box (at least one cell so an empty drawer is still visible).
 local function fill(n, actions)
-    local box, perRow = boxes[n], module.db.perRow
+    local box = boxes[n]
     for i, button in ipairs(box.buttons) do
         local action = actions[i]
         button.action = action
         if action then
-            local x, y = Flyout.Point((i - 1) % perRow + 1, math.floor((i - 1) / perRow) + 1)
             button:ClearAllPoints()
-            button:SetPoint("TOPLEFT", x, y)
+            button:SetPoint(Flyout.LinePoint(i, DIRECTION, Flyout.BUTTON))
             button:SetAttribute("type", action.type)
             button:SetAttribute("spell", action.type == "spell" and action.value or nil)
             button:SetAttribute("item", action.type == "item" and action.value or nil)
@@ -333,9 +348,8 @@ local function fill(n, actions)
             button:Hide()
         end
     end
-    local count = math.max(#actions, 1)
-    local cols, rows = math.min(count, perRow), math.ceil(count / perRow)
-    box:SetSize(Flyout.Size(cols, rows))
+    box:SetSize(Flyout.LineSize(#actions, DIRECTION, Flyout.BUTTON))
+    Flyout.SetCount(box.background, #actions)
 end
 
 -- Creates any missing drawers, fills them from the current macros and keeps each macro's /click
@@ -369,6 +383,15 @@ local function build()
             handler:SetAttribute("_onclick", nil)
         end
     end
+    -- Plumber's own drawers, left to it: our /click out of them.
+    if plumberOwns() then
+        for _, macro in ipairs(drawerMacros(true)) do
+            if isPlumberDrawer(macro.body) then
+                local body = withClick(macro.body, nil)
+                if body ~= macro.body then EditMacro(macro.index, macro.name, macro.icon, body) end
+            end
+        end
+    end
 end
 
 -- On disable: removes our /click from every drawer macro and disarms handlers, leaving the macros
@@ -378,7 +401,7 @@ local function release()
     if InCombatLockdown() or module.enabled then return end
     if root then root:Hide() end
     for _, handler in ipairs(handlers) do handler:SetAttribute("_onclick", nil) end
-    for _, macro in ipairs(drawerMacros()) do
+    for _, macro in ipairs(drawerMacros(true)) do
         local body = withClick(macro.body, nil)
         if body ~= macro.body then
             EditMacro(macro.index, macro.name, macro.icon, body)
@@ -393,7 +416,7 @@ local function rebuildAfterCombat()
     waiting = true
     Kit.AfterCombat(function()
         waiting = false
-        if module.enabled and not plumberOwns() then build() end
+        if module.enabled then build() end
     end)
 end
 local rebuild = Kit.Coalesce(rebuildAfterCombat, 0.3, module)
@@ -401,7 +424,6 @@ local rebuild = Kit.Coalesce(rebuildAfterCombat, 0.3, module)
 -- Lifecycle -------------------------------------------------------------------------------------
 
 module.OnEnable = function(self)
-    if plumberOwns() then return end -- left to Plumber's drawers (Leave This to Plumber)
     self:On("UPDATE_MACROS", rebuild)
     self:On("SPELLS_CHANGED", rebuild)
     self:On("BAG_UPDATE_DELAYED", function()
@@ -415,7 +437,7 @@ module.OnEnable = function(self)
 end
 
 module.OnDisable = function()
-    if not plumberOwns() then Kit.AfterCombat(release) end
+    Kit.AfterCombat(release)
 end
 
 module.OnOptionChanged = function()
@@ -426,7 +448,7 @@ end
 -- editor adds Split, Join, LineFromCursor, RefreshEditor and CreateEditor to this table.
 ns.Drawers = {
     module = module,
-    Active = function() return module.enabled and not plumberOwns() end,
+    Active = function() return module.enabled end,
     IsDrawer = isDrawer,
     ParseLine = parseLine,
     WithClick = withClick,

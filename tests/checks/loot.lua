@@ -37,6 +37,29 @@ LOOTSLOTS = { true }; LOOTED = {}; LOCKED = { [1] = true }
 fire("LOOT_READY", true); check(LootFrame._alpha == 0, "instant loot: hidden while looting")
 runTimers(); check(LootFrame._alpha == 1, "instant loot: window back when something is left")
 fire("LOOT_CLOSED"); LOCKED = nil
+-- A slot asked for but slow to clear (a laggy server) doesn't bring the window back early.
+LOOTSLOTS = { true }; LOOTED = {}; LOCKED = { [1] = true }
+fire("LOOT_READY", true); now = now + 0.7
+for _, x in ipairs(timers) do if x.t <= now and not x.cancelled then x.cancelled = true; x.fn() end end
+check(LootFrame._alpha == 0, "instant loot: a slot still on its way keeps the window hidden")
+runTimers(); check(LootFrame._alpha == 1, "instant loot: back once it stays too long")
+fire("LOOT_CLOSED"); LOCKED = nil
+-- The window's open fade can't make it visible while it's to stay hidden.
+do
+  local anim = mock(); anim._playing = false
+  anim.IsPlaying = function(a) return a._playing end
+  anim.Stop = function(a) a._playing = false end
+  anim.Play = function(a) a._playing = true; if a._scripts.OnPlay then a._scripts.OnPlay(a) end end
+  anim.Finish = function(a) a._playing = false; LootFrame:SetAlpha(1); if a._scripts.OnFinished then a._scripts.OnFinished(a) end end
+  LootFrame.ShowAnim = anim; disable(fl); enable(fl)
+  LOOTSLOTS = { true }; LOOTED = {}; LOCKED = { [1] = true }
+  fire("LOOT_READY", true); anim:Play()
+  check(not anim._playing and LootFrame._alpha == 0, "instant loot: the window's fade is stopped while it's hidden")
+  anim:Finish(); check(LootFrame._alpha == 0, "instant loot: and its end doesn't show the window")
+  fire("LOOT_CLOSED"); LOCKED = nil
+  anim:Play(); check(anim._playing, "instant loot: a normal open fades as usual")
+  LootFrame.ShowAnim = nil
+end
 -- Loot Everything: a container opened by hand.
 LOOTSLOTS = { true }; LOOTED = {}
 fire("LOOT_READY", false); check(#LOOTED == 1, "instant loot: Loot Everything takes a hand-opened container")
@@ -154,7 +177,7 @@ qc = ns.LootFeedRows.QualityColor(1)
 check(cloth.name._color and cloth.name._color[1] == qc[1] and cloth.name._color[3] == qc[3], "loot log: the name in the quality's color")
 -- Loot Window, the default: the loot window's own card, tinted in the quality's color.
 check(cloth.card._shown and cloth.card._atlas == "looting_itemcard_bg" and cloth.stroke._atlas == "looting_itemcard_stroke_normal"
-  and cloth.card._vertex[1] == qc[1] and cloth.card._vertex[3] == qc[3] and not cloth.band._shown and not cloth.edge._shown,
+  and cloth.card._vertex[1] == qc[1] and cloth.card._vertex[3] == qc[3],
   "loot log: Loot Window rows are the loot window's item card, tinted in the quality's color")
 check(cloth._h == 46 and cloth.item._shown and cloth.item._scale == 1 and cloth.item._quality == 1,
   "loot log: the card's 46 px row and the loot window's full-size item button with its quality border")
@@ -169,18 +192,12 @@ ll.db.icons = "plain"; ll.OnOptionChanged(ll, "icons")
 check(cloth.item._shown, "loot log: an old saved icon style (Plain, Quality Border) reads as Item Buttons")
 ll.db.icons = "game"; ll.OnOptionChanged(ll, "icons")
 check(option(ll, "icons") and option(ll, "look") and option(ll, "look").choices[1][1] == "card", "loot log: Row Style and Icon Style offered in the options")
--- Fading Band.
-ll.db.look = "band"; ll.OnOptionChanged(ll, "look")
-check(cloth.band._shown and not cloth.card._shown and cloth._h == 36 and cloth.item._scale < 1, "loot log: Fading Band rows, 36 px, the item button scaled down")
-check(cloth.edge._vertex and cloth.edge._vertex[1] == qc[1] and cloth.edge._vertex[3] == qc[3], "loot log: the edge bar in the quality's color")
-g = cloth.band._grad
-check(g and g[1] == "HORIZONTAL" and g[2][4] > 0 and g[3][4] == 0, "loot log: band solid on the left, fading out to the right")
+check(not option(ll, "look").choices[3], "loot log: two row styles, Loot Window and Clean")
 check(cloth.slide._offset and cloth.slide._offset[1] == 60, "loot log: leaves sliding right")
 check(ll.db.side == "auto", "loot log: Fade Toward is Automatic by default")
 ll.db.x = -400; ll.OnOptionChanged(ll, "x")
-g = cloth.band._grad
-check(g[2][4] == 0 and g[3][4] > 0 and cloth.slide._offset[1] == -60 and cloth.card._texcoord ~= nil,
-  "loot log: Automatic: a feed left of the middle fades and slides out to the left")
+check(cloth.slide._offset[1] == -60 and cloth.card._texcoord ~= nil,
+  "loot log: Automatic: a feed left of the middle slides out to the left, its card mirrored")
 ll.db.side = "right"; ll.OnOptionChanged(ll, "side")
 check(cloth.slide._offset[1] == 60, "loot log: Fade Toward Right overrides it")
 ll.db.side, ll.db.x = "auto", 330; ll.OnOptionChanged(ll, "side")
@@ -190,22 +207,17 @@ flashes = 0; cloth.flashAnim.Play = function() flashes = flashes + 1 end
 fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:2589::::::::|h[Linen Cloth]|h|r.")
 check(#logLines() == 1 and cloth.item.Count._text == 5, "loot log: the same item again adds to its line")
 check(flashes == 1 and cloth.flash._blend == "ADD" and cloth.flash._vertex[1] == qc[1], "loot log: the row flashes in its quality's color when more adds to it")
--- Dark Card: Forever's dialog black, with the quality's edge bar.
-ll.db.look = "dark"; ll.OnOptionChanged(ll, "look")
-check(cloth.dark._shown and cloth.dark._alpha == 0.8 and cloth.edge._shown and not cloth.card._shown and not cloth.band._shown
-  and cloth._h == 40, "loot log: Dark Card: black at 0.8 like the game's dialogs, the quality's edge bar")
 -- Clean: no background, outlined text.
 ll.db.look = "clean"; ll.OnOptionChanged(ll, "look")
-check(not cloth.dark._shown and not cloth.edge._shown and not cloth.card._shown and not cloth.band._shown
-  and cloth.name._font[3] == "OUTLINE", "loot log: Clean: no background, the text outlined")
+check(not cloth.card._shown and cloth.name._font[3] == "OUTLINE", "loot log: Clean: no background, the text outlined")
 -- Compact Lines: one short line, the bag total right after the name.
 ll.db.look = "card"; ll.db.compact = true; ll.OnOptionChanged(ll, "compact")
 check(cloth._h == 24 and cloth.sub._shown and cloth.sub._text == "17x" and cloth.sub._point[1] == "LEFT"
   and cloth.sub._point[2] == cloth.name and cloth.sub._point[3] == "RIGHT",
   "loot log: Compact Lines: a 24 px line, \"17x\" right after the name instead of \"You have 17\"")
 ll.db.compact = false
-ll.db.look = "nonsense"; ll.OnOptionChanged(ll, "look")
-check(cloth.card._shown and cloth._h == 46 and cloth.sub._shown, "loot log: an unknown saved style reads as Loot Window")
+ll.db.look = "band"; ll.OnOptionChanged(ll, "look")
+check(cloth.card._shown and cloth._h == 46 and cloth.sub._shown, "loot log: an old saved style (Fading Band, Dark Card) reads as Loot Window")
 ll.db.look = "card"; ll.OnOptionChanged(ll, "look")
 fire("CHAT_MSG_LOOT", "You receive loot: |cff9d9d9d|Hitem:2934::::::::|h[Ruined Leather Scraps]|h|r.")
 check(byKey("item:2934") ~= nil, "loot log: poor items shown at Poor")
@@ -239,7 +251,7 @@ lreg.sample(true); check(byKey("preview1") and byKey("preview3"), "loot log: Edi
 check(byKey("preview1").entry.quality == 4 and byKey("preview2").entry.quality == 1 and byKey("preview4").entry.kind == "money",
   "loot log: the examples are of different qualities, so each Icon Style shows what it does")
 lreg.sample(false); check(byKey("preview1") == nil, "loot log: examples go when Edit Mode closes")
--- Experience, skill-ups, objectives, junk, bag space, highlights, mouse.
+-- Experience, skill-ups, objectives, bag space, highlights, mouse.
 XPNOW.xp = 400; fire("PLAYER_XP_UPDATE", "player")
 xp = byKey("xp"); check(xp and xp.name._text == "+300 experience" and xp.sub._text == "40% of the way to level 11", "loot feed: experience gained, with the level's progress")
 XPNOW.xp, XPNOW.level, XPNOW.max = 50, 11, 1200; fire("PLAYER_XP_UPDATE", "player")
@@ -253,26 +265,18 @@ fire("UI_INFO_MESSAGE", 0, "Kobold Vermin slain: 3/8")
 ob = byKey("obj:Kobold Vermin"); check(ob and ob.sub._text == "3/8", "loot feed: objective progress")
 fire("UI_INFO_MESSAGE", 0, "Kobold Vermin slain: 8/8"); check(byKey("obj:Kobold Vermin").sub._text == "8/8", "loot feed: objective updated in place")
 ll.db.objectives = false
--- Junk summary and the coin.
+-- Bag space.
 local savedInfo, savedSlots, savedFree = C_Container.GetContainerItemInfo, C_Container.GetContainerNumSlots, C_Container.GetContainerNumFreeSlots
-local savedGII = C_Item.GetItemInfo
-JUNKBAG = { { itemID = 2934, quality = 0, stackCount = 3, hyperlink = "|Hitem:2934|h" }, { itemID = 2589, quality = 1, stackCount = 5 } }
-C_Container.GetContainerNumSlots = function(b) return b == 0 and #JUNKBAG or 0 end
-C_Container.GetContainerItemInfo = function(b, s) return b == 0 and JUNKBAG[s] or nil end
 FREENOW = 10; C_Container.GetContainerNumFreeSlots = function(b) if b == 0 then return FREENOW, 0 end return 0, 0 end
-C_Item.GetItemInfo = function(x) if tostring(x):match("2934") then return "Scraps", x, 0, nil, nil, nil, nil, 10, nil, 1, 25 end return savedGII(x) end
-QUALITY[2934] = 0
 disable(ll); enable(ll)
 fire("CHAT_MSG_LOOT", "You receive loot: |cff9d9d9d|Hitem:2934::::::::|h[Ruined Leather Scraps]|h|r.")
-check(byKey("item:2934").junk._shown, "loot feed: a coin on junk")
 fire("BAG_UPDATE_DELAYED")
-jk = byKey("junk"); check(jk and jk.name._text == "Junk fills 1 bag slots" and jk.sub._text == "Sells for 75c", "loot feed: junk summary after looting junk")
+check(byKey("item:2934") ~= nil and byKey("junk") == nil, "loot feed: junk is loot like any other, no junk summary")
 FREENOW = 4; fire("BAG_UPDATE_DELAYED")
 bg = byKey("bags"); check(bg and bg.name._text == "Only 4 bag slots free", "loot feed: warns as bags fill")
 FREENOW = 3; fire("BAG_UPDATE_DELAYED"); check(byKey("bags").name._text == "Only 4 bag slots free", "loot feed: no new warning further down")
 FREENOW = 0; fire("BAG_UPDATE_DELAYED"); check(byKey("bags").name._text == "Your bags are full", "loot feed: and again when full")
 C_Container.GetContainerItemInfo, C_Container.GetContainerNumSlots, C_Container.GetContainerNumFreeSlots = savedInfo, savedSlots, savedFree
-C_Item.GetItemInfo = savedGII
 -- Quest starter glow, longer rare loot.
 C_TooltipInfo.GetHyperlink = function(link) if link:match("item:1307") then return { lines = { { leftText = ITEM_STARTS_QUEST } } } end end
 QUALITY[1307], QUALITY[7000] = 1, 3
@@ -306,28 +310,22 @@ ll.db.quality = "not a number"
 fire("CHAT_MSG_LOOT", "You receive loot: |cff9d9d9d|Hitem:2934::::::::|h[Ruined Leather Scraps]|h|r.")
 check(byKey("item:2934") ~= nil, "loot log: a broken saved quality reads as Poor"); ll.db.quality = "0"
 
--- Party loot: dimmer rows with who looted it, only in a group, never others' junk.
-QUALITY[3300] = 0
+-- Others' loot isn't in the feed, in a group too: it stays in chat.
 local swordLink = "|cff1eff00|Hitem:2632::::::::|h[Curved Dagger]|h|r"
-INGROUP = false
-fire("CHAT_MSG_LOOT", "Ann receives loot: " .. swordLink .. ".", "Ann-Realm")
-check(byKey("party:Ann-Realm:2632") == nil, "party loot: nothing while solo")
 INGROUP = true
 fire("CHAT_MSG_LOOT", "Ann receives loot: " .. swordLink .. ".", "Ann-Realm")
-local dagger = byKey("party:Ann-Realm:2632")
-check(dagger and dagger.entry.minor and dagger.sub._text == "Ann", "party loot: a dimmer row with who looted it")
-fire("CHAT_MSG_LOOT", "Ann receives loot: |cff9d9d9d|Hitem:3300::::::::|h[Rabbit's Foot]|h|r.", "Ann-Realm")
-check(byKey("party:Ann-Realm:3300") == nil, "party loot: others' junk left out")
-ll.db.party = false
-fire("CHAT_MSG_LOOT", "Bob receives loot: " .. swordLink .. ".", "Bob")
-check(byKey("party:Bob:2632") == nil, "party loot: off, not shown")
-ll.db.party = nil
+local others = false
+for _, f in ipairs(FRAMES) do if f.entry and f.entry.id == 2632 and f._shown then others = true end end
+check(not others and option(ll, "party") == nil, "loot feed: others' loot not shown, no Party Loot option")
+INGROUP = false
 
 -- Hide Loot in Chat: the feed's lines leave chat, the rest stay.
 ll.OnOptionChanged(ll, "hideChat")
 check(chatFilter("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:2589::::::::|h[Linen Cloth]|h|r."),
   "hide in chat: your loot taken out of chat")
-check(chatFilter("CHAT_MSG_LOOT", "Ann receives loot: " .. swordLink .. "."), "hide in chat: party loot too, in a group")
+INGROUP = true
+check(not chatFilter("CHAT_MSG_LOOT", "Ann receives loot: " .. swordLink .. "."), "hide in chat: others' loot stays in chat")
+INGROUP = false
 check(not chatFilter("CHAT_MSG_LOOT", "Need Roll - 54 for [Curved Dagger] by Ann"), "hide in chat: rolls stay")
 local moneyWas = ll.db.money; ll.db.money = true
 check(chatFilter("CHAT_MSG_MONEY", "You loot 5 Copper"), "hide in chat: your money")

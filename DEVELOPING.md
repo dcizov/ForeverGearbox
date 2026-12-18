@@ -21,8 +21,8 @@ and change log. This file explains how the code is built and how to work on it.
 | `Core/ItemMarks.lua` | `Kit.NewItemMarks`: icons on bag and merchant buttons (Stockpile) |
 | `Core/Version.lua` | Tells players with ForeverGearbox each other's version; says when a newer one is out |
 | `Core/Settings.lua` | What the settings pages list, worked out from what modules declare (no frames) |
-| `Core/SettingsPages.lua` | Gearbox's pages in Blizzard's Options (Settings API); `/fgb`, `/gearbox` |
-| `Core/Flyout.lua` | Shared pop-up grid of action buttons (drawers, Pet Food) |
+| `Core/SettingsPages.lua` | Gearbox's pages in Blizzard's Options (Settings API); `/fgb`, `/gearbox`; `/fgb profile` (timing, Kit.Timed) |
+| `Core/Flyout.lua` | Shared flyout: a line of small action buttons on Blizzard's flyout strip (drawers, Pet Food, Trinkets menu) |
 | `Core/Chat.lua` | What the chat modules share (`ns.Chat`) |
 | `Modules/<group>/*.lua` | One module per file. Paired files say how they split the work in their header |
 | `tests/` | Offline test suite (see below) |

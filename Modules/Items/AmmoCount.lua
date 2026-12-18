@@ -166,11 +166,10 @@ local function createWarningFrame()
     warning.inner = CreateFrame("Frame", nil, warning)
     warning.inner:SetSize(420, 40)
     warning.inner:SetPoint("CENTER")
-    warning.text = warning.inner:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    -- The game's red error text: its font (ErrorFont, UIErrorsFrame.xml) and colour.
+    warning.text = warning.inner:CreateFontString(nil, "OVERLAY", "ErrorFont")
     warning.text:SetPoint("CENTER")
-    local file = warning.text:GetFont()
-    if file then warning.text:SetFont(file, 22, "OUTLINE") end
-    warning.text:SetTextColor(1, 0.125, 0.125) -- RED_FONT_COLOR, matching UIErrorsFrame text
+    warning.text:SetTextColor(1, 0.125, 0.125)
     warning:Hide()
 end
 

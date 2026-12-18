@@ -7,8 +7,9 @@
 --   Kit.Timer(module)                                      a restartable one-shot timer
 --   Kit.Coalesce(fn, delay, module)                        a call that runs once per burst
 --   Kit.IsKeyDown(key)                                     "shift", "ctrl", "alt" or "none"
+--   Kit.Timed, PerfStart/Stop/On, NoteStartup, Startup     /fgb profile's timing
 --   Kit.Options.Chat(desc), Options.Key(key, name, desc)   options every module builds alike
---   Kit.ItemTooltip.AddInfo/ItemID                          lines on item tooltips
+--   Kit.ItemTooltip.AddInfo/ItemID/Start                    lines on item tooltips (one block)
 --   Kit.EditMode, Kit.NewItemMarks                          Mover.lua, ItemMarks.lua
 local _, ns = ...
 local L = ns.L
@@ -68,45 +69,99 @@ function Kit.Call(fn, ...)
     if not ok then report(err) end
 end
 
--- Timing (/gearbox perf): while on, every module event, hook and timer is timed with
+-- Timing (/fgb profile): while on, every module event, hook and timer is timed with
 -- debugprofilestop under "module: what", to find what makes a hitch in game. Off by default; off,
--- it costs one check per call.
-local perf -- { [key] = { total ms, calls, peak ms } } while timing
+-- it costs one check per call. Kept per key: total ms, calls, the longest call, calls over SLOW ms.
+-- Kept per frame (GetTime() is the same all through one): our ms in it, to name the frame we made
+-- slowest and count those over SLOW ms. Startup (loading and each module's OnEnable) is always
+-- noted, since a profile can't be running yet then: Kit.NoteStartup, Kit.Startup.
+local SLOW = 5
+local perf -- { [key] = { total ms, calls, peak ms, slow calls } } while timing
+local frameAt, frameMs, frameTop, frameTopMs = nil, 0, nil, 0
+local worst, slowFrames = nil, 0
+local depth = 0
 Kit.perfStarted = nil
+
+local function closeFrame()
+    if frameAt and frameMs > 0 then
+        if frameMs > SLOW then slowFrames = slowFrames + 1 end
+        if not worst or frameMs > worst.ms then worst = { ms = frameMs, key = frameTop } end
+    end
+    frameAt, frameMs, frameTop, frameTopMs = nil, 0, nil, 0
+end
 
 -- fn(...) timed under "<module's name>: <what>" (the name built only while timing: no garbage off).
 function Kit.Timed(module, what, fn, ...)
     if not perf then return fn(...) end
     local key = tostring(module and module.name or "?") .. ": " .. tostring(what)
+    depth = depth + 1
     local start = debugprofilestop()
     local a, b, c = fn(...)
     local spent = debugprofilestop() - start
+    depth = depth - 1
+    if not perf then return a, b, c end -- stopped from inside the call
     local s = perf[key]
     if not s then
-        s = { 0, 0, 0 }
+        s = { 0, 0, 0, 0 }
         perf[key] = s
     end
     s[1], s[2] = s[1] + spent, s[2] + 1
     if spent > s[3] then s[3] = spent end
+    if spent > SLOW then s[4] = s[4] + 1 end
+    if depth == 0 then -- an outer call: its time counts once for the frame
+        local now = GetTime()
+        if now ~= frameAt then
+            closeFrame()
+            frameAt = now
+        end
+        frameMs = frameMs + spent
+        if spent > frameTopMs then frameTop, frameTopMs = key, spent end
+    end
     return a, b, c
 end
 
 function Kit.PerfStart()
     perf = {}
+    frameAt, frameMs, frameTop, frameTopMs, worst, slowFrames, depth = nil, 0, nil, 0, nil, 0, 0
     Kit.perfStarted = GetTime()
 end
 
--- The timings so far, slowest peak first: { { key, total, calls, peak }, ... }; nil when off.
+-- The timings so far, slowest peak first: { { key, total, calls, peak, slow }, ... }, and a summary
+-- { worst = { ms, key } or nil, slowFrames = n }; nil when off.
 function Kit.PerfStop()
     if not perf then return nil end
+    closeFrame()
     local out = {}
-    for key, s in pairs(perf) do out[#out + 1] = { key, s[1], s[2], s[3] } end
+    for key, s in pairs(perf) do out[#out + 1] = { key, s[1], s[2], s[3], s[4] } end
     table.sort(out, function(x, y) return x[4] > y[4] end)
     perf = nil
-    return out
+    return out, { worst = worst, slowFrames = slowFrames }
 end
 
 function Kit.PerfOn() return perf ~= nil end
+
+-- Where the caller of a Kit helper sits ("Leveling.lua:775"): the first line of the stack outside
+-- Kit.lua. Read once, when a timer is made at load, so timers have names in a profile. Nil where the
+-- client gives no stack (the offline tests).
+function Kit.Site()
+    local stack = debugstack and debugstack(2, 6, 0)
+    if type(stack) ~= "string" then return nil end
+    for file, line in stack:gmatch("([%w_]+%.lua)%]?:(%d+)") do
+        if file ~= "Kit.lua" and file ~= "Host.lua" then return file .. ":" .. line end
+    end
+end
+
+local startup = {} -- what -> ms, since this login or /reload (a module turned on again: the latest)
+function Kit.NoteStartup(what, ms)
+    if type(ms) == "number" then startup[what] = ms end
+end
+-- What starting up cost, the slowest first: { { what, ms }, ... }.
+function Kit.Startup()
+    local out = {}
+    for what, ms in pairs(startup) do out[#out + 1] = { what, ms } end
+    table.sort(out, function(x, y) return x[2] > y[2] end)
+    return out
+end
 
 -- Combat ------------------------------------------------------------------------------------------
 
@@ -145,12 +200,13 @@ function Kit.Timer(module)
     assert(type(module) == "table", "Kit.Timer(module)")
     local handle
     local timer = {}
+    local what = "timer " .. (Kit.Site() or "?")
     function timer:Start(seconds, fn)
         self:Cancel()
         if not module.enabled then return false end
         handle = C_Timer.NewTimer(seconds, function()
             handle = nil
-            if module.enabled then Kit.Timed(module, "timer", Kit.Call, fn) end
+            if module.enabled then Kit.Timed(module, what, Kit.Call, fn) end
         end)
         return true
     end
@@ -286,11 +342,23 @@ end
 
 Kit.ItemTooltip = {}
 
+-- Our lines on an item tooltip form one block, set apart from the game's lines and other addons'
+-- by an empty line before it, as the game sets apart its own sections. Host's post call marks each
+-- tooltip it is about to fill (Start); the first of our lines on it adds the gap.
+local gapDue = setmetatable({}, { __mode = "k" })
+function Kit.ItemTooltip.Start(tooltip)
+    if tooltip then gapDue[tooltip] = true end
+end
+
 -- align "right" (default): label left, text right. "inline": one line, label then text, in color.
 function Kit.ItemTooltip.AddInfo(tooltip, label, text, color, align)
     if not tooltip or (tooltip.IsForbidden and tooltip:IsForbidden()) then return end
     text = tostring(text or "")
     local r, g, b = rgb(color)
+    if gapDue[tooltip] then
+        gapDue[tooltip] = nil
+        if (tooltip.NumLines and tooltip:NumLines() or 0) > 0 then tooltip:AddLine(" ") end
+    end
     if align == "inline" then
         tooltip:AddLine(text ~= "" and (label .. " " .. text) or label, r, g, b)
     else

@@ -58,7 +58,6 @@ local module = ns.Register("ExtrasSkillUp", L.SKILLUP_DESC, {
     tripWorth = 50,       -- no longer used (Fastest counts stops itself); kept for saved data
     checkOnOpen = false,  -- check the route's materials when the auction house opens
     elsewhere = true,     -- say how many wait in the mail and on alts (Syndicator)
-    sendVendor = false,   -- Send to Auctionator includes what merchants sell
     -- Data, not settings:
     panelShown = false,   -- the panel was left open
     closed = {},          -- panel sections folded away: next, later, trip
@@ -658,6 +657,7 @@ function SkillUp.ListKey()
 end
 
 local readRecipes
+local spellAsked = {} -- recipe spells asked for (RequestLoadSpellData) this session
 
 function SkillUp.Recipes(yield)
     local key = SkillUp.ListKey()
@@ -708,6 +708,16 @@ function readRecipes(yield)
     for id, row in pairs(ns.RecipeSources or {}) do
         if row[1] == line and not listed[id] then
             local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+            -- A recipe spell the client hasn't loaded yet has no name: the first route after login
+            -- then had no recipes to learn at all ("No recipe you can get…" until opened again). Ask
+            -- for it; SPELL_DATA_LOAD_RESULT plans again (SkillUp.spellsMissing, its own flag: spells
+            -- load all the time, and an item that never loads keeps infoMissing set).
+            -- Each spell is asked for once a session, so one the client never has can't plan again and again.
+            if not spellAsked[id] and (not Kit.IsText(name) or (C_Spell.IsSpellDataCached and not C_Spell.IsSpellDataCached(id))) then
+                spellAsked[id] = true
+                SkillUp.spellsMissing = true
+                if C_Spell.RequestLoadSpellData then C_Spell.RequestLoadSpellData(id) end
+            end
             local learn = Kit.IsText(name) and not learnedNames[name] and learnFor(id, name)
             -- GetRecipeSchematic answers a table for any spell: a recipe counts only with materials
             -- and something it makes.
@@ -1112,10 +1122,19 @@ function SkillUp.CheckEnded()
     if pricesPending then SkillUp.PricesChanged() end
 end
 
--- Item info the plan missed (sell prices of what it makes) came in: plan once more, after the burst.
+-- Item or spell info the plan missed (sell prices of what it makes, recipe spells not loaded yet)
+-- came in: plan once more, after the burst.
 local itemInfoSoon = Kit.Debounce(function()
     if SkillUp.infoMissing then
         SkillUp.infoMissing = nil
+        SkillUp.Forget()
+        SkillUp.Replan()
+    end
+end, 1, 5, module)
+
+local spellInfoSoon = Kit.Debounce(function()
+    if SkillUp.spellsMissing then
+        SkillUp.spellsMissing = nil
         SkillUp.Forget()
         SkillUp.Replan()
     end
@@ -1135,6 +1154,9 @@ module.OnEnable = function(self)
     self:On("CHAT_MSG_SKILL", skillChanged)
     self:On("BAG_UPDATE_DELAYED", bagsChanged)
     self:On("NEW_RECIPE_LEARNED", function() SkillUp.Forget(); SkillUp.Replan() end)
+    self:On("SPELL_DATA_LOAD_RESULT", function()
+        if SkillUp.spellsMissing then spellInfoSoon() end
+    end)
     self:On("GET_ITEM_INFO_RECEIVED", function()
         if SkillUp.infoMissing then itemInfoSoon() end
         -- A name the panel showed as a placeholder: redraw (coalesced) once it is in.
@@ -1161,7 +1183,7 @@ module.OnDisable = function()
     job, again = nil, false
     SkillUp.EndPass() -- a pass cut off mid-way would keep its memo for good
     SkillUp.Forget()
-    watched, pricesPending, SkillUp.infoMissing = {}, false, nil
+    watched, pricesPending, SkillUp.infoMissing, SkillUp.spellsMissing = {}, false, nil, nil
     SkillUp.route = nil
     if SkillUp.Check then SkillUp.Check.Stop() end
     if SkillUp.HidePanel then SkillUp.HidePanel() end
