@@ -22,29 +22,10 @@
 -- never rebuild from our call in those states. Nothing of Blizzard's is written; the map is only
 -- hooked (OnHide).
 --
--- With Gearbox's own Quest Tracker (Modules/Interface/QuestTracker.lua) the two hand quests to each
--- other through ns.QuestWatch instead of undoing each other's work: a quest it tracks again counts
--- as its, not the player's; one we would track again in a zone Current Zone Only hides goes to its
--- list (ZoneTakes); one it would track again while out of range comes to ours (LevelTakes).
 -- Settings: high (and highLevels), trivial, chat; per character: paused (untracked by us), kept.
 local _, ns = ...
 local L = ns.L
 local Kit = ns.Kit
-
--- Shared by the two quest watch modules (this file loads first):
---   added[questID]       GetTime() when a Gearbox module tracked the quest (Track)
---   Track(questID)       AddQuestWatch, noting it as ours; returns whether it went on the list
---   LevelTakes(questID)  set below: takes an out-of-range quest into our paused list instead
---   ZoneTakes(questID)   set by QuestTracker.lua: takes a quest Current Zone Only hides here
-local QW = { added = {} }
-ns.QuestWatch = QW
-function QW.Track(questID)
-    if C_QuestLog.AddQuestWatch(questID) then
-        QW.added[questID] = GetTime()
-        return true
-    end
-    return false
-end
 
 local module = ns.Register("QuestLevelWatch", L.QUESTLEVEL_DESC, {
     enabled = true,
@@ -94,7 +75,6 @@ local accepted = {} -- questID -> true: accepted since the last pass (the game t
 local levelUp -- PLAYER_LEVEL_UP's level, until UnitLevel catches up with it
 local waiting = false -- a pass is due after combat or once the map closes
 local zoneAt -- GetTime() of the last zone change
-local lastPassAt = 0 -- GetTime() of the last pass
 
 local function playerLevel()
     local level = UnitLevel("player")
@@ -169,8 +149,7 @@ local function pass()
     local byZone = zoneAt ~= nil and GetTime() - zoneAt <= ZONE_WINDOW
     for _, questID in ipairs(list) do
         local isNew = last ~= nil and not last[questID]
-        local ours = (QW.added[questID] or -1) >= lastPassAt
-        if isNew and not accepted[questID] and not byZone and not ours then
+        if isNew and not accepted[questID] and not byZone then
             paused[questID] = nil
             if outOfRange(questID, level) then kept[questID] = true end
         elseif not kept[questID] and (sweep or isNew or accepted[questID]) then
@@ -204,9 +183,7 @@ local function pass()
     end
     table.sort(back)
     for _, questID in ipairs(back) do
-        if QW.ZoneTakes and QW.ZoneTakes(questID) then
-            paused[questID] = nil -- Current Zone Only tracks it again in its zone
-        elseif Q.GetNumQuestWatches() >= MAX_WATCHES then
+        if Q.GetNumQuestWatches() >= MAX_WATCHES then
             break
         elseif Q.AddQuestWatch(questID) then
             paused[questID] = nil
@@ -217,25 +194,11 @@ local function pass()
     sweep = false
     local _, now = watchList()
     last = now
-    lastPassAt = GetTime()
-    for questID, at in pairs(QW.added) do
-        if at < lastPassAt then QW.added[questID] = nil end
-    end
     if untracked > 0 then module:Print(L.QUESTLEVEL_UNTRACKED:format(untracked)) end
     if tracked > 0 then module:Print(L.QUESTLEVEL_TRACKED:format(tracked)) end
 end
 
 local queue, cancel = Kit.Coalesce(pass, DELAY, module)
-
--- Gearbox's Quest Tracker is about to track a quest again: an out-of-range one stays ours instead.
-function QW.LevelTakes(questID)
-    if not module.enabled or replaced.On() or module.db.kept[questID] then return false end
-    if outOfRange(questID, playerLevel()) and not readyToTurnIn(questID) then
-        module.db.paused[questID] = true
-        return true
-    end
-    return false
-end
 
 local function requestSweep()
     sweep = true

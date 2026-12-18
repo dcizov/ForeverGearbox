@@ -5,7 +5,8 @@
 -- Fades the edit box (alpha 0, never hidden: Enter and a click still find it). "Mouse over the
 -- chat" is Blizzard's own: it fades a chat window in (FCF_FadeInChatFrame) when the mouse rests on
 -- it and out (FCF_FadeOutChatFrame) after it left; both are post-hooked, so nothing polls. Focus
--- changes are hooked on each box. Alpha 1 is put back when the module turns off.
+-- changes are hooked on each box, including those of whisper windows opened later
+-- (Chat.OnNewFrame). Alpha 1 is put back when the module turns off.
 local _, ns = ...
 local L = ns.L
 local Kit = ns.Kit
@@ -40,10 +41,14 @@ module.options = {
 local hideLater = Kit.Timer(module)
 local over = false -- Blizzard has a chat window faded in (the mouse is on the chat)
 
+local function boxOf(frame)
+    return frame.editBox or (frame.GetName and _G[(frame:GetName() or "") .. "EditBox"])
+end
+
 local function boxes()
     local list = {}
     for _, frame in ipairs(Chat.Frames()) do
-        local box = frame.editBox or (frame.GetName and _G[(frame:GetName() or "") .. "EditBox"])
+        local box = boxOf(frame)
         if box then list[#list + 1] = box end
     end
     return list
@@ -72,12 +77,24 @@ local function onFadeOut()
     update()
 end
 
+-- Shows the box when typing starts and fades it when typing stops. Host hooks each box once, so a
+-- whisper window the game opens again (it reuses closed ones) isn't hooked twice.
+local function watch(box)
+    module:HookScript(box, "OnEditFocusGained", update)
+    module:HookScript(box, "OnEditFocusLost", update)
+end
+
+-- Whisper windows opened after the module turned on: their boxes are watched too, and faded.
+Chat.OnNewFrame(module, function(frame)
+    local box = boxOf(frame)
+    if not box then return end
+    watch(box)
+    update()
+end)
+
 module.OnEnable = function(self)
     over = false
-    for _, box in ipairs(boxes()) do
-        self:HookScript(box, "OnEditFocusGained", update)
-        self:HookScript(box, "OnEditFocusLost", update)
-    end
+    for _, box in ipairs(boxes()) do watch(box) end
     self:Hook("FCF_FadeInChatFrame", onFadeIn)
     self:Hook("FCF_FadeOutChatFrame", onFadeOut)
     update()

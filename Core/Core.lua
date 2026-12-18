@@ -38,8 +38,6 @@
 --                             Addons page (Core/OtherAddons.lua)
 --   ns.Chat                   chat windows, rewriting lines in them, the button column beside the
 --                             chat (Core/Chat.lua)
---   ns.QuestWatch             what Track Quests by Level shares about the quests it tracks:
---                             added, Track, LevelTakes, ZoneTakes (Modules/Automation/QuestLevelWatch.lua)
 --   ns.QuestieDB              QuestieDB's merchants and NPC spots when it is installed, else answers nil
 --                             (Core/QuestieDB.lua)
 --   ns.Auctionator            Auctionator's auction and merchant prices, shopping lists, OnPrices;

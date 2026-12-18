@@ -33,6 +33,15 @@ enable(M.ChatInput)
 -- A temporary window opened later gets the same.
 local whisper = FCF_OpenTemporaryWindow()
 check(whisper._visible == 5, "chat: a new window fades its lines too")
+local wbox = whisper.editBox
+check(wbox._alpha == 0, "chat input: a new window's box is hidden too")
+wbox._focus = true
+check(wbox._scripts and wbox._scripts.OnEditFocusGained ~= nil, "chat input: a new window's box is watched")
+if wbox._scripts and wbox._scripts.OnEditFocusGained then wbox._scripts.OnEditFocusGained(wbox) end
+check(wbox._alpha == 1, "chat input: a new window's box shows while typing")
+wbox._focus = false
+if wbox._scripts and wbox._scripts.OnEditFocusLost then wbox._scripts.OnEditFocusLost(wbox) end
+check(wbox._alpha == 0, "chat input: and fades when typing stops")
 
 -- Hide Chat Input: a heads-up while the game's IM chat style already hides the box.
 do

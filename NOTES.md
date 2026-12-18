@@ -24,6 +24,15 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Hide Chat Input in whisper windows; Quest Tracker leftovers gone
+- Hide Chat Input hooked typing focus only on the boxes there when it turned on. A whisper window
+  opened later (or reused) now gets its box watched and faded through Chat.OnNewFrame, so with the
+  IM chat style its box no longer stays invisible while you type until the mouse passes the chat.
+- Track Quests by Level: the quest hand-off with Gearbox's own Quest Tracker (ns.QuestWatch:
+  added, Track, LevelTakes, ZoneTakes) went; that module was cut on 2026-12-17 and nothing set or
+  called any of it. No behaviour change.
+- Not verified in game.
+
 ### 2026-12-19: Hooks no longer pile up; Instant Loot takes money first
 - Host: a hook was remembered by its function, so a module passing a new function from each
   OnEnable (Trinkets' Escape hook, Cast Bar's two, Leave Channel's two, Track Quests by Level's

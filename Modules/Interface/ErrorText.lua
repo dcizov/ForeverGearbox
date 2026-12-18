@@ -1,6 +1,6 @@
 -- Error Text: enlarges the red error messages at the top of the screen ("Out of range", "Not
--- enough mana") by restyling UIErrorsFrame: outlined font at the `size` setting, and an 800x120
--- area so long messages fit on one line. No events; the frame's original font size, flags and
+-- enough mana") by restyling UIErrorsFrame: outlined font at the `size` setting, and 800 px wide
+-- so long messages fit on one line (the height stays Blizzard's). No events; the frame's original font size, flags and
 -- dimensions are captured on first apply and restored on disable.
 local _, ns = ...
 local L = ns.L
