@@ -156,8 +156,8 @@ end
 -- Class buffs running out, a pet, buffs for the group, a ready check.
 do
   -- Only the timers due within a moment: runTimers would jump the clock past what is tested.
-  local function soon()
-    local stop = now + 0.3
+  local function soon(within)
+    local stop = now + (within or 0.3)
     for _ = 1, 100 do
       table.sort(timers, function(a, b) return a.t < b.t end)
       local x = timers[1]
@@ -211,8 +211,9 @@ do
   check(#rows == 1 and rows[1].row.key == "groupFortitude" and rows[1]._attr.unit == "party1"
     and rows[1]._attr.spell == "Power Word: Fortitude" and rows[1].face.left._text == "",
     "group buffs: Fortitude on the one who lacks it; Prayer of Fortitude counts, out of range doesn't")
-  far.party3 = nil; look(); rows = brRows()
-  check(#rows == 1 and rows[1].face.left._text == 2, "group buffs: how many lack it, in the corner")
+  far.party3 = nil; soon(5.2); rows = brRows()
+  check(#rows == 1 and rows[1].face.left._text == 2,
+    "group buffs: one coming into range is seen within 5 s, with no event; how many lack it, in the corner")
   auras.party1[1] = { name = "Power Word: Fortitude", sourceUnit = "party2" }
   auras.party3[1] = { name = "Power Word: Fortitude", sourceUnit = "player" }
   look(); check(#brRows() == 0, "group buffs: everyone has it, nothing")

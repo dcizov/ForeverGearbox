@@ -16,7 +16,8 @@
 -- target highlight and deselected dimming are drawn again above them.
 --
 -- Hooks CompactUnitFrame_UpdateHealthColor (remembers Blizzard's color, then applies ours). Events:
--- NAME_PLATE_UNIT_ADDED/REMOVED, UNIT_THREAT_LIST_UPDATE, UNIT_THREAT_SITUATION_UPDATE, UNIT_TARGET,
+-- NAME_PLATE_UNIT_ADDED/REMOVED, UNIT_THREAT_LIST_UPDATE, UNIT_THREAT_SITUATION_UPDATE (a group
+-- member's: all plates, at most every 0.2 s), UNIT_TARGET (nameplate units only),
 -- PLAYER_REGEN_*, GROUP_ROSTER_UPDATE, PLAYER_TARGET_CHANGED; UPDATE_SHAPESHIFT_FORM, UNIT_AURA
 -- (player) and PLAYER_ENTERING_WORLD re-read the role.
 -- Settings: mode, palette, colors (state -> "RRGGBB"). Colors are rows on the settings page, one
@@ -163,15 +164,16 @@ local function otherTank(mob)
     end
 end
 
-local function grayish(c)
-    return c and math.abs(c[1] - TAPPED_GRAY) < 0.02 and math.abs(c[2] - TAPPED_GRAY) < 0.02
-        and math.abs(c[3] - TAPPED_GRAY) < 0.02
+local function grayish(r, g, b)
+    return r ~= nil and math.abs(r - TAPPED_GRAY) < 0.02 and math.abs(g - TAPPED_GRAY) < 0.02
+        and math.abs(b - TAPPED_GRAY) < 0.02
 end
 
 local function tapDenied(plate, unit)
     local tapped = UnitIsTapDenied and known(UnitIsTapDenied(unit))
     if tapped ~= nil then return tapped end
-    return grayish(blizzard[plate]) == true
+    local c = blizzard[plate]
+    return c ~= nil and grayish(c[1], c[2], c[3]) == true
 end
 
 -- What a plate should show: a state name, or (nil, value) with a secret threat value, or nil to
@@ -180,8 +182,7 @@ local function stateOf(plate, unit)
     if known(UnitExists(unit)) == false or known(UnitIsPlayer(unit)) then return nil end
     if known(UnitCanAttack("player", unit)) == false or known(UnitIsDead(unit)) then return nil end
     if tapDenied(plate, unit) then
-        local r, g, b = color("tapped")
-        if grayish({ r, g, b }) then return nil end -- Blizzard's own gray: leave it exactly
+        if grayish(color("tapped")) then return nil end -- Blizzard's own gray: leave it exactly
         return "tapped"
     end
     local status = UnitThreatSituation("player", unit)
@@ -327,6 +328,9 @@ local function refresh(unit)
     end
 end
 local refreshAll = ns.Kit.Coalesce(function() refresh() end, 0.05, module)
+-- A group member's threat changing touches every plate and fires often in a raid: at most 5 times
+-- a second.
+local refreshGroup = ns.Kit.Coalesce(function() refresh() end, 0.2, module)
 ThreatPlates.Refresh = refresh
 
 -- After Blizzard picks a bar's color: remember it (to put back, and to spot a tapped mob when the
@@ -337,7 +341,9 @@ local function onBlizzardColor(plate)
     if secret and (secret(r) or secret(g) or secret(b)) then
         blizzard[plate] = nil
     else
-        blizzard[plate] = { r, g, b }
+        -- Reused: Blizzard colors bars many times a second in a fight.
+        local c = blizzard[plate]
+        if c then c[1], c[2], c[3] = r, g, b else blizzard[plate] = { r, g, b } end
     end
     apply(plate)
 end
@@ -408,11 +414,16 @@ module.OnEnable = function(self)
             blizzard[plate] = nil -- the frame goes to another mob
         end
     end)
-    for _, event in ipairs({ "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE", "UNIT_TARGET" }) do
+    for _, event in ipairs({ "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE" }) do
         self:On(event, function(_, unit)
-            if type(unit) == "string" and unit:find("^nameplate") then refresh(unit) else refreshAll() end
+            if type(unit) == "string" and unit:find("^nameplate") then refresh(unit) else refreshGroup() end
         end)
     end
+    -- Only a mob changing target matters; a group member's target fires for every one of them and
+    -- says nothing about threat (their threat events do).
+    self:On("UNIT_TARGET", function(_, unit)
+        if type(unit) == "string" and unit:find("^nameplate") then refresh(unit) end
+    end)
     for _, event in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "GROUP_ROSTER_UPDATE",
         "PLAYER_TARGET_CHANGED" }) do
         self:On(event, refreshAll)

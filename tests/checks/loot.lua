@@ -291,7 +291,13 @@ row = byKey("item:1307"); check(row._mouseOn == true, "loot feed: rows take the 
 row._scripts.OnMouseUp(row, "RightButton"); check(row.expire == 0, "loot feed: right-click sends a row away")
 COMBAT = true; fire("PLAYER_REGEN_DISABLED"); check(byKey("item:7000")._mouseOn == false, "loot feed: click-through in combat")
 COMBAT = false; fire("PLAYER_REGEN_ENABLED"); check(byKey("item:7000")._mouseOn == true, "loot feed: mouse back after combat")
-disable(ll); check(#logLines() == 0, "loot log: empty when off"); enable(ll)
+do -- the 10 Hz expiry check runs only while rows show
+  local feedFrame = byKey("item:7000"):GetParent():GetParent()
+  check(feedFrame._scripts.OnUpdate ~= nil, "loot feed: the expiry check runs while rows show")
+  disable(ll)
+  check(feedFrame._scripts.OnUpdate == nil, "loot feed: and stops once the feed is empty")
+end
+check(#logLines() == 0, "loot log: empty when off"); enable(ll)
 
 
 

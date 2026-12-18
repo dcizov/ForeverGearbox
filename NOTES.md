@@ -24,6 +24,19 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Buff Reminder group timing; Threat Plates in raids
+- Buff Reminder: the re-check timer never ran sooner than 15 s, so group members coming into range
+  were seen up to 15 s late instead of within 5 s. The 15 s minimum now applies only to buffs
+  running down (weapon, class buffs, sleeping bag); the timer's own minimum is 1 s.
+- Threat Plates: UNIT_TARGET of group members repainted every plate (up to 20 times a second in a
+  raid, each plate looking through the whole raid for its tank). Now only a nameplate unit's
+  UNIT_TARGET counts. A group member's threat events repaint all plates at most every 0.2 s
+  (the player's own target and combat changes still at 0.05 s).
+- Threat Plates: Blizzard's last color per plate is kept in one reused table instead of a new one
+  on each recolor, and the tapped check makes no table.
+- Loot Feed: the 10 Hz expiry check (OnUpdate) runs only while rows show; it ran all the time.
+- Not verified in game: compare `/fgb profile` in a group fight before and after.
+
 ### 2026-12-19: Trinkets and Best Spell Rank fixes
 - Trinkets: a pick queued while the cursor held something (or during a cast, targeting, or dead)
   waited for an unrelated event to go on: nothing tells us the cursor is free. Now it looks again

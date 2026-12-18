@@ -237,7 +237,7 @@ local XP_FOODS = { 724, 733, 787, 1017, 1082, 2680, 2681, 2682, 2683, 2684, 2685
     250077, 250078, 250079, 250080, 250081, 263509, 263512, 268912, 268913, 274971, 274976, 286152,
     287973, 287974 }
 
-local SOON_EVERY = 15 -- minimum seconds between re-checks while a weapon buff counts down
+local SOON_EVERY = 15 -- minimum seconds between re-checks while a buff counts down (not group range)
 local ICON = 40       -- an icon button's size
 local CELL = ICON + 4 -- the room each one takes across (the icon and the spell flyout's gap);
                       -- what a button is for is in its tooltip, as on the action bars
@@ -718,13 +718,15 @@ local function wanted()
     if playerClass == "HUNTER" then aspectOn = currentAspect(have) end -- for the warning, even mounted
     if away() then return list, math.huge end
     local nextLook = math.huge
-    if where(module.db.weapons) then nextLook = weaponRows(list) end
+    -- Buffs running down are looked at no more often than SOON_EVERY (their minutes change slowly);
+    -- group range and a ready check's end keep their own, shorter times.
+    if where(module.db.weapons) then nextLook = math.max(SOON_EVERY, weaponRows(list)) end
     local up = leveling()
     local xp = up and module.db.xpFood
     local here = where(module.db.food)
     if here or (xp and not IsInInstance()) then foodRow(list, have, xp, not here) end
-    if up and module.db.sleepingBag then nextLook = math.min(nextLook, sleepRow(list, have)) end
-    if where(module.db.class) then nextLook = math.min(nextLook, classRows(list, have)) end
+    if up and module.db.sleepingBag then nextLook = math.min(nextLook, math.max(SOON_EVERY, sleepRow(list, have))) end
+    if where(module.db.class) then nextLook = math.min(nextLook, math.max(SOON_EVERY, classRows(list, have))) end
     if playerClass == "HUNTER" then aspectRows(list) end
     if hasPet() and where(module.db.pet) then petRow(list) end
     if GROUP[playerClass] and where(module.db.group) and IsInGroup() then
@@ -961,7 +963,7 @@ refresh = function()
     local list, nextLook = wanted()
     if editing then list = {} end
     show(list)
-    if nextLook < math.huge then timer:Start(math.max(SOON_EVERY, nextLook), refresh) end
+    if nextLook < math.huge then timer:Start(math.max(1, nextLook), refresh) end
 end
 
 local refreshSoon = Kit.Coalesce(function() refresh() end, 0.2, module)

@@ -37,6 +37,19 @@ TSIT["player>nameplate1"] = 3; CompactUnitFrame_UpdateHealthColor(PLATE)
 check(shows("dpsAggro"), "threat plates: a damage dealer with aggro sees red")
 TSIT["player>nameplate1"] = 1; fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
 check(shows("dpsHigh"), "threat plates: high threat in orange")
+-- Group members' events: their targets repaint nothing, their threat all plates once per burst.
+do
+  local calls, oldPlates = 0, C_NamePlate.GetNamePlates
+  C_NamePlate.GetNamePlates = function() calls = calls + 1; return { holder } end
+  runUntil(now + 0.5); calls = 0
+  for _ = 1, 10 do fire("UNIT_TARGET", "party1") end
+  runUntil(now + 0.5)
+  check(calls == 0, "threat plates: a group member changing target repaints nothing")
+  for _ = 1, 10 do fire("UNIT_THREAT_SITUATION_UPDATE", "party1") end
+  runUntil(now + 0.5)
+  check(calls == 1, "threat plates: a burst of group threat changes repaints all plates once")
+  C_NamePlate.GetNamePlates = oldPlates
+end
 TSIT["player>nameplate1"] = 0; COMBAT = true; TSIT["party1>nameplate1"] = 3; THREAT.party1 = {}
 function GetNumSubgroupMembers() return 1 end
 fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")

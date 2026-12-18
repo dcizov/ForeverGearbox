@@ -229,6 +229,20 @@ function Rows.New(module)
         row:EnableMouse(feed.Interactive(row))
     end
 
+    local tick -- below
+
+    -- The 10 Hz expiry check runs only while there are rows to expire.
+    local function onUpdate(self, elapsed)
+        self.sinceTick = (self.sinceTick or 0) + elapsed
+        if self.sinceTick >= 0.1 then
+            self.sinceTick = 0
+            tick()
+        end
+    end
+    local function watch()
+        if frame then frame:SetScript("OnUpdate", #rows > 0 and onUpdate or nil) end
+    end
+
     -- Removes a row from the live list, stops its animations, hides it and returns it to the pool.
     -- Callers must call stackRows() afterwards to close the gap.
     local function putAway(row)
@@ -241,6 +255,7 @@ function Rows.New(module)
         row:Hide()
         if GameTooltip:GetOwner() == row then GameTooltip:Hide() end
         pool[#pool + 1] = row
+        watch()
     end
 
     -- Positions live rows: newest nearest the anchor edge, older rows pushed away (up or down per
@@ -395,8 +410,9 @@ function Rows.New(module)
         return now + duration + (batchIndex - 1) * STAGGER
     end
 
-    -- Starts the exit animation for expired, unhovered rows. Driven by the frame's OnUpdate at 10 Hz.
-    local function tick()
+    -- Starts the exit animation for expired, unhovered rows. Driven by the frame's OnUpdate at 10 Hz,
+    -- set only while rows are shown (watch).
+    tick = function()
         local now = GetTime()
         for _, row in ipairs(rows) do
             if not row.hover and now >= row.expire and not row.fadeOut:IsPlaying() then
@@ -420,13 +436,6 @@ function Rows.New(module)
         frame:SetClampedToScreen(true)
         frame.inner = CreateFrame("Frame", nil, frame)
         frame.inner:SetPoint("CENTER")
-        frame:SetScript("OnUpdate", function(self, elapsed)
-            self.sinceTick = (self.sinceTick or 0) + elapsed
-            if self.sinceTick >= 0.1 then
-                self.sinceTick = 0
-                tick()
-            end
-        end)
     end
 
     -- Public API ------------------------------------------------------------------------------------
@@ -472,6 +481,7 @@ function Rows.New(module)
         row:Show()
         row.fadeIn:Play()
         frame:Show()
+        watch()
     end
 
     -- Sizes the frame for `lines` rows and positions it from x/y/scale. Edit Mode's place callback.
