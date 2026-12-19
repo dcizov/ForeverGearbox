@@ -24,6 +24,11 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: ForeverGearbox 0.4.0
+- Released: everything since 0.3.0 (2026-12-18). Needs a full game restart (new files: DoT Kill
+  Prediction, its durations, Troubleshooting Log, Minimap Button, Execute Icon, Gathering Skill,
+  Profession Cooldowns, Loot Method Warning, Mana Cost Preview).
+
 ### 2026-12-19: First Troubleshooting Log (warlock, level 8, 752 s): what it showed
 - Profiler (in game): RecentAverageTime 0.0026 ms in Undercity and 0.0023 in a fight; PeakTime
   13.9 ms. The log's worst frame: Profession Leveling's panel refresh timer (LevelingPanel.lua
