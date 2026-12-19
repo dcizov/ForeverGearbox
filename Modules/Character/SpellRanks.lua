@@ -34,42 +34,7 @@ local SLOTS = 120 -- action slots: the main bar's pages, the side bars, the stan
 local best -- name -> { id, rank } from the last reading; nil until read once since turning on
 local waiting = false -- a promotion is waiting for combat to end
 
--- "Rank 4" -> 4, in any language (the number is the only digits). 0 when there is no rank.
-local function rankIn(text)
-    if not Kit.IsText(text) then return 0 end
-    return tonumber(text:match("(%d+)")) or 0
-end
-
-local function rankOf(spellID)
-    return rankIn(C_Spell.GetSpellSubtext and C_Spell.GetSpellSubtext(spellID))
-end
-
--- name -> { id, rank }: the highest rank of every spell in the player's spellbook.
-local function readSpellbook()
-    local book = C_SpellBook
-    local out = {}
-    if not (book and book.GetNumSpellBookSkillLines and book.GetSpellBookSkillLineInfo and book.GetSpellBookItemInfo) then
-        return out
-    end
-    local bank = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
-    local spellType = Enum.SpellBookItemType and Enum.SpellBookItemType.Spell or 1
-    for line = 1, book.GetNumSpellBookSkillLines() or 0 do
-        local info = book.GetSpellBookSkillLineInfo(line)
-        if info and Kit.IsNumber(info.itemIndexOffset) and Kit.IsNumber(info.numSpellBookItems) then
-            for i = info.itemIndexOffset + 1, info.itemIndexOffset + info.numSpellBookItems do
-                local item = book.GetSpellBookItemInfo(i, bank)
-                local id, name = item and item.spellID, item and item.name
-                if item and item.itemType == spellType and Kit.IsNumber(id) and Kit.IsText(name, true)
-                    and not item.isPassive then
-                    local rank = Kit.IsText(item.subName, true) and rankIn(item.subName) or rankOf(id)
-                    local have = out[name]
-                    if not have or rank > have.rank then out[name] = { id = id, rank = rank } end
-                end
-            end
-        end
-    end
-    return out
-end
+local readSpellbook = Kit.SpellbookRanks -- name -> { id, rank }
 
 -- Puts `newID` into every action slot holding `oldID` (the previous best rank). Slots holding an
 -- even lower rank were kept that way on purpose and stay. Returns how many slots changed.

@@ -24,6 +24,28 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Execute Icon (new module, Interface)
+- `GearboxExecute`, off by default (class specific): the finishing blow's icon (Execute, Hammer of
+  Wrath, Shadowburn, Shadow Word: Death, Ferocious Bite, Eviscerate) while its hit would kill the
+  target. Placed in Edit Mode (default just above the character). Hunters and shamans have none.
+- Health is secret (UnitHealth SecretReturns), so a StatusBar compares: max = health, value = the
+  hit, the bar 1000 icons long in a frame one icon wide that clips it; the icon rides the fill's
+  end and is inside only when hit >= health.
+- Hit: the low end of the best known rank's description (range, finisher row for the combo points,
+  else first number; extra rage/energy x "each extra point of ... into N" where readable), times a
+  ratio learned after each fight from C_DamageMeter (Current session, DamageDone, the player), crits
+  taken out with the crit chance; kept per character. Until learned: 1 for spells, 0.65 for melee
+  (armor unknown; a guess). UNIT_COMBAT's amount is secret on Forever, hence the meter.
+- Best rank by name from the spellbook: Best Spell Rank's reading moved to `Kit.SpellbookRanks`.
+- IDs (any rank, for the name) checked in Forever's SpellName table, build 1.60.1.71542; Shadow
+  Word: Death is 401955 there (plus Forever's own 13095xx-13096xx ranks).
+- Not verified in game: the clipping trick, the meter's Current session right after combat (retried
+  6 x 0.5 s), whether the meter's total includes overkill (counted as not: errs low), Forever's
+  description wording for each spell (English patterns for the extra-power part only), and
+  IsSpellUsable's answer in combat. New file in the .toc: full client restart.
+- tests/run.lua's "every module started at login" leaves out modules not available to the test's
+  hunter.
+
 ### 2026-12-19: /threatplates why
 - Seen in game again: a mob on the hunter's pet mostly turns blue now, but sometimes stays red.
   Cause not known yet. `/threatplates why` (with that mob targeted) prints what the color was

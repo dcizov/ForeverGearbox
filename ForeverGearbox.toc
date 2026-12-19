@@ -55,6 +55,7 @@ Modules\Chat\ChatInput.lua
 
 Modules\Interface\CastBar.lua
 Modules\Interface\InterruptAlert.lua
+Modules\Interface\ExecuteIcon.lua
 Modules\Interface\ErrorText.lua
 Modules\Interface\Performance.lua
 

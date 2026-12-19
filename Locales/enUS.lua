@@ -112,6 +112,8 @@ L.MANACOST_HOVER_DESC = "Also show the cost of a spell while you point at it on 
 -- Interrupt Alert
 L.INTERRUPT_TITLE = "Interrupt Alert"
 L.INTERRUPT_DESC = "Warn you when your interrupt hits but interrupts nothing."
+L.EXECUTE_TITLE = "Execute Icon"
+L.EXECUTE_DESC = "Show your finishing blow (Execute, Hammer of Wrath, Shadowburn, Shadow Word: Death, Ferocious Bite or Eviscerate) as an icon while its hit would kill your target. It errs low and learns your real hits after each fight."
 L.INTERRUPT_FAILED = "Interrupt failed!"
 L.INTERRUPT_SOUND = "Sound"
 L.INTERRUPT_SOUND_DESC = "Play a sound with the warning."

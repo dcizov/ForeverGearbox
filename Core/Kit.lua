@@ -3,6 +3,7 @@
 --
 --   Kit.IsReadable(v), IsText(v, nonEmpty), IsNumber(v)   secret-value checks
 --   Kit.HasEvent(event)                                    whether this client has the event
+--   Kit.SpellbookRanks()                                   name -> { id, rank }: best known rank of each spell
 --   Kit.AfterCombat(fn)                                    now, or once combat ends
 --   Kit.Timer(module)                                      a restartable one-shot timer
 --   Kit.Coalesce(fn, delay, module)                        a call that runs once per burst
@@ -57,6 +58,43 @@ function Kit.HasEvent(event)
     local utils = C_EventUtils
     if type(event) ~= "string" then return false end
     return not (utils and utils.IsEventValid) or utils.IsEventValid(event) and true or false
+end
+
+-- Spellbook -------------------------------------------------------------------------------------
+
+-- "Rank 4" -> 4, in any language (the number is the only digits). 0 when there is no rank.
+local function rankIn(text)
+    if not Kit.IsText(text) then return 0 end
+    return tonumber(text:match("(%d+)")) or 0
+end
+
+-- name -> { id, rank }: the highest rank of every active spell in the player's spellbook, the rank
+-- read from its "Rank N" subtext (Forever renumbers some ranks, so the IDs' order says nothing).
+function Kit.SpellbookRanks()
+    local book = C_SpellBook
+    local out = {}
+    if not (book and book.GetNumSpellBookSkillLines and book.GetSpellBookSkillLineInfo and book.GetSpellBookItemInfo) then
+        return out
+    end
+    local bank = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
+    local spellType = Enum.SpellBookItemType and Enum.SpellBookItemType.Spell or 1
+    for line = 1, book.GetNumSpellBookSkillLines() or 0 do
+        local info = book.GetSpellBookSkillLineInfo(line)
+        if info and Kit.IsNumber(info.itemIndexOffset) and Kit.IsNumber(info.numSpellBookItems) then
+            for i = info.itemIndexOffset + 1, info.itemIndexOffset + info.numSpellBookItems do
+                local item = book.GetSpellBookItemInfo(i, bank)
+                local id, name = item and item.spellID, item and item.name
+                if item and item.itemType == spellType and Kit.IsNumber(id) and Kit.IsText(name, true)
+                    and not item.isPassive then
+                    local rank = rankIn(Kit.IsText(item.subName, true) and item.subName
+                        or C_Spell.GetSpellSubtext and C_Spell.GetSpellSubtext(id))
+                    local have = out[name]
+                    if not have or rank > have.rank then out[name] = { id = id, rank = rank } end
+                end
+            end
+        end
+    end
+    return out
 end
 
 -- Errors in our callbacks are reported but never stop what called them.
