@@ -349,7 +349,7 @@ PlayerCastingBarFrame.Text = mock(); PlayerCastingBarFrame.Text._point = { "TOP"
 PlayerCastingBarFrame.Text._font = { "Fonts\\FRIZQT__.TTF", 12, "" }
 PlayerCastingBarFrame.TextBorder = mock()
 PlayerCastingBarFrame.CastTimeText = mock(); PlayerCastingBarFrame.CastTimeText._point = { "LEFT", nil, "RIGHT", 10, 0 }
-PlayerCastingBarFrame.CastTimeText._font = { "Fonts\\FRIZQT__.TTF", 10, "" }
+PlayerCastingBarFrame.CastTimeText._font = { "Fonts\\FRIZQT__.TTF", 16, "" } -- GameFontHighlightLarge
 PlayerCastingBarFrame.Border = mock()
 function PlayerFrame_GetManaBar() return MANABAR end
 -- Errors, meter, loot.

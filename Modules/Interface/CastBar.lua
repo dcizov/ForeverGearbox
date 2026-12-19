@@ -10,7 +10,7 @@
 --   ticks         a marker at each tick of a channelled spell (TICK_SPELLS), drawn with the
 --                 cast bar's own stage divider (ui-castingbar-empower-pip)
 --   timerOutline  cast timer (CastTimeText) outlined, at its own size (GameFontHighlightLarge)
---   timerInside   cast timer moved inside the bar's right edge
+--   timerInside   cast timer moved inside the bar's right edge, in small type (at most 10)
 -- (There was a "as wide as the Cooldown Manager" width option: resizing this Edit Mode frame
 -- risks tainting Edit Mode, so it went on 2026-12-17.)
 --
@@ -75,6 +75,7 @@ local bar = PlayerCastingBarFrame
 -- Edit Mode changes the bar, so restore() puts back the current stock look.
 local saved
 local markers = {} -- tick textures, created on demand and reused
+local INSIDE_SIZE = 10 -- the timer's largest size inside the bar
 
 -- Snapshot and replay of a region's anchors, used to restore Blizzard's layout.
 local function points(region)
@@ -191,7 +192,14 @@ local function applyLook()
     local timer = bar.CastTimeText
     if timer and saved.timer then
         local font = saved.timer.font
-        if db.timerOutline and font[1] then timer:SetFont(font[1], font[2], "OUTLINE") else setFont(timer, font) end
+        -- Inside the bar, at most INSIDE_SIZE (the name's small type): the stock large font is taller
+        -- than the 11 px bar and spilled over its edges.
+        local size = db.timerInside and font[2] and math.min(font[2], INSIDE_SIZE) or font[2]
+        if font[1] and (db.timerOutline or size ~= font[2]) then
+            timer:SetFont(font[1], size, db.timerOutline and "OUTLINE" or (font[3] or ""))
+        else
+            setFont(timer, font)
+        end
         if db.timerInside then
             timer:ClearAllPoints()
             timer:SetPoint("RIGHT", bar.Border or bar, "RIGHT", -4, 0)

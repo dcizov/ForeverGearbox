@@ -171,8 +171,9 @@ do
   su.db.closed.later = nil
   SkillUp.LeaveOut(4243, 555, false)
   runTimers()
-  check(open and open.figure == L.SKILLUP_SUMMARY:format(40) and open.skipped == 1
-    and shut and shut.figure == open.figure and shut.skipped == 1,
+  local skippedText = L.SKILLUP_SKIPPED_COUNT:format(1)
+  check(open and open.figure == L.SKILLUP_SUMMARY:format(40) and open.link and open.link.text == skippedText
+    and shut and shut.figure == open.figure and shut.link and shut.link.text == skippedText,
     "panel: the Later bar says its crafts and the skipped count, folded too")
 end
 check(SkillUp.Coins(96 * 10000 + 5) == "96|cffffd100g|r" and SkillUp.Coins(681) == "6|cffc7c7cfs|r 81|cffeda55fc|r", "panel: money in its two largest coins")
@@ -234,6 +235,26 @@ for _, row in ipairs(SkillUp.Rows({ line = 197, skill = 30, target = 75, most = 
   if row.kind == "line" then hintRow = row end
 end
 check(hintRow and hintRow.icon and hintRow.text == L.SKILLUP_HINT_PIN_AUCTION, "panel: a recipe from the auction house says to get it there, with an icon")
+check(SkillUp.StopTitle({ kind = "auction", place = { name = "Auctioneer Tricket" } }) == "Auctioneer Tricket"
+  and SkillUp.StopTitle({ kind = "trainer", place = { name = "Telonis" } }) == "Telonis"
+  and SkillUp.StopTitle({ kind = "auction" }) == L.SKILLUP_STOP_ANY_AUCTION,
+  "panel: a stop is its place's name; the icon says what it is (no \"(auction house)\")")
+do -- item names the panel showed are kept, so an unloaded item shows its name at once
+  local getName, asked = C_Item.GetItemNameByID, 0
+  local request = C_Item.RequestLoadItemDataByID
+  C_Item.RequestLoadItemDataByID = function() asked = asked + 1 end
+  local first = SkillUp.ItemName(2589)
+  C_Item.GetItemNameByID = function() return nil end
+  local again = SkillUp.ItemName(2589)
+  local never = SkillUp.ItemName(987654)
+  su.db.namesLocale = "deDE"
+  local otherLanguage = SkillUp.ItemName(2589)
+  C_Item.GetItemNameByID, C_Item.RequestLoadItemDataByID = getName, request
+  SkillUp.namesMissing = nil
+  check(first == "Linen Cloth" and again == "Linen Cloth" and asked >= 1 and never == (RETRIEVING_ITEM_INFO or "...")
+    and otherLanguage == (RETRIEVING_ITEM_INFO or "..."),
+    "panel: a name shown once shows again before the client loads it; not in another client language")
+end
 check(SkillUp.DockSpot(100, 900, 2000, 40, 384) == "right" and SkillUp.DockSpot(500, 1800, 2000, 40, 384) == "left", "panel: docks right of the window, else left")
 
 -- Stockpile reads what the route still has to buy.

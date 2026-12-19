@@ -24,6 +24,22 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Profession Leveling: fewer buttons, names kept; Cast Bar timer fits the bar
+- Seen in game: "Auctioneer Tricket (auction house)" beside the auction house icon. A stop now
+  reads as its place's name; the icon says what kind of place (trainer stops too). The map pin's
+  own title keeps the kind, since a pin has no icon to say it.
+- The footer had three buttons. Start Trip is now a link on the Shopping Trip bar (shown while a
+  stop is left). Plan Again is in the target menu ("Plan Again (saves 12g)") while the plan is
+  kept, and a green line on top of the list says what planning again saves (click: plans again).
+  The footer keeps Check Prices and Shopping List, each as wide as its longest label, and is gone
+  when neither applies: the list then reaches the bottom.
+- Item names the panel showed are kept (ExtrasSkillUp itemNames, reset when the client language
+  changes), so an item the client has not loaded this session shows its name, not "Retrieving item
+  information". Names are already all requested at once when the list is built.
+- Seen in game: the Cast Bar timer inside the bar kept the stock large font (16), taller than the
+  11 px bar, and spilled over it. Inside, it is now at most 10, the name's size.
+- Not verified in game.
+
 ### 2026-12-19: Mailbox: Take Gold inside the header band, only with gold
 - Seen in game: Take Gold sat across the parchment's top edge. It hung 4 px above MailItem1, so
   its 22 px reached past the band (which ends 62 px down, where InboxFrameBg starts). Now anchored

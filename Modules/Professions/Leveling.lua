@@ -70,6 +70,9 @@ local module = ns.Register("ExtrasSkillUp", L.SKILLUP_DESC, {
     recipePlans = {},     -- recipe name -> { price, required skill, plan item } seen at a merchant
     routeNeed = {},       -- skill line -> { steps = { { from, to, items = { [itemID] = count } } }, alts }: what each profession's last route uses of what it buys
     shops = {},           -- npcID -> { name, mapID, x, y, items = { [itemID] = true } } merchants met
+    itemNames = {},       -- itemID -> { name, quality } the panel showed, so a name the client has not
+                          -- loaded yet shows at once; namesLocale says the client language they are in
+    namesLocale = "",
     trainerSpots = {},    -- npcID -> { name, mapID, x, y, profession } trainers met
     auctionSpots = {},    -- npcID -> { name, mapID, x, y } auctioneers met
 })

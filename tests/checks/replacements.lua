@@ -62,7 +62,7 @@ check(#LEFT == before + 1 and LEFT[#LEFT] == 5, "leave channel: knows the channe
 -- Cast bar
 cb, bar = GB.modules.ExtrasCastBar, PlayerCastingBarFrame
 check(bar._scale == nil and bar.Text._fontObject == "SystemFont_Shadow_Small" and bar.Text._point[1] == "TOPRIGHT" and bar.Text._point[5] == 3
-  and bar.TextBorder._alpha == 0 and bar.CastTimeText._font[3] == "OUTLINE" and bar.CastTimeText._point[1] == "RIGHT", "cast bar: plain look and timer; the size left to Edit Mode")
+  and bar.TextBorder._alpha == 0 and bar.CastTimeText._font[3] == "OUTLINE" and bar.CastTimeText._font[2] <= 10 and bar.CastTimeText._point[1] == "RIGHT", "cast bar: plain look and timer; the size left to Edit Mode")
 CHANNEL = { "Volley", "", 1, 10000, 16000 }; fire("UNIT_SPELLCAST_CHANNEL_START", "player")
 shown = 0; for _, t in ipairs(bar._children or {}) do if t._shown then shown = shown + 1 end end
 check(shown == 5, "cast bar: 5 tick marks for a 6 s Volley (" .. shown .. ")")
@@ -77,7 +77,7 @@ shown = 0; for _, t in ipairs(bar._children) do if t._shown then shown = shown +
 check(shown == 0, "cast bar: ticks gone when the channel stops")
 disable(cb)
 check(bar.Text._font[2] == 12 and bar.Text._point[1] == "TOP" and bar.TextBorder._alpha == 1
-  and bar.CastTimeText._font[2] == 10 and bar.CastTimeText._point[1] == "LEFT", "cast bar: everything back when off")
+  and bar.CastTimeText._font[2] == 16 and bar.CastTimeText._point[1] == "LEFT", "cast bar: everything back when off")
 enable(cb)
 bar:SetScale(1.2); runTimers() -- Edit Mode's Bar Size
 check(math.abs(bar._scale - 1.2) < 1e-9, "cast bar: Edit Mode's size stays")
