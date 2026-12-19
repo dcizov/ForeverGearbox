@@ -96,7 +96,8 @@ Stockpile.RemoveItem(159); check(Stockpile.Items()[159] == nil, "removed item")
 
 -- Stockpile off: window closes, slash says so.
 disable(sp); check(not _G.ForeverGearboxStockpile:IsShown(), "window hidden when module turns off")
-SlashCmdList.FGBSTOCKPILE(""); check(log[#log]:find("is off"), "slash command says the module is off")
+SlashCmdList.FGBSTOCKPILE(""); local errs = UIErrorsFrame.errors
+check(errs[#errs] and errs[#errs]:find("is off"), "slash command says the module is off, as red error text")
 enable(sp); ForeverGearbox_OnCompartmentClick(nil, "RightButton"); check(opened == "ExtrasStockpile", "options open the module's page")
 sp.db.autoBuy = false; MerchantFrame:Show(); fire("MERCHANT_SHOW"); runTimers() -- a new visit: its limit starts over
 VENDOR[1].price = 5000; BUYS = {}; BAGS[3030] = 0; sp.db.spendLimit = 1; Stockpile.BuyNow(); runTimers()

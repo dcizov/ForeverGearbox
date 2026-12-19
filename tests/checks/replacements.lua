@@ -35,7 +35,7 @@ TOOLTIPBY.ExtrasReagentCount(GameTooltip, { id = 44 })
 check(TT[1] and TT[1][1] == "Linen Cloth" and TT[1][2] == "7/2" and TT[1][3] == "white", "reagents: have/need, white when enough")
 check(TT[2] and TT[2][1] == "You can make 3.", "reagents: how many you can make")
 TT = {}; BAGS[2589] = 1; TOOLTIPBY.ExtrasReagentCount(GameTooltip, { id = 44 })
-check(type(TT[1][3]) == "table" and TT[1][3][1] == 1 and #TT == 1, "reagents: red when short, no make line")
+check(TT[1][3] == "red" and #TT == 1, "reagents: red when short, no make line")
 TT = {}; TOOLTIPBY.ExtrasReagentCount(GameTooltip, { id = 3030 }); check(#TT == 0, "reagents: nothing on plain items")
 GB.ItemTooltip.AddInfo = oldAdd
 
@@ -114,11 +114,22 @@ check(not ia.frame._shown, "interrupt alert: other spells ignored")
 -- A chosen sound.
 iam = GB.modules.ExtrasInterruptAlert
 SOUNDKIT = SOUNDKIT or {}; SOUNDKIT.RAID_WARNING = SOUNDKIT.RAID_WARNING or 8959
-iam.db.sound = "warning"; SOUNDS = {}
+check(iam.db.playSound == false and iam.db.sound == "warning", "interrupt alert: silent by default, Raid Warning chosen for when it's on")
+iam.db.playSound = true; iam.db.sound = "warning"; SOUNDS = {}
 fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 1766); C_Timer.After(0.15, function() end); runTimers()
 check(SOUNDS[1] == SOUNDKIT.RAID_WARNING, "interrupt alert: plays the chosen sound")
-iam.db.sound = "none"; SOUNDS = {}
-fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 1766); runTimers(); check(#SOUNDS == 0, "interrupt alert: silent by default")
+iam.db.playSound = false; SOUNDS = {}
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 1766); runTimers(); check(#SOUNDS == 0, "interrupt alert: no sound with Sound off")
+SOUNDS = {}; ns.SetOption(iam, "sound", "warning"); check(#SOUNDS == 1, "interrupt alert: picking a sound plays it")
+-- The old single dropdown: a saved None turns Sound off, a saved sound turns it on; once.
+ForeverGearboxDB.imported.InterruptAlertSound = nil; iam.db.sound = "none"; iam.db.playSound = true
+disable(iam); enable(iam)
+check(iam.db.playSound == false and iam.db.sound == "warning", "interrupt alert: an old None becomes Sound off")
+ForeverGearboxDB.imported.InterruptAlertSound = nil; iam.db.sound = "alarm"; iam.db.playSound = false
+disable(iam); enable(iam)
+check(iam.db.playSound == true and iam.db.sound == "alarm", "interrupt alert: an old chosen sound becomes Sound on")
+iam.db.playSound = false; disable(iam); enable(iam)
+check(iam.db.playSound == false, "interrupt alert: and only once")
 -- Only the target we kicked counts, and a channel that just ends (no one named) isn't an interrupt.
 guidOf = UnitGUID; UnitGUID = function(u) if u == "nameplate3" then return "Creature-OTHER" end return guidOf(u) end
 ia.frame._shown = false; fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 1766)

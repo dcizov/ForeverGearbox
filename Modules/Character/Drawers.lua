@@ -41,7 +41,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.DRAWERS_TITLE)
+module.title = L.DRAWERS_TITLE
 module.category = "interface"
 module.options = {
     { key = "closeAfterClick", name = L.DRAWERS_CLOSE, description = L.DRAWERS_CLOSE_DESC },

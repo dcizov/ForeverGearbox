@@ -420,7 +420,7 @@ end
 local function copyMenu(owner)
     local others = Stockpile.OtherLists()
     if #others == 0 then
-        ns.Say(module, L.STOCKPILE_NO_OTHER_LISTS)
+        ns.Refuse(L.STOCKPILE_NO_OTHER_LISTS)
         return
     end
     MenuUtil.CreateContextMenu(owner, function(_, root)

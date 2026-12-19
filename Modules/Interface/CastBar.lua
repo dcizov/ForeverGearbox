@@ -33,7 +33,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.CASTBAR_TITLE)
+module.title = L.CASTBAR_TITLE
 module.category = "interface"
 
 module.options = {

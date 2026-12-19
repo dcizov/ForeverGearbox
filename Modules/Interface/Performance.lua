@@ -38,7 +38,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.PERF_TITLE)
+module.title = L.PERF_TITLE
 module.category = "interface"
 
 module.options = {
@@ -237,7 +237,7 @@ local function showTooltip(self)
             GameTooltip:AddDoubleLine(list[i][1], size(list[i][2]), 1, 1, 1, 0.8, 0.8, 0.8)
         end
     else
-        GameTooltip:AddLine(L.PERF_MEMORY_COMBAT, 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine(L.PERF_MEMORY_COMBAT, Kit.Colors.gray[1], Kit.Colors.gray[2], Kit.Colors.gray[3], true)
     end
     GameTooltip:Show()
 end

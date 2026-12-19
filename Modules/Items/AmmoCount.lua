@@ -9,7 +9,7 @@
 --
 -- Events: BAG_UPDATE, PLAYER_ENTERING_WORLD, UNIT_INVENTORY_CHANGED (player), coalesced to 0.1 s.
 -- Settings: size, colors, high, mid, warnAt, sound, soundKey, soundWhen, showSpace, buy, buyTo,
--- buyAmount, x, y, scale (x/y/scale are written by Edit Mode).
+-- buyAmount, chat, x, y, scale (x/y/scale are written by Edit Mode).
 --
 -- Quiver space: the quivers and ammo pouches' slots times the ammo's stack size, less the ammo in
 -- them. Shown on the bag button ("820/1600" with showSpace "both") and always in its tooltip.
@@ -37,6 +37,7 @@ local module = ns.Register("ExtrasAmmoCount", L.AMMO_DESC, {
     buy = false,         -- buy the equipped ammo at merchants
     buyTo = "fill",      -- "fill" the quiver or pouch, or up to buyAmount
     buyAmount = 1000,
+    chat = true,         -- "Bought N arrows." after buying here
     x = 0,
     y = 250,
     scale = 100,
@@ -45,16 +46,16 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.AMMO_TITLE)
+module.title = L.AMMO_TITLE
 module.category = "items"
 
 module.options = {
-    { key = "size", name = L.AMMO_SIZE, description = L.AMMO_SIZE_DESC, min = 10, max = 18, step = 1 },
+    { key = "size", name = L.AMMO_SIZE, description = L.AMMO_SIZE_DESC, min = 10, max = 18, step = 1, format = "%d" },
     { key = "colors", name = L.AMMO_COLORS, description = L.AMMO_COLORS_DESC },
     { key = "warnAt", editMode = true, name = L.AMMO_WARN, description = L.AMMO_WARN_DESC, section = L.AMMO_SECTION_WARNING,
       min = 0, max = 1000, step = 50, zero = L.SLIDER_OFF },
     { key = "sound", name = L.AMMO_SOUND, description = L.AMMO_SOUND_DESC, section = L.AMMO_SECTION_WARNING },
-    { key = "soundKey", name = L.AMMO_SOUND_KEY, description = L.AMMO_SOUND_KEY_DESC, section = L.AMMO_SECTION_WARNING,
+    { key = "soundKey", name = L.WHICH_SOUND, description = L.AMMO_SOUND_KEY_DESC, section = L.AMMO_SECTION_WARNING,
       requires = "sound",
       choices = { { "RAID_WARNING", L.AMMO_SOUND_RAID }, { "READY_CHECK", L.AMMO_SOUND_READY } } },
     { key = "showSpace", name = L.AMMO_SHOW_SPACE, description = L.AMMO_SHOW_SPACE_DESC,
@@ -64,6 +65,8 @@ module.options = {
       requires = "buy", choices = { { "fill", L.AMMO_BUY_FILL }, { "amount", L.AMMO_BUY_AMOUNT } } },
     { key = "buyAmount", name = L.AMMO_BUY_COUNT, description = L.AMMO_BUY_COUNT_DESC, section = L.AMMO_SECTION_BUY,
       requires = "buy", min = 200, max = 6000, step = 200 },
+    { key = "chat", name = L.CHAT_MESSAGES, description = L.AMMO_CHAT_DESC, section = L.AMMO_SECTION_BUY,
+      requires = "buy" },
     { key = "soundWhen", name = L.AMMO_SOUND_WHEN, description = L.AMMO_SOUND_WHEN_DESC, section = L.AMMO_SECTION_WARNING,
       requires = "sound", choices = { { "each", L.AMMO_SOUND_EACH }, { "once", L.AMMO_SOUND_ONCE } } },
 }
@@ -79,9 +82,7 @@ end
 local AMMO_SLOT = 0
 local QUIVER, POUCH = 1, 2 -- bag families
 local BAG_BUTTONS = { "CharacterBag0Slot", "CharacterBag1Slot", "CharacterBag2Slot", "CharacterBag3Slot" }
-local RED = { 1, 0.2, 0.2 }
-local YELLOW = { 1, 0.82, 0 }
-local WHITE = { 1, 1, 1 }
+local RED, YELLOW, WHITE = Kit.Colors.red, Kit.Colors.gold, Kit.Colors.white
 
 local labels = {}   -- bag button -> our FontString
 local muted = {}    -- label we hid -> its original alpha, restored by mute(button, false)
@@ -169,7 +170,7 @@ local function createWarningFrame()
     -- The game's red error text: its font (ErrorFont, UIErrorsFrame.xml) and colour.
     warning.text = warning.inner:CreateFontString(nil, "OVERLAY", "ErrorFont")
     warning.text:SetPoint("CENTER")
-    warning.text:SetTextColor(1, 0.125, 0.125)
+    warning.text:SetTextColor(unpack(Kit.Colors.red))
     warning:Hide()
 end
 

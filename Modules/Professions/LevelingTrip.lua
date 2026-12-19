@@ -563,14 +563,14 @@ function SkillUp.StartTrip()
     local trip = SkillUp.Trip(SkillUp.route)
     local stop = SkillUp.NextStop(trip)
     if not stop then
-        ns.Say(module, L.SKILLUP_TRIP_NOTHING)
+        ns.Refuse(L.SKILLUP_TRIP_NOTHING)
         return false
     end
     local ok = SkillUp.FollowStop(stop)
     if ok then
         ns.Say(module, L.SKILLUP_TRIP_FIRST:format(stop.place.name, stop.place.zone or "?"))
     else
-        ns.Say(module, L.SKILLUP_PIN_FAILED)
+        ns.Refuse(L.SKILLUP_PIN_FAILED)
     end
     return ok
 end

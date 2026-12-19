@@ -18,7 +18,7 @@ module.title = L.CHATFADE_TITLE
 module.category = "chat"
 
 module.options = {
-    { key = "seconds", name = L.CHATFADE_SECONDS, description = L.CHATFADE_SECONDS_DESC, min = 2, max = 120, step = 1, format = "%d s" },
+    { key = "seconds", name = L.CHATFADE_SECONDS, description = L.CHATFADE_SECONDS_DESC, min = 2, max = 120, step = 1, format = L.SECONDS },
 }
 
 local saved = setmetatable({}, { __mode = "k" }) -- window -> { timeVisible, fading }

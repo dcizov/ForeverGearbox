@@ -69,7 +69,7 @@ fire("BAG_UPDATE"); runUntil(now + 0.2); check(#SOUNDS == 1, "ammo: no second so
 BAGS[2512] = 450; fire("BAG_UPDATE"); runUntil(now + 0.2)
 check(ammoText()._text == 450 and ammoText()._color[2] == 1 and not warnFrame._shown, "ammo: white with plenty, warning gone")
 BAGS[2512] = 90; fire("BAG_UPDATE"); runUntil(now + 0.2)
-check(ammoText()._color[2] == 0.2 and #SOUNDS == 2, "ammo: red below 150, sound again on a new low")
+check(ammoText()._color[2] == ns.Kit.Colors.red[2] and ammoText()._color[1] == 1 and #SOUNDS == 2, "ammo: red below 150, sound again on a new low")
 BAGS[2512] = 89; fire("BAG_UPDATE"); runUntil(now + 0.2); check(#SOUNDS == 3, "ammo: a sound for every shot while low, as QuiverCount")
 ac.db.soundWhen = "once"; ac.OnOptionChanged(ac, "soundWhen")
 BAGS[2512] = 88; fire("BAG_UPDATE"); runUntil(now + 0.2); check(#SOUNDS == 3, "ammo: Once plays it once per low stretch")

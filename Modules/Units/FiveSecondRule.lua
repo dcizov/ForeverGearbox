@@ -16,7 +16,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.FIVESEC_TITLE)
+module.title = L.FIVESEC_TITLE
 module.category = "units"
 
 -- Classes with a mana bar on this client; others never see the module.

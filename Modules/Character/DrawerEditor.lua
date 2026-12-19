@@ -103,7 +103,7 @@ end
 local function commit(header, entries, others)
     local body = join(header, entries, others)
     if #Drawers.WithClick(body, 99) > Drawers.MAX_BODY then
-        ns.Say(module, L.DRAWERS_EDITOR_TOO_LONG)
+        ns.Refuse(L.DRAWERS_EDITOR_TOO_LONG)
         return false
     end
     local index = selectedMacro()
@@ -118,7 +118,7 @@ local function receive(index)
     if not line then return end
     local header, entries, others = split(text())
     if #entries >= Drawers.MAX_BUTTONS then
-        ns.Say(module, L.DRAWERS_EDITOR_FULL:format(Drawers.MAX_BUTTONS))
+        ns.Refuse(L.DRAWERS_EDITOR_FULL:format(Drawers.MAX_BUTTONS))
         return
     end
     index = math.min(index or #entries + 1, #entries + 1)

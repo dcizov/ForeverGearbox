@@ -16,7 +16,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.PETFOOD_TITLE)
+module.title = L.PETFOOD_TITLE
 module.category = "units"
 
 function module:IsAvailable()

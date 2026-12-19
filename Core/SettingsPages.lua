@@ -228,9 +228,10 @@ local function advancedSetting(category)
     return Pages.advanced
 end
 
-local OTHER_STATE = { loaded = { L.OTHER_LOADED, { 0.1, 1, 0.1 } }, off = { L.OTHER_OFF, { 1, 0.6, 0.2 } },
-    missing = { L.OTHER_MISSING, { 0.5, 0.5, 0.5 } }, waits = { L.OTHER_WAITING, { 1, 0.6, 0.2 } },
-    both = { L.OTHER_BOTH, { 1, 0.82, 0 } } }
+local C = ns.Kit.Colors
+local OTHER_STATE = { loaded = { L.OTHER_LOADED, C.green }, off = { L.OTHER_OFF, C.orange },
+    missing = { L.OTHER_MISSING, C.disabled }, waits = { L.OTHER_WAITING, C.orange },
+    both = { L.OTHER_BOTH, C.gold } }
 
 local function text(parent, font, width)
     local t = parent:CreateFontString(nil, "OVERLAY", font)
@@ -352,7 +353,7 @@ local function otherPage()
             f.text:SetPoint("TOPLEFT", f.name, "BOTTOMLEFT", 0, -4)
             f.text:SetText(e.text or "")
             f.text:SetShown(e.text ~= nil)
-            if e.state == "loaded" then f.text:SetTextColor(1, 1, 1) else f.text:SetTextColor(0.5, 0.5, 0.5) end
+            f.text:SetTextColor(unpack(e.state == "loaded" and C.white or C.disabled))
             local h = height(f.name)
             if e.text then h = h + 4 + height(f.text) end
             local last = e.text and f.text or f.name

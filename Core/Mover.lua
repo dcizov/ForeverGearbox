@@ -321,7 +321,7 @@ local function newRow(kind, option, get, set, usable)
             box:SetChecked(get() == true)
             local on = usable()
             box:SetEnabled(on)
-            if on then text:SetTextColor(1, 1, 1) else text:SetTextColor(0.5, 0.5, 0.5) end
+            text:SetTextColor(unpack(on and Kit.Colors.white or Kit.Colors.disabled))
         end
         return row
     end

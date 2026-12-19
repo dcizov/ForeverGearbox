@@ -45,7 +45,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.FASTLOOT_TITLE)
+module.title = L.FASTLOOT_TITLE
 module.category = "automation"
 
 module.options = {
@@ -54,7 +54,7 @@ module.options = {
     { key = "always", name = L.FASTLOOT_ALWAYS, description = L.FASTLOOT_ALWAYS_DESC },
     { key = "hideWindow", name = L.FASTLOOT_HIDE, description = L.FASTLOOT_HIDE_DESC },
     { key = "fullSound", name = L.FASTLOOT_SOUND, description = L.FASTLOOT_SOUND_DESC },
-    { key = "sound", requires = "fullSound", advanced = true, name = L.FASTLOOT_WHICH_SOUND,
+    { key = "sound", requires = "fullSound", advanced = true, name = L.WHICH_SOUND,
       description = L.FASTLOOT_WHICH_SOUND_DESC,
       choices = { { "chime", L.FASTLOOT_SOUND_CHIME }, { "alarm", L.FASTLOOT_SOUND_ALARM }, { "raid", L.FASTLOOT_SOUND_RAID } } },
     { key = "autoLootOn", name = L.FASTLOOT_AUTOLOOT_ON, description = L.FASTLOOT_AUTOLOOT_ON_DESC },
@@ -403,4 +403,5 @@ end
 module.OnOptionChanged = function(_, key)
     if not module.db.hideWindow then showWindow() end
     if key == "autoLootOn" then autoLootOn() end
+    if key == "sound" then PlaySound(soundKit(module.db.sound)) end -- picking a sound plays it
 end

@@ -52,7 +52,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.THREATPLATES_TITLE)
+module.title = L.THREATPLATES_TITLE
 module.category = "nameplates"
 
 module.options = {

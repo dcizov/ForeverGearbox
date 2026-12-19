@@ -6,17 +6,18 @@
 -- UNIT_SPELLCAST_INTERRUPTED or UNIT_SPELLCAST_CHANNEL_STOP arrives inside it, the interrupt
 -- worked; if the window runs out, the alert shows for SHOW_FOR seconds and fades.
 --
--- A sound of the player's choice plays with the alert (`sound`). No resisted-dispel alert: the only
+-- A sound of the player's choice plays with the alert (`playSound`, then `sound`; picking one plays it). No resisted-dispel alert: the only
 -- source for it is the combat log, which this addon doesn't use.
 --
--- Settings: sound; x, y, scale (position and size, set through Edit Mode via Kit.EditMode).
+-- Settings: playSound, sound; x, y, scale (position and size, set through Edit Mode via Kit.EditMode).
 local _, ns = ...
 local L = ns.L
 local Kit = ns.Kit
 
 local module = ns.Register("ExtrasInterruptAlert", L.INTERRUPT_DESC, {
     enabled = true,
-    sound = "none",
+    playSound = false,
+    sound = "warning",
     x = 0,
     y = 60, -- under the raid-warning band (RaidWarningFrame: TOP -182, 100 high)
     scale = 100,
@@ -25,16 +26,17 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.INTERRUPT_TITLE)
+module.title = L.INTERRUPT_TITLE
 module.category = "interface"
 
 -- Sound choices: key -> SOUNDKIT name. Looked up when played, so a name missing on this client
 -- simply plays nothing.
 local SOUNDS = { warning = "RAID_WARNING", alarm = "ALARM_CLOCK_WARNING_3", error = "IG_PLAYER_INVITE_DECLINE" }
 module.options = {
-    { key = "sound", editMode = true, name = L.INTERRUPT_SOUND, description = L.INTERRUPT_SOUND_DESC,
-      choices = { { "none", L.INTERRUPT_SOUND_NONE }, { "warning", L.INTERRUPT_SOUND_WARNING },
-          { "alarm", L.INTERRUPT_SOUND_ALARM }, { "error", L.INTERRUPT_SOUND_ERROR } } },
+    { key = "playSound", editMode = true, name = L.INTERRUPT_SOUND, description = L.INTERRUPT_SOUND_DESC },
+    { key = "sound", editMode = true, requires = "playSound", name = L.WHICH_SOUND, description = L.INTERRUPT_WHICH_SOUND_DESC,
+      choices = { { "warning", L.INTERRUPT_SOUND_WARNING }, { "alarm", L.INTERRUPT_SOUND_ALARM },
+          { "error", L.INTERRUPT_SOUND_ERROR } } },
 }
 
 -- Interrupt spells by rank-1 ID: Kick, Pummel, Shield Bash, Counterspell, Earth Shock, Spell Lock,
@@ -78,7 +80,7 @@ local function createAlert()
     -- FontStyles.xml: 20 pt outlined Friz Quadrata), else GameFontNormalHuge.
     frame.text = frame.inner:CreateFontString(nil, "OVERLAY", GameFontNormalHugeOutline and "GameFontNormalHugeOutline" or "GameFontNormalHuge")
     frame.text:SetPoint("CENTER")
-    frame.text:SetTextColor(1, 0.125, 0.125)
+    frame.text:SetTextColor(unpack(Kit.Colors.red))
     frame.text:SetText(L.INTERRUPT_FAILED)
     fade = frame:CreateAnimationGroup()
     local alpha = fade:CreateAnimation("Alpha")
@@ -97,13 +99,18 @@ local function placeAlert()
     frame:SetPoint("CENTER", UIParent, "CENTER", module.db.x, module.db.y)
 end
 
+-- The sound-effects channel, as RaidWarning.lua plays it.
+local function playSound()
+    local kit = SOUNDKIT and SOUNDKIT[SOUNDS[module.db.sound] or ""]
+    if kit then PlaySound(kit) end
+end
+
 local function show(text)
     fade:Stop()
     frame.text:SetText(text or L.INTERRUPT_FAILED)
     frame:SetAlpha(1)
     frame:Show()
-    local kit = SOUNDKIT and SOUNDKIT[SOUNDS[module.db.sound] or ""]
-    if kit then PlaySound(kit) end -- the sound-effects channel, as RaidWarning.lua plays it
+    if module.db.playSound then playSound() end
     hideTimer:Start(SHOW_FOR, function() fade:Play() end)
 end
 
@@ -169,6 +176,18 @@ local function onCastStopped(event, unit, _, _, by)
 end
 
 module.OnEnable = function(self)
+    -- The sound was one dropdown with None (the default, so often not saved) until 2026-12-19; now
+    -- a checkbox and the sound. Once: a saved sound turns the checkbox on; None or nothing saved
+    -- leaves it off. Read from the saved table itself, since db.sound now answers the new default.
+    ns.ImportOnce("InterruptAlertSound", function()
+        local saved = ns.DB().modules[self.name]
+        local old = type(saved) == "table" and saved.sound or nil
+        if SOUNDS[old] then
+            self.db.playSound = true
+        elseif old ~= nil then
+            self.db.playSound, self.db.sound = false, "warning"
+        end
+    end)
     if not frame then createAlert() end
     placeAlert()
     self:OnUnit("UNIT_SPELLCAST_SUCCEEDED", { "player", "pet" }, onCastSucceeded)
@@ -183,4 +202,8 @@ module.OnDisable = function()
         fade:Stop()
         frame:Hide()
     end
+end
+
+module.OnOptionChanged = function(_, key)
+    if key == "sound" then playSound() end -- picking a sound plays it, so you can hear it
 end

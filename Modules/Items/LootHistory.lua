@@ -6,7 +6,8 @@
 -- first). A line over the list sums up gold, experience and items. Rows show the item's tooltip on
 -- hover; a modified click (Shift to link in chat) goes through HandleModifiedItemClick. Clear empties
 -- the history. The window is Blizzard's portrait window (ButtonFrameTemplate), closes with Escape,
--- and redraws while open when something new comes in.
+-- reopens where it was last dragged (Loot Feed's historyWindow setting), and redraws while open
+-- when something new comes in.
 local _, ns = ...
 local L = ns.L
 local History = ns.LootHistory
@@ -20,7 +21,7 @@ local ICON_SIZE = ROW_HEIGHT - 4
 local ITEM_BUTTON_SIZE = 37 -- the ItemButton intrinsic's size (Blizzard_ItemButton/Shared/ItemButtonTemplate.xml)
 -- PlayerTitleButtonTemplate's hover bar (Blizzard_UIPanels_Game/Camelot/PaperDollFrame.xml).
 local ROW_HIGHLIGHT = "Interface\\FriendsFrame\\UI-FriendsFrame-HighlightBar-Blue"
-local GREY = { 0.62, 0.62, 0.62 }
+local GREY = ns.Kit.Colors.gray
 local ICON = "Interface\\Icons\\INV_Misc_Bag_10_Green"
 
 local window, list, provider, tabs, summary
@@ -150,14 +151,26 @@ end
 local function build()
     window = CreateFrame("Frame", "ForeverGearboxLootHistory", UIParent, "ButtonFrameTemplate")
     window:SetSize(338, 424)
-    window:SetPoint("CENTER")
+    -- Where it was last dragged to (Loot Feed's historyWindow), as the Stockpile window keeps its own.
+    local pos = feedModule and feedModule.db.historyWindow
+    if pos and pos[1] then
+        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+    else
+        window:SetPoint("CENTER")
+    end
     window:SetToplevel(true) -- a free panel in UIParent's layer, raised on click, like Blizzard's
     window:SetMovable(true)
     window:SetClampedToScreen(true)
     window:EnableMouse(true)
     window:RegisterForDrag("LeftButton")
     window:SetScript("OnDragStart", window.StartMoving)
-    window:SetScript("OnDragStop", window.StopMovingOrSizing)
+    window:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        if not feedModule then return end
+        local point, _, relPoint, x, y = self:GetPoint(1)
+        local saved = feedModule.db.historyWindow
+        saved[1], saved[2], saved[3], saved[4] = point, relPoint, x, y
+    end)
     window:SetScript("OnShow", function()
         refresh()
         PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN)

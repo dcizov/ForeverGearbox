@@ -20,7 +20,7 @@
 -- arrive in pieces are never bought twice; a lot that stays short ends that item.
 --
 -- Error convention: calls that can fail return `ok, reason`, where reason is a key in ns.L.
--- Nothing here prints on failure; the caller decides (Stockpile.SayReason prints a reason).
+-- Nothing here prints on failure; the caller decides (Stockpile.SayReason shows a reason).
 --
 -- Events: MERCHANT_SHOW, MERCHANT_CLOSED, MERCHANT_UPDATE, BAG_UPDATE_DELAYED; item tooltips via
 -- module:OnItemInfo; vendor check marks via Kit.NewItemMarks.
@@ -49,13 +49,13 @@ local Kit = ns.Kit
 local Stockpile = { module = module }
 ns.Stockpile = Stockpile
 
--- Prints a failure reason key from one of the calls below. Nil is ignored, so callers can pass
--- the second return value straight through.
+-- Shows a failure reason key from one of the calls below as the game's red error text (ns.Refuse).
+-- Nil is ignored, so callers can pass the second return value straight through.
 function Stockpile.SayReason(reason)
-    if reason then ns.Say(module, L[reason]) end
+    if reason then ns.Refuse(L[reason]) end
 end
 
-module.title = ns.Title(L.STOCKPILE_TITLE)
+module.title = L.STOCKPILE_TITLE
 module.category = "items"
 local chatOption = Kit.Options.Chat(L.STOCKPILE_CHAT_DESC)
 chatOption.section = L.STOCKPILE_SECTION_DISPLAY
@@ -567,7 +567,7 @@ local function addTooltipLine(tooltip, data)
     if target then
         local have = Stockpile.Count(itemID)
         Kit.ItemTooltip.AddInfo(tooltip, L.STOCKPILE_TOOLTIP_LABEL, L.STOCKPILE_TOOLTIP_COUNT:format(have, target),
-            have >= target and { 0.25, 1, 0.25 } or { 1, 0.69, 0.25 })
+            have >= target and Kit.Colors.green or Kit.Colors.orange)
     end
 end
 

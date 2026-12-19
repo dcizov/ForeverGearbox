@@ -76,7 +76,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.BUFFREM_TITLE)
+module.title = L.BUFFREM_TITLE
 module.category = "character"
 
 local function isHunter()
@@ -795,7 +795,7 @@ local function buildFace(frame)
         face.highlight:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
         face.highlight:SetAllPoints(face.icon)
     end
-    face.border:SetVertexColor(1, 0.2, 0.2)
+    face.border:SetVertexColor(unpack(Kit.Colors.red))
     face.border:Hide()
     -- A buff running out: the time it has left, as a clock sweep over the icon (no numbers: the
     -- minutes are in the corner).

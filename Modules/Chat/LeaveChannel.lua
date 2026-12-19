@@ -15,7 +15,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.LEAVECHAN_TITLE)
+module.title = L.LEAVECHAN_TITLE
 module.category = "chat"
 
 function module:IsAvailable()
@@ -65,7 +65,7 @@ local function addToMenu()
                 frame:SetEnabled(can)
                 return
             end
-            frame.fontString:SetTextColor(0.5, 0.5, 0.5)
+            frame.fontString:SetTextColor(unpack(ns.Kit.Colors.disabled))
             frame:Disable()
             -- No capture for this menu: the target arrives via the ShowChatChannelContextMenu hook,
             -- which runs after the menu is built. Start disabled and re-check on the next frame.

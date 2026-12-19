@@ -13,7 +13,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.ERRORTEXT_TITLE)
+module.title = L.ERRORTEXT_TITLE
 module.category = "interface"
 
 module.options = {

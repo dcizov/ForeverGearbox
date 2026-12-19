@@ -17,7 +17,6 @@
 --   ns.SetOption(m, key, v)   changes a setting as the settings pages do (Core/Host.lua)
 --   ns.TakenOver(m)           whether the player left the module's job to another addon (Core/Host.lua)
 --   ns.OpenSettings(name)     opens Options at a module's page, or Gearbox's (Core/SettingsPages.lua)
---   ns.Title(text)            a module title (kept for the modules' sake; returns the text)
 --   ns.Say(module, text)      a chat line the player asked for (this file)
 --   ns.Hint(tooltip, text)    a green "Click to ..." line in a tooltip (this file)
 --   ns.Refuse(text)           "can't do that now" as red error text, as Blizzard shows it (this file)
@@ -54,10 +53,6 @@ local _, ns = ...
 ns.loadStarted = debugprofilestop and debugprofilestop()
 local L = ns.L
 
-
-function ns.Title(text)
-    return text
-end
 
 -- Prints a reply to something the player did (a click, a slash command), prefixed with the
 -- module's title. Always shown: unsolicited messages go through module:Print instead, which

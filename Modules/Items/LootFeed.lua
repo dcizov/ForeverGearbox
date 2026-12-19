@@ -44,6 +44,7 @@ local module = ns.Register("ExtrasLootLog", L.LOOTFEED_DESC, {
     growUp = true,
     tooltips = false,
     hideChat = true,
+    historyWindow = {}, -- where the /loot window was dragged: { point, relPoint, x, y } (LootHistory.lua)
     x = 330,
     y = 0,
     scale = 100,
@@ -52,7 +53,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.LOOTFEED_TITLE)
+module.title = L.LOOTFEED_TITLE
 module.category = "items"
 local feed = Rows.New(module)
 
@@ -76,9 +77,9 @@ module.options = {
     { key = "questGlow", advanced = true, name = L.LOOTFEED_QUESTGLOW, description = L.LOOTFEED_QUESTGLOW_DESC, section = SHOW,
       requires = "items" },
     { key = "duration", name = L.LOOTFEED_DURATION, description = L.LOOTFEED_DURATION_DESC, section = LOOK,
-      min = 3, max = 20, step = 1, format = L.LOOTFEED_SECONDS },
+      min = 3, max = 20, step = 1, format = L.SECONDS },
     { key = "rareDuration", advanced = true, name = L.LOOTFEED_RARE_DURATION, description = L.LOOTFEED_RARE_DURATION_DESC,
-      section = LOOK, min = 0, max = 30, step = 1, format = L.LOOTFEED_SECONDS, zero = L.LOOTFEED_RARE_SAME },
+      section = LOOK, min = 0, max = 30, step = 1, format = L.SECONDS, zero = L.LOOTFEED_RARE_SAME },
     { key = "lines", editMode = true, advanced = true, name = L.LOOTFEED_LINES, description = L.LOOTFEED_LINES_DESC, section = LOOK,
       min = 3, max = 12, step = 1, format = "%d" },
     { key = "fontSize", advanced = true, name = L.LOOTFEED_FONT, description = L.LOOTFEED_FONT_DESC, section = LOOK,
@@ -108,11 +109,11 @@ local QUEST = "Interface\\GossipFrame\\AvailableQuestIcon"
 local BAG = "Interface\\Icons\\INV_Misc_Bag_08"
 local XP_COLOR = { 0.58, 0.42, 1 }   -- the experience bar's purple
 local SKILL_COLOR = { 0.25, 0.75, 1 }
-local QUEST_GLOW = { 1, 0.82, 0 }
-local DONE = { 0.25, 1, 0.25 }
-local RED = { 1, 0.3, 0.3 }
+local QUEST_GLOW = Kit.Colors.gold
+local DONE = Kit.Colors.green
+local RED = Kit.Colors.red
 local RARE = 3 -- item quality from which `rareDuration` applies
-local UP, DOWN = { 0.25, 1, 0.25 }, { 1, 0.3, 0.3 }
+local UP, DOWN = Kit.Colors.green, Kit.Colors.red
 
 -- Chat message parsing ----------------------------------------------------------------------------
 -- Loot and reputation have no structured event here, so the localized GlobalStrings format strings
@@ -183,18 +184,24 @@ local readObjectiveDone = reader({ "ERR_QUEST_OBJECTIVE_COMPLETE_S" })
 
 -- Event handlers -> feed entries ------------------------------------------------------------------
 
--- Sub-line for item rows: total owned (bags + bank). Evaluated at draw time so it stays current.
-local function ownedText(e)
-    if not module.db.showCount then return "" end
+-- Sub-line for item rows: total owned (bags + bank). Evaluated at draw time, and drawn again after
+-- each bag update (onBags): the loot line can arrive before the item counts as in the bags. Nothing
+-- when you have none (used up or sold since).
+local function owned(e)
+    if not module.db.showCount then return nil end
     local have = C_Item.GetItemCount(e.id, true)
-    return Kit.IsNumber(have) and L.LOOTFEED_HAVE:format(have) or ""
+    return Kit.IsNumber(have) and have > 0 and have or nil
+end
+
+local function ownedText(e)
+    local have = owned(e)
+    return have and L.LOOTFEED_HAVE:format(have) or ""
 end
 
 -- The same, short, for Compact Lines: "17x".
 local function ownedShort(e)
-    if not module.db.showCount then return "" end
-    local have = C_Item.GetItemCount(e.id, true)
-    return Kit.IsNumber(have) and L.LOOTFEED_HAVE_SHORT:format(have) or ""
+    local have = owned(e)
+    return have and L.LOOTFEED_HAVE_SHORT:format(have) or ""
 end
 
 -- Minimum item quality to show. The option is a choice control, so it is saved as a string.
@@ -433,6 +440,7 @@ end
 
 local function onBags()
     checkBags()
+    feed.Redraw() -- the "You have" counts
 end
 
 -- Hide Loot in Chat ---------------------------------------------------------------------------------

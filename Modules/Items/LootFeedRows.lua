@@ -52,11 +52,11 @@ local CARD_HOVER = 0.7 -- alpha of the click-state stroke shown on card hover, a
 local STAGGER = 0.25  -- delay between expiries of rows added in the same batch
 local BATCH = 0.3     -- adds within this many seconds of the previous one form a batch
 local SLIDE = 60      -- how far a leaving row slides toward its faded side
-local GREY = { 0.6, 0.6, 0.6 }
+local GREY = ns.Kit.Colors.gray
 local GLOW = "Interface\\Buttons\\UI-ActionButton-Border" -- the action bar's glow ring, additive
 
-Rows.GOLD = { 1, 0.82, 0 }
-Rows.WHITE = { 1, 1, 1 }
+Rows.GOLD = ns.Kit.Colors.gold
+Rows.WHITE = ns.Kit.Colors.white
 Rows.COIN = "Interface\\Icons\\INV_Misc_Coin_01"
 
 -- An item quality's color as {r, g, b}; white for unknown qualities.

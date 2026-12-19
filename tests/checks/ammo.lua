@@ -48,6 +48,12 @@ A.Buy(0)
 bought = 0
 for _, b in ipairs(BUYS) do if b.id == 3030 then bought = bought + b.n end end
 check(bought == 600, "ammo: without Stockpile, buys what the money allows")
+check(log[#log] and log[#log]:find("600"), "ammo: says in chat how much it bought")
+local ammo = GB.modules.ExtrasAmmoCount
+ammo.db.chat = false; BUYS = {}; MONEY = 50 * 3; local lines = #log
+A.Buy(0)
+check(#BUYS > 0 and #log == lines, "ammo: with Chat Messages off, buys without a chat line")
+ammo.db.chat = true
 enable(stock)
 -- No ammo equipped: nothing.
 AMMO = nil; BUYS = {}; A.Buy(0)

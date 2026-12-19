@@ -19,7 +19,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.AUTONEED_TITLE)
+module.title = L.AUTONEED_TITLE
 module.category = "automation"
 
 module.options = { Kit.Options.Chat(L.AUTONEED_CHAT_DESC) }

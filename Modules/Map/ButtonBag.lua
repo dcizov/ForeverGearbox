@@ -42,7 +42,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.BAG_TITLE)
+module.title = L.BAG_TITLE
 module.category = "map"
 
 module.options = {
@@ -51,7 +51,7 @@ module.options = {
     { key = "perLine", editMode = true, name = L.BAG_PER_LINE, description = L.BAG_PER_LINE_DESC, min = 0, max = 12, step = 1,
       zero = L.BAG_ONE_ROW },
     { key = "closeAfter", name = L.BAG_CLOSE, description = L.BAG_CLOSE_DESC, min = 0, max = 5, step = 0.5,
-      format = L.BAG_SECONDS, zero = L.BAG_STAY_OPEN },
+      format = L.SECONDS_TENTHS, zero = L.BAG_STAY_OPEN },
     { key = "buttonScale", editMode = true, name = L.BAG_SCALE, description = L.BAG_SCALE_DESC, min = 50, max = 150, step = 5,
       format = "%d%%" },
     { key = "detached", name = L.BAG_DETACH, description = L.BAG_DETACH_DESC },

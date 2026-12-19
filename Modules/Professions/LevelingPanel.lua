@@ -44,9 +44,7 @@ local HEAD_ROW = -46 -- its one row, in the middle: the menu, what you spend and
 local FOOT = 38   -- the footer's buttons; the list ends above it
 local TAB_ROOM = 40
 local SOFT = { 0.73, 0.67, 0.56 } -- secondary text, the craft page's tan
-local GOLD = { 1, 0.82, 0 }
-local GREEN = { 0.25, 0.75, 0.25 }
-local WHITE = { 1, 1, 1 }
+local GOLD, GREEN, WHITE, RED = Kit.Colors.gold, Kit.Colors.green, Kit.Colors.white, Kit.Colors.red
 local STAR = "|cffffd100*|r"
 local MERCHANT_ICON = 132060  -- a merchant's bag
 -- The side tab: a closed book (a guide to follow), the player's pick. Was a map (INV_Misc_Map_01),
@@ -243,7 +241,7 @@ local function materialTip(owner, itemID, row)
             GameTooltip:AddDoubleLine(from, coins(row.cost), 1, 0.82, 0, 1, 1, 1)
             if row.short then GameTooltip:AddLine(L.SKILLUP_TIP_SHORT:format(row.short), 1, 0.5, 0.25, true) end
         else
-            GameTooltip:AddLine(L.SKILLUP_TIP_NO_PRICE, 0.6, 0.6, 0.6, true)
+            GameTooltip:AddLine(L.SKILLUP_TIP_NO_PRICE, Kit.Colors.gray[1], Kit.Colors.gray[2], Kit.Colors.gray[3], true)
         end
     end
     local merchants = SkillUp.Merchants(itemID, 3)
@@ -255,7 +253,7 @@ local function materialTip(owner, itemID, row)
     end
     local elsewhere = SkillUp.Elsewhere(itemID)
     if elsewhere then
-        if elsewhere.mail > 0 then GameTooltip:AddLine(L.SKILLUP_IN_MAIL:format(elsewhere.mail), 0.25, 0.75, 0.25) end
+        if elsewhere.mail > 0 then GameTooltip:AddLine(L.SKILLUP_IN_MAIL:format(elsewhere.mail), GREEN[1], GREEN[2], GREEN[3]) end
         if elsewhere.alts > 0 then GameTooltip:AddLine(L.SKILLUP_ON_ALTS:format(elsewhere.alts), 0.73, 0.67, 0.56) end
     end
     hint(SkillUp.Check and SkillUp.Check.HouseOpen() and L.SKILLUP_HINT_CHECK or L.SKILLUP_HINT_AUCTION_CLOSED)
@@ -327,7 +325,7 @@ local function pinStep(step)
                 if stop.place and SkillUp.FollowStop(stop) then
                     ns.Say(module, L.SKILLUP_PIN_SET:format(stop.place.name, stop.place.zone or "?"))
                 else
-                    ns.Say(module, stop.kind == "trainer" and L.SKILLUP_NO_TRAINER or L.SKILLUP_PIN_FAILED)
+                    ns.Refuse(stop.kind == "trainer" and L.SKILLUP_NO_TRAINER or L.SKILLUP_PIN_FAILED)
                 end
                 return
             end
@@ -388,7 +386,7 @@ local function clickItem(itemID)
         if m and ns.MapPin.Set(m.mapID, m.x, m.y, L.SKILLUP_PIN_MERCHANT:format(m.name)) then
             ns.Say(module, L.SKILLUP_PIN_SET:format(m.name, m.zone or "?"))
         else
-            ns.Say(module, L.SKILLUP_PIN_NONE)
+            ns.Refuse(L.SKILLUP_PIN_NONE)
         end
         return
     end
@@ -400,7 +398,7 @@ local function clickStop(stop)
     if SkillUp.FollowStop(stop) then
         ns.Say(module, L.SKILLUP_PIN_SET:format(stop.place.name, stop.place.zone or "?"))
     else
-        ns.Say(module, L.SKILLUP_PIN_FAILED)
+        ns.Refuse(L.SKILLUP_PIN_FAILED)
     end
 end
 
@@ -800,7 +798,7 @@ local function nextSection(add, step, byItem)
         for _, reagent in ipairs(step.recipe.reagents or {}) do materialRow(add, reagent, step, byItem, 40) end
         local can = math.min(craftable(step), step.crafts)
         if can > 0 then
-            add({ kind = "ready", indent = 40, color = { 0.25, 0.75, 0.25 },
+            add({ kind = "ready", indent = 40, color = GREEN,
                 text = can >= step.crafts and L.SKILLUP_CAN_ALL or L.SKILLUP_CAN_SOME:format(can) })
         end
         -- No Craft button: a click on the step opens its recipe with the amount filled, and the
@@ -834,7 +832,7 @@ local function tripSection(add, route)
         end
     end
     if #trip.unknown > 0 then
-        add({ kind = "line", text = L.SKILLUP_NO_SELLER, color = { 1, 0.35, 0.3 } })
+        add({ kind = "line", text = L.SKILLUP_NO_SELLER, color = RED })
         for _, thing in ipairs(trip.unknown) do
             add({ kind = "thing", itemID = thing.itemID, icon = thing.itemID and C_Item.GetItemIconByID and C_Item.GetItemIconByID(thing.itemID),
                 text = thingText(thing), right = "?", rightColor = SOFT,
@@ -878,7 +876,7 @@ function SkillUp.Rows(route)
             text = text .. " " .. L.SKILLUP_LEFT_OUT_HINT
             click = function() skippedMenu(panel) end
         end
-        add({ kind = "note", text = text, color = { 1, 0.35, 0.3 }, click = click })
+        add({ kind = "note", text = text, color = RED, click = click })
     end
     if result.unpriced then add({ kind = "note", text = L.SKILLUP_UNPRICED_NOTE, color = GOLD }) end
     tripSection(add, route)

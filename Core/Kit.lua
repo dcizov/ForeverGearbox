@@ -9,6 +9,7 @@
 --   Kit.IsKeyDown(key)                                     "shift", "ctrl", "alt" or "none"
 --   Kit.Timed, PerfStart/Stop/On, NoteStartup, Startup     /fgb profile's timing
 --   Kit.Options.Chat(desc), Options.Key(key, name, desc)   options every module builds alike
+--   Kit.Colors                                             the text colors every module uses
 --   Kit.ItemTooltip.AddInfo/ItemID/Start                    lines on item tooltips (one block)
 --   Kit.EditMode, Kit.NewItemMarks                          Mover.lua, ItemMarks.lua
 local _, ns = ...
@@ -296,15 +297,32 @@ function Kit.Options.Key(key, name, description)
     } }
 end
 
+-- Colors ------------------------------------------------------------------------------------------
+-- One set of text colors for every module, { r, g, b }: the game's own font colors where it has one
+-- (SharedColorConstants.lua), so a warning is the red of the game's error text, a gain the green of
+-- its instruction lines. `gray` is ours: a note under something (a timestamp, "no price yet");
+-- `disabled` is the game's gray for what can't be used now.
+
+local function gameColor(color, r, g, b)
+    if type(color) == "table" and type(color.r) == "number" then return { color.r, color.g, color.b } end
+    return { r, g, b }
+end
+
+Kit.Colors = {
+    gold = gameColor(NORMAL_FONT_COLOR, 1, 0.82, 0),
+    white = gameColor(HIGHLIGHT_FONT_COLOR, 1, 1, 1),
+    red = gameColor(RED_FONT_COLOR, 1, 0.125, 0.125),
+    green = gameColor(GREEN_FONT_COLOR, 0.1, 1, 0.1),
+    orange = gameColor(ORANGE_FONT_COLOR, 1, 0.5, 0.25),
+    disabled = gameColor(GRAY_FONT_COLOR, 0.5, 0.5, 0.5),
+    gray = { 0.6, 0.6, 0.6 },
+}
+
+local COLORS = Kit.Colors
+
 -- Item tooltips -------------------------------------------------------------------------------------
 -- module:OnItemInfo(fn) (Host.lua) calls fn(tooltip, data) after the game fills in an item tooltip;
 -- these add lines in one style: the label in gold, its value to the right in `color`.
-
-local COLORS = {
-    white = { 1, 1, 1 },
-    gray = { 0.6, 0.6, 0.6 },
-    gold = { 1, 0.82, 0 },
-}
 
 local function rgb(color)
     if type(color) == "table" then return color[1], color[2], color[3] end

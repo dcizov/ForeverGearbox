@@ -16,7 +16,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.REAGENTS_TITLE)
+module.title = L.REAGENTS_TITLE
 module.category = "professions"
 
 -- Hidden from the module list on clients without the recipe schematic API.
@@ -24,7 +24,6 @@ function module:IsAvailable()
     return C_TradeSkillUI ~= nil and C_TradeSkillUI.GetRecipeSchematic ~= nil and C_Item.GetItemSpell ~= nil
 end
 
-local RED = { 1, 0.125, 0.125 }
 local CLASS_ENHANCEMENT = 8 -- enchant scrolls: their spell is the enchant, not a recipe
 local cache = {} -- item ID -> { reagents = { {itemID|currencyID, need} }, output }, or false for "no recipe"
 
@@ -75,7 +74,7 @@ local function addLines(tooltip, data)
         end
         if name and have then
             local enough = have >= reagent.need
-            Kit.ItemTooltip.AddInfo(tooltip, name, have .. "/" .. reagent.need, enough and "white" or RED)
+            Kit.ItemTooltip.AddInfo(tooltip, name, have .. "/" .. reagent.need, enough and "white" or "red")
             local makes = math.floor(have / reagent.need)
             canMake = canMake and math.min(canMake, makes) or makes
         end

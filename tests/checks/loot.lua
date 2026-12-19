@@ -221,6 +221,11 @@ ll.db.look = "card"; ll.db.compact = true; ll.OnOptionChanged(ll, "compact")
 check(cloth._h == 24 and cloth.sub._shown and cloth.sub._text == "17x" and cloth.sub._point[1] == "LEFT"
   and cloth.sub._point[2] == cloth.name and cloth.sub._point[3] == "RIGHT",
   "loot log: Compact Lines: a 24 px line, \"17x\" right after the name instead of \"You have 17\"")
+-- The count follows the bags (the loot line can come before they count it); none shows no "0x".
+BAGS[2589] = nil; fire("BAG_UPDATE_DELAYED")
+check(cloth.sub._text == "", "loot log: no \"0x\" when you have none (" .. tostring(cloth.sub._text) .. ")")
+BAGS[2589] = 17; fire("BAG_UPDATE_DELAYED")
+check(cloth.sub._text == "17x", "loot log: the count is read again when the bags update (" .. tostring(cloth.sub._text) .. ")")
 ll.db.compact = false
 ll.db.look = "band"; ll.OnOptionChanged(ll, "look")
 check(cloth.card._shown and cloth._h == 46 and cloth.sub._shown, "loot log: an old saved style (Fading Band, Dark Card) reads as Loot Window")
@@ -314,7 +319,7 @@ if not ll.enabled then enable(ll) end
 fire("CHAT_MSG_COMBAT_FACTION_CHANGE", "Your Darnassus reputation has increased by 100.")
 fire("CHAT_MSG_COMBAT_FACTION_CHANGE", "Your Darnassus reputation has decreased by 300.")
 dar = byKey("rep:Darnassus")
-check(dar and dar.sub._text == "-200 reputation" and dar.sub._color[1] == 1 and dar.sub._color[2] == 0.3,
+check(dar and dar.sub._text == "-200 reputation" and dar.sub._color[1] == ns.Kit.Colors.red[1] and dar.sub._color[2] == ns.Kit.Colors.red[2],
   "loot log: a reputation row turns red when the total becomes a loss")
 fire("CHAT_MSG_COMBAT_FACTION_CHANGE", "Your Ironforge reputation has increased by 110. (+10.0 bonus)")
 rep = byKey("rep:Ironforge"); check(rep and rep.sub._text == "+110 reputation", "loot log: reputation with a bonus")
@@ -379,6 +384,13 @@ local hasAction
 for _, a in ipairs(ll.actions or {}) do if a.fn == H.Toggle then hasAction = true end end
 check(hasAction, "history: a button in Loot Feed's settings")
 H.Toggle(); check(not ForeverGearboxLootHistory:IsShown(), "history: and closes it")
+do -- Dragging it saves where it is, for the next time it is built (after a reload).
+  local w = ForeverGearboxLootHistory
+  w._point = { "TOPLEFT", UIParent, "TOPLEFT", 120, -80 }
+  w._scripts.OnDragStop(w)
+  local pos = ll.db.historyWindow
+  check(pos[1] == "TOPLEFT" and pos[2] == "TOPLEFT" and pos[3] == 120 and pos[4] == -80, "history: a dragged window keeps its place")
+end
 
 -- RPGLootFeed loaded: the feed waits.
 LOADED.RPGLootFeed = true

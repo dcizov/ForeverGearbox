@@ -24,6 +24,25 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: One look across modules
+- "Can't do that now" answers to a click or command are the game's red error text everywhere
+  (ns.Refuse): Stockpile's reasons, Profession Leveling's pins and trip, the Drawer Macros editor,
+  /instances while off. Chat keeps results and unasked notes.
+- The /loot window reopens where it was dragged (Loot Feed's historyWindow), as Stockpile's does.
+- Seconds read "5 sec" on every slider, from shared, translated L.SECONDS / L.SECONDS_TENTHS (the
+  chat modules had a hard-coded "5 s").
+- Kit.Colors: one red, green, gold, white, orange and grays, the game's own font colors where it
+  has one. Replaces three reds, three grays and three greens across modules.
+- Sounds: a "Sound" checkbox with "Which Sound" under it in Ammo Count, Instant Loot and Interrupt
+  Alert (was one dropdown with None); picking a sound plays it in all three. Interrupt Alert's
+  saved choice is converted once (ImportOnce "InterruptAlertSound").
+- Ammo Count has Chat Messages for its "bought" line; its Text Size slider shows its value as
+  the others do. ns.Title (returned its argument) is gone.
+- Not verified in game.
+### 2026-12-19: Loot Feed's "You have" count follows the bags
+- Seen in game: "0x Superior Mana Potion" right after looting one. The count was read once, when
+  the loot line came, which can be before the bags count the item. Item rows are now drawn again
+  on BAG_UPDATE_DELAYED, and a count of 0 (used up or sold since) shows nothing. Not verified in game.
 ### 2026-12-19: Trinkets keeps a worn mount trinket's slot; small cleanups
 - Trinkets: a mount trinket already worn keeps its slot when mounting. Before, the Carrot worn in
   slot 1 with the Desert Rose in the bags made the Rose go into slot 1 (bagging the Carrot), the

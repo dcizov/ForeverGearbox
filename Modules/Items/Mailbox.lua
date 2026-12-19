@@ -38,7 +38,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.MAIL_TITLE)
+module.title = L.MAIL_TITLE
 module.category = "items"
 
 module.options = {

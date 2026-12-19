@@ -35,7 +35,7 @@ module.options = {
     { key = "show", name = L.CHATINPUT_SHOW, description = L.CHATINPUT_SHOW_DESC,
       choices = { { "typing", L.CHATINPUT_TYPING }, { "hover", L.CHATINPUT_HOVER } } },
     { key = "hideDelay", name = L.CHATINPUT_DELAY, description = L.CHATINPUT_DELAY_DESC, min = 0, max = 5, step = 0.5,
-      format = "%.1f s", shown = function(db) return db.show == "hover" end },
+      format = L.SECONDS_TENTHS, shown = function(db) return db.show == "hover" end },
 }
 
 local hideLater = Kit.Timer(module)

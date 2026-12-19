@@ -36,7 +36,7 @@ if not module then
     return
 end
 
-module.title = ns.Title(L.INSTLIMIT_TITLE)
+module.title = L.INSTLIMIT_TITLE
 module.category = "map"
 
 module.options = {
@@ -244,7 +244,7 @@ end
 -- /instances: each dungeon entered within the window, its count, and when the next entry frees up.
 local function report()
     if not module.enabled then
-        ns.Say(module, L.INSTLIMIT_OFF)
+        ns.Refuse(L.INSTLIMIT_OFF)
         return
     end
     local byId, order = summary()
