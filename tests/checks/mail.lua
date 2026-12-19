@@ -28,14 +28,14 @@ check(waiting and waiting._shown, "mailbox: the gold waiting, without cash on de
 -- The gold button: one letter, then the next once the server answers.
 coin._scripts.OnClick(coin)
 check(#TAKEN == 1 and TAKEN[1][1] == "money" and TAKEN[1][2] == 1, "mailbox: takes the first letter's gold")
-check(not coin._enabled, "mailbox: the button waits while it works")
+check(not coin._enabled and coin._shown, "mailbox: the button waits while it works, greyed, still there")
 runUntil(now + 0.5)
 check(#TAKEN == 1, "mailbox: waits for the server's answer")
 MAIL[1].money = 0; fire("MAIL_INBOX_UPDATE"); runUntil(now + 0.2)
 check(#TAKEN == 2 and TAKEN[2][2] == 5, "mailbox: then the next gold, past cash on delivery and GM mail")
 PENDING = true; MAIL[5].money = 0; fire("MAIL_INBOX_UPDATE"); runUntil(now + 0.5)
 PENDING = false; runUntil(now + 0.2)
-check(#TAKEN == 2 and coin._enabled == false, "mailbox: done when no gold is left (nothing to take, button off)")
+check(#TAKEN == 2 and not coin._shown, "mailbox: done when no gold is left (nothing to take, button hidden)")
 -- Open All, items by hand.
 TakeInboxItem(2, 1); MAIL[2].items = {}
 -- Bags full: Open All stops; a word about the items left.

@@ -4,7 +4,8 @@
 --   goldButton     a Take Gold button (UIPanelButtonTemplate, as Open All) at the right of the band
 --                  above the letters, that takes only gold, letter by letter. Unlike Open All it
 --                  keeps going with full bags. Beside Open All there is no room: the page buttons
---                  sit at its height.
+--                  sit at its height. Shown only while a letter has gold to take (or while it is
+--                  taking some, greyed out): an empty, greyed button looked broken.
 --   waiting        "gold waiting" text left of it (hidden while InboxTooMuchMail shows)
 --   bagsFull       a chat note when Open All stops on full bags with items left
 --   summary        one chat line on MAIL_CLOSED listing gold and items taken this visit
@@ -112,7 +113,8 @@ end
 local function updateControls()
     if not (goldButton and waitingText) then return end
     local money = inbox()
-    goldButton:SetShown(module.enabled and module.db.goldButton)
+    -- Only while there is gold to take, or while taking it (greyed, so it doesn't vanish mid-run).
+    goldButton:SetShown(module.enabled and module.db.goldButton and (money > 0 or taking))
     local usable = money > 0 and not taking and not openAllBusy()
     goldButton:SetEnabled(usable)
     -- InboxTooMuchMail uses the same spot above the letters; it takes precedence.
