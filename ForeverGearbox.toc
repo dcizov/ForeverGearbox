@@ -74,6 +74,7 @@ Modules\Professions\LevelingPlan.lua
 Modules\Professions\LevelingTrip.lua
 Modules\Professions\LevelingAuction.lua
 Modules\Professions\LevelingPanel.lua
+Modules\Professions\GatherSkill.lua
 
 Modules\Map\ButtonBag.lua
 Modules\Map\InstanceLimit.lua

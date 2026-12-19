@@ -24,6 +24,23 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Gathering Skill (new module, Professions)
+- `GearboxGatherSkill`, on: under a herb's or vein's name in the world tooltip, "Herbalism 150
+  (yours: 132)", colored red below the level, then orange, yellow (+25), green (+50), gray
+  (+100); gray without the profession. Tooltips through TooltipPostCall for
+  Enum.TooltipDataType.Object; skill from GetProfessionInfoBySkillLineID (182, 186) plus
+  skillModifier.
+- No client table links node names to skill: the nodes are the server's, and the Lock table has
+  levels without names. So: Classic's nodes by English name, each level checked to be one of
+  Forever's herbalism/mining lock levels (Lock, build 1.60.1.71542); Forever's own levels (herbs
+  25, 75, 130, 140, 215; mining 25, 50, 100, 300, 310) are learned from the game's refusal
+  ("Requires Herbalism 215", ERR_USE_LOCKED_WITH_SPELL_KNOWN_SI read at runtime, English fallback)
+  within 10 s of that object's tooltip, kept account-wide in ForeverGearboxDB.gatherSkills.
+  Other client languages: learned nodes only.
+- Not verified in game: that world-object tooltips come as TooltipDataType.Object with the name on
+  line 1, that the game doesn't already add a skill line of its own, and the refusal's wording.
+  New file in the .toc: full client restart.
+
 ### 2026-12-19: Execute Icon (new module, Interface)
 - `GearboxExecute`, off by default (class specific): the finishing blow's icon (Execute, Hammer of
   Wrath, Shadowburn, Shadow Word: Death, Ferocious Bite, Eviscerate) while its hit would kill the

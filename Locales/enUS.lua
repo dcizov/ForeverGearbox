@@ -79,6 +79,12 @@ L.PETFOOD_NONE = "You have no food your pet eats."
 L.REAGENTS_TITLE = "Reagent Counts"
 L.REAGENTS_DESC = "Show how many of each reagent you have in recipe tooltips."
 L.REAGENTS_CAN_MAKE = "You can make %d."
+L.GATHER_TITLE = "Gathering Skill"
+L.GATHER_DESC = "Show under a herb or mineral vein how much Herbalism or Mining it needs, colored by how likely it is to raise your skill."
+L.GATHER_HERBALISM = "Herbalism"
+L.GATHER_MINING = "Mining"
+L.GATHER_LINE = "%s %d"
+L.GATHER_LINE_YOURS = "%s %d (yours: %d)"
 
 -- Leave Channel
 L.LEAVECHAN_TITLE = "Leave Channel"
