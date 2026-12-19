@@ -144,11 +144,15 @@ local function isTank(unit)
 end
 
 -- The group member or pet (not the player) securely tanking `mob`, asked of each through the
--- threat API, since the mob's own target may be secret.
+-- threat API, else by the mob's target where that is readable: the threat of a pet (yours too)
+-- can be nil or secret while it is the one being hit, and before your first hit you aren't on
+-- the mob's list either, so the plate would keep Blizzard's red.
 local function otherTank(mob)
     local function holds(unit)
-        return known(UnitExists(unit)) and not known(UnitIsUnit(unit, "player"))
-            and known(UnitThreatSituation(unit, mob)) == 3
+        if not known(UnitExists(unit)) or known(UnitIsUnit(unit, "player")) then return false end
+        local status = known(UnitThreatSituation(unit, mob))
+        if status ~= nil then return status == 3 end
+        return known(UnitIsUnit(mob .. "target", unit)) == true
     end
     if IsInRaid() then
         for i = 1, GetNumGroupMembers() do

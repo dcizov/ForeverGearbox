@@ -72,6 +72,20 @@ function UnitClass() return "Hunter", "HUNTER" end
 TAPPED = true; BLIZZ = { 0.9, 0.9, 0.9 }; CompactUnitFrame_UpdateHealthColor(PLATE)
 check(PLATE.healthBar._sbc[1] == 0.9, "threat plates: a tapped mob keeps Blizzard's gray")
 TAPPED = false; BLIZZ = { 1, 0, 0 }
+-- Your pet fighting it before your first hit: you're not on its list and the pet's threat is
+-- unreadable, but the mob targets the pet, so it's someone else holding it.
+do
+  local hiddenPet = {}; SECRET[hiddenPet] = true
+  local oldIsUnit = UnitIsUnit
+  function UnitIsUnit(a, b) if a == "nameplate1target" then return b == "pet" end return oldIsUnit(a, b) end
+  TSIT = { ["pet>nameplate1"] = hiddenPet }; COMBAT = true; THREAT.pet = {}
+  function GetNumSubgroupMembers() return 0 end
+  fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+  check(shows("dpsNoaggro"), "threat plates: a mob on your pet before you hit it, the safe color")
+  UnitIsUnit = oldIsUnit; THREAT.pet = nil
+  CompactUnitFrame_UpdateHealthColor(PLATE)
+  check(not shows("dpsNoaggro"), "threat plates: nobody's on it, no safe color")
+end
 -- Out of combat and not on the list: left alone, Blizzard's color back.
 TSIT = {}; COMBAT = false; CompactUnitFrame_UpdateHealthColor(PLATE)
 check(PLATE.healthBar._sbc[1] == 1 and PLATE.healthBar._sbc[2] == 0, "threat plates: a mob not fighting you keeps Blizzard's color")

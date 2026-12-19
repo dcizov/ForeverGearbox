@@ -24,6 +24,13 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Threat Plates: a mob on your pet is blue before your first hit
+- Seen in game: a mob fighting the hunter's pet kept Blizzard's red until the player attacked it.
+  Before your first hit you aren't on its threat list, and the pet's threat situation was not
+  recognised (nil or secret), so nobody counted as holding it. Now a group member or pet whose
+  threat can't be read counts as holding the mob when the mob is targeting it (`<plate>target`,
+  where readable). Not verified in game yet.
+
 ### 2026-12-19: Profession Leveling: fewer buttons, names kept; Cast Bar timer fits the bar
 - Seen in game: "Auctioneer Tricket (auction house)" beside the auction house icon. A stop now
   reads as its place's name; the icon says what kind of place (trainer stops too). The map pin's
