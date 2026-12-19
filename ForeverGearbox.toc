@@ -80,6 +80,7 @@ Modules\Map\InstanceLimit.lua
 Modules\Units\ThreatPlates.lua
 Modules\Units\PetFood.lua
 Modules\Units\FiveSecondRule.lua
+Modules\Units\ManaCost.lua
 
 # Settings pages in Blizzard's Options: after every module has registered
 Core\Settings.lua

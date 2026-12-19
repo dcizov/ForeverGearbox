@@ -24,6 +24,18 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Mana Cost Preview (new module, Units)
+- `GearboxManaCost`, off by default like Five Second Rule (mana classes only). Shades on the
+  player frame's mana bar the part a spell will use: while it is cast, and (option Spells Under
+  the Mouse, on) while a spell's tooltip is shown on GameTooltip (action bars, spellbook). Red
+  over the whole fill when the mana isn't enough. Flat mana costs only; channels pay as they
+  start, so they aren't previewed.
+- Our own overlay on PlayerFrame_GetManaBar(), one level below Five Second Rule's spark; the bar
+  itself is never touched. UnitPower can be secret (SecretWhenUnitPowerRestricted): then nothing
+  is drawn. Spell tooltips through Host's TooltipPostCall (Enum.TooltipDataType.Spell); GameTooltip's
+  OnHide ends the hover preview.
+- New file in the .toc: needs a full client restart. Not verified in game.
+
 ### 2026-12-19: Cast Bar: Crafts Left
 - New option Crafts Left (on by default): while crafting several in a row, "12 left · 0:36"
   above the cast bar (above the spell name with Simple Style), counting down each craft. Our own

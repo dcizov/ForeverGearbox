@@ -37,7 +37,7 @@ counts on alts and in the mail).
 | Professions | Reagent Counts | How many of each reagent you have, in recipe tooltips. |
 | Map | Button Bag, Instance Limit | Minimap addon buttons in one bag; dungeon entries against the hourly limit. |
 | Nameplates | Threat Plates | Enemy nameplates colored by your threat. |
-| Units | Pet Food, Five Second Rule | Feed the pet from its happiness icon; mana regeneration timer on the mana bar. |
+| Units | Pet Food, Five Second Rule, Mana Cost Preview | Feed the pet from its happiness icon; mana regeneration timer on the mana bar; the mana a spell will use shaded on the mana bar. |
 
 ## UI outline
 - **Settings:** Blizzard's Options window (Esc > Options > AddOns > ForeverGearbox, `/fgb`). A short

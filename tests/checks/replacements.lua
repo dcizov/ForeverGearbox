@@ -113,6 +113,36 @@ fsr._children[1]._shown = false; fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g",
 check(not fsr._children[1]._shown, "five second rule: nothing for a free spell")
 POWER = 2; fire("UNIT_DISPLAYPOWER", "player"); check(fsr._alpha == 0, "five second rule: hidden off mana")
 
+-- Mana cost preview
+mc = GB.modules.GearboxManaCost
+check(mc and mc.category == "units" and option(mc, "hover"), "mana cost: registered with its option")
+MANA_NOW, MANA_MAX = 500, 1000
+function UnitPower() return MANA_NOW end
+function UnitPowerMax() return MANA_MAX end
+POWER = 0; enable(mc)
+mcFrame = find(function(f) return f._parent == mana and f ~= fsr end)
+fire("UNIT_SPELLCAST_START", "player", "g", 2643)
+mcFrame = mcFrame or find(function(f) return f._parent == mana and f ~= fsr end)
+local shade = mcFrame and mcFrame._children[1]
+check(shade and shade._shown and math.abs(shade._w - 100) < 1e-6 and shade._point[4] == 400,
+  "mana cost: the 100 mana a cast uses shaded at the end of the fill")
+MANA_NOW = 50; fire("UNIT_POWER_FREQUENT", "player")
+check(shade._shown and shade._point[4] == 0 and math.abs(shade._w - 50) < 1e-6 and shade._vertex[2] < 0.5,
+  "mana cost: not enough mana turns the whole fill red")
+fire("UNIT_SPELLCAST_STOP", "player")
+check(not shade._shown, "mana cost: gone when the cast ends")
+MANA_NOW = 500; Enum.TooltipDataType.Spell = Enum.TooltipDataType.Spell or 1
+ns.ManaCost.Spell(GameTooltip, { id = 2643 })
+check(shade._shown, "mana cost: a spell tooltip previews it")
+ns.ManaCost.Hide(); check(not shade._shown, "mana cost: gone with the tooltip")
+ns.ManaCost.Spell(GameTooltip, { id = 75 }); check(not shade._shown, "mana cost: nothing for a free spell")
+ns.SetOption(mc, "hover", false); ns.ManaCost.Spell(GameTooltip, { id = 2643 })
+check(not shade._shown, "mana cost: no hover preview with the option off")
+ns.SetOption(mc, "hover", true)
+POWER = 2; fire("UNIT_SPELLCAST_START", "player", "g", 2643); check(not shade._shown, "mana cost: nothing off mana")
+POWER = 0; fire("UNIT_SPELLCAST_START", "player", "g", 2643); disable(mc)
+check(not shade._shown and not mcFrame._shown, "mana cost: off hides it")
+
 -- Interrupt alert
 ia = EDITREG.ExtrasInterruptAlert
 check(ia and ia.frame and ia.apply and ia.sample, "interrupt alert: in Edit Mode")

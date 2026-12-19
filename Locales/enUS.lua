@@ -104,6 +104,10 @@ L.CASTBAR_CRAFTS_LEFT_FORMAT = "%d left · %d:%02d"
 -- Five Second Rule
 L.FIVESEC_TITLE = "Five Second Rule"
 L.FIVESEC_DESC = "Show on your mana bar when mana regeneration returns after casting."
+L.MANACOST_TITLE = "Mana Cost Preview"
+L.MANACOST_DESC = "Shade on your mana bar how much mana the spell you're casting will use, in red when you don't have enough."
+L.MANACOST_HOVER = "Spells Under the Mouse"
+L.MANACOST_HOVER_DESC = "Also show the cost of a spell while you point at it on your action bars or in the spellbook."
 
 -- Interrupt Alert
 L.INTERRUPT_TITLE = "Interrupt Alert"
