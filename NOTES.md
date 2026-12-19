@@ -24,6 +24,24 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Review of DoT Kill Prediction, Troubleshooting Log, Minimap Button
+- DoT Kill Prediction: a recast while auras are hidden (in combat) added a second entry beside the
+  one read from its aura before combat, so the tint and skull counted that DoT twice (skull too
+  early). A recast now replaces every entry of that spell. Out of combat a channel's own aura
+  (Drain Life) was counted on top of the channel: skipped now.
+- The skull window's HIGH strata was set at creation, then the holder's SetFrameStrata in attach
+  (which its children take on) put it back under the target frame's art: set after it now.
+- UNIT_SPELLCAST_SENT names were kept per cast GUID and never dropped for casts that didn't land:
+  only the last one is kept. The update loop no longer makes two tables per tick (10 Hz).
+- Kit.Timed built its "module: what" label per call while timing; the Troubleshooting Log keeps
+  timing on all session, so labels are made once per pair now.
+- Texts said "shade" and "beside" for the nameplate: now the purple tint, where the skull sits,
+  and how to read it (the purple reaching the start of the bar means the DoTs kill alone).
+- Looked at, left as is: Minimap Button (own frame on Minimap, nothing protected); loot feed rows
+  take the mouse out of combat for the Loot History click (click-through in combat stays); the log
+  calls in Execute Icon, Mana Cost Preview (cast-time spells only: instant casts fire no START),
+  Threat Plates, Instance Limit and Gathering Skill run only while the log is on.
+
 ### 2026-12-19: Minimap Button; Loot History from the loot feed
 - New module GearboxMinimapButton (Interface, on by default; new file: full client restart): a
   gear button on the minimap edge, dragged around it (angle); left-click the settings, right-click

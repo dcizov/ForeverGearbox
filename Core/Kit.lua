@@ -163,10 +163,28 @@ local function closeFrame()
     frameAt, frameMs, frameTop, frameTopMs = nil, 0, nil, 0
 end
 
+-- "<module's name>: <what>", made once per pair (timing may run all session with the
+-- Troubleshooting Log).
+local timedKeys = setmetatable({}, { __mode = "k" })
+local function timedKey(module, what)
+    local m = module or timedKeys
+    local keys = timedKeys[m]
+    if not keys then
+        keys = {}
+        timedKeys[m] = keys
+    end
+    local key = keys[what]
+    if not key then
+        key = tostring(module and module.name or "?") .. ": " .. tostring(what)
+        keys[what] = key
+    end
+    return key
+end
+
 -- fn(...) timed under "<module's name>: <what>" (the name built only while timing: no garbage off).
 function Kit.Timed(module, what, fn, ...)
     if not perf then return fn(...) end
-    local key = tostring(module and module.name or "?") .. ": " .. tostring(what)
+    local key = timedKey(module, what)
     depth = depth + 1
     local start = debugprofilestop()
     local a, b, c = fn(...)

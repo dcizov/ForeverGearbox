@@ -189,6 +189,28 @@ check(DK.Left() == 0 and not d.holder._shown, "dotkill: nothing on a friendly ta
 function UnitCanAttack() return true end
 fire("PLAYER_TARGET_CHANGED")
 
+-- Review fixes: a recast while auras are hidden replaces the running DoT (not added twice); an aura
+-- that is the channel isn't counted again; the skull stays above the target frame's art.
+local keepS = C_Secrets
+TAURAS = { { spellId = 172, auraInstanceID = 60, duration = 12, expirationTime = now + 12 } }
+fire("PLAYER_TARGET_CHANGED")
+local before = DK.Left()
+C_Secrets = { ShouldAurasBeSecret = function() return true end }
+fire("UNIT_SPELLCAST_SENT", "player", "", "r1", 172)
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "r1", 172)
+check(math.abs(DK.Left() - before) < 1e-6, "dotkill: a recast in combat replaces the running DoT, not doubles it (" .. DK.Left() .. ")")
+C_Secrets = keepS
+check(d.window._strata == "HIGH", "dotkill: the skull window is set HIGH when placed, after the holder")
+local keepCh = UnitChannelInfo
+function UnitChannelInfo() return "Mind Flay", "", 1, now * 1000, (now + 3) * 1000, false, false, 15407 end
+TAURAS = {}; fire("PLAYER_TARGET_CHANGED")
+fire("UNIT_SPELLCAST_CHANNEL_START", "player")
+TAURAS = { { spellId = 15407, auraInstanceID = 61, duration = 3, expirationTime = now + 3 } }
+fire("UNIT_AURA", "target")
+check(math.abs(DK.Left() - 30) < 1e-6, "dotkill: a channel's own aura isn't counted on top of it (" .. DK.Left() .. ")")
+fire("UNIT_SPELLCAST_CHANNEL_STOP", "player")
+UnitChannelInfo = keepCh
+
 -- Turned off for the target frame: only plates (none here).
 ns.SetOption(dk, "targetFrame", false)
 function UnitGUID(u) if u == "target" then return "Creature-1" end return oldGUID(u) end

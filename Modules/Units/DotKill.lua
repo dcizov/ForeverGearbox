@@ -88,7 +88,7 @@ local TICK_FORM = { [18265] = 3, [18879] = 3, [18880] = 3, [18881] = 3, -- Sipho
     [403677] = 1, [403685] = 1, [403686] = 1, [403687] = 1, [403688] = 1, [403689] = 1 }
 local SKULL_FRAME, SKULL_PLATE = 26, 22
 local TINT = { 0.78, 0.45, 1, 0.55 } -- light purple
-local sentTo = {} -- castGUID -> target name from UNIT_SPELLCAST_SENT
+local sentGUID, sentName -- the last cast UNIT_SPELLCAST_SENT named, and its target name
 
 local tracked = {}   -- auraInstanceID (or "cast:"..name) -> { name, id, dot, direct, applied, duration, expires }
 local targetGUID
@@ -277,7 +277,8 @@ local function scanAuras()
             and Kit.IsNumber(expires) then
             local name = C_Spell.GetSpellName(id)
             local dot, direct = parse(C_Spell.GetSpellDescription(id), duration, id)
-            if dot and dot > 0 and Kit.IsText(name, true) then
+            local channelled = tracked.channel and tracked.channel.name == name
+            if dot and dot > 0 and Kit.IsText(name, true) and not channelled then
                 seen[key] = true
                 module.db.durations[name] = duration
                 tracked["cast:" .. name] = nil -- the aura itself is readable after all
@@ -306,15 +307,14 @@ end
 -- A DoT cast while its aura can't be read: timed from the cast with the duration seen before.
 -- Whether a cast went to the target: the name UNIT_SPELLCAST_SENT gave, where readable.
 local function atTarget(castGUID)
-    local name = castGUID and sentTo[castGUID]
-    if castGUID then sentTo[castGUID] = nil end
+    local name = castGUID ~= nil and castGUID == sentGUID and sentName or nil
     if not Kit.IsText(name, true) then return true end
     local target = UnitName("target")
     return not Kit.IsText(target, true) or name == target
 end
 
 local function onSent(_, _, targetName, castGUID)
-    if Kit.IsReadable(castGUID) and castGUID then sentTo[castGUID] = targetName end
+    if Kit.IsReadable(castGUID) and castGUID then sentGUID, sentName = castGUID, targetName end
 end
 
 local function onCast(_, _, castGUID, spellID)
@@ -328,7 +328,13 @@ local function onCast(_, _, castGUID, spellID)
     local dot, direct = parse(C_Spell.GetSpellDescription(spellID), duration, spellID)
     if not dot then return end
     local key, now = "cast:" .. name, GetTime()
-    if tracked[key] then credit(tracked[key], now) end
+    -- A recast replaces what ran of that spell, whether it was read from its aura or timed.
+    for k, entry in pairs(tracked) do
+        if entry.name == name and k ~= "channel" then
+            credit(entry, now)
+            tracked[k] = nil
+        end
+    end
     tracked[key] = { name = name, id = spellID, dot = dot, direct = direct, applied = now, duration = duration,
         expires = now + duration }
     logDot(tracked[key], "cast")
@@ -410,6 +416,7 @@ local function attach(d, healthBar, size, plate)
     local fill = healthBar:GetStatusBarTexture()
     d.holder:SetFrameStrata(healthBar:GetFrameStrata())
     d.holder:SetFrameLevel(healthBar:GetFrameLevel() + 5)
+    d.window:SetFrameStrata("HIGH") -- after the holder's, which its children take on
     d.holder:ClearAllPoints()
     d.holder:SetAllPoints(healthBar)
     d.shade:ClearAllPoints()
@@ -463,6 +470,9 @@ local function plateHealthBar()
     if bar and not (bar.IsForbidden and bar:IsForbidden()) and bar:IsVisible() then return bar end
 end
 
+local KINDS = { "frame", "plate" }
+local bars = {} -- reused each update
+
 local testUntil
 local function update()
     if ticker then ticker:SetShown(next(tracked) ~= nil) end -- hidden: no OnUpdate while idle
@@ -486,8 +496,9 @@ local function update()
         hide(displays.frame); hide(displays.plate)
         return
     end
-    local bars = { frame = module.db.targetFrame and targetHealthBar(), plate = module.db.plates and plateHealthBar() }
-    for kind in pairs({ frame = true, plate = true }) do
+    bars.frame = module.db.targetFrame and targetHealthBar() or nil
+    bars.plate = module.db.plates and plateHealthBar() or nil
+    for _, kind in ipairs(KINDS) do
         local hb = bars[kind]
         if hb then
             displays[kind] = displays[kind] or newDisplay()
@@ -522,9 +533,9 @@ testUntil = 0
 local function test()
     if not module.enabled then return ns.Refuse(L.DOTKILL_OFF) end
     if not UnitExists("target") then return ns.Say(module, L.DOTKILL_TEST_NONE) end
-    local bars = { frame = module.db.targetFrame and targetHealthBar(), plate = module.db.plates and plateHealthBar() }
+    local found = { frame = module.db.targetFrame and targetHealthBar(), plate = module.db.plates and plateHealthBar() }
     local any = false
-    for kind, hb in pairs(bars) do
+    for kind, hb in pairs(found) do
         if hb then
             displays[kind] = displays[kind] or newDisplay()
             displays[kind].bar = nil
@@ -580,7 +591,7 @@ end
 
 module.OnDisable = function()
     if ticker then ticker:SetScript("OnUpdate", nil); ticker:Hide() end
-    wipe(sentTo)
+    sentGUID, sentName = nil, nil
     wipe(tracked); wipe(fight); wipe(dirty); outcome = nil
     hide(displays.frame); hide(displays.plate)
 end

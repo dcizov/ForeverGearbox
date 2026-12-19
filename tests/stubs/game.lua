@@ -188,6 +188,7 @@ function mock(name)
     elseif k == "GetPushedTexture" or k == "CreateAnimationGroup" or k == "CreateAnimation" then f = function() return mock() end
     elseif k == "SetGradient" then f = function(s, o, a, b) s._grad = { o, a, b } end
     elseif k == "SetOffset" then f = function(s, x, y) s._offset = { x, y } end
+    elseif k == "SetFrameStrata" then f = function(s, v) s._strata = v end
     elseif k == "SetVertexColor" then f = function(s, r, g, b, a) s._vertex = { r, g, b, a } end
     elseif k == "SetWidth" then f = function(s, v) s._w = v end
     elseif k == "SetScale" then f = function(s, v) s._scale = v end
