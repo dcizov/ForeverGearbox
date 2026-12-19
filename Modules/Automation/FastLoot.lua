@@ -46,7 +46,7 @@ if not module then
 end
 
 module.title = L.FASTLOOT_TITLE
-module.category = "automation"
+module.category = "items"
 
 module.options = {
     { key = "speed", name = L.FASTLOOT_SPEED, description = L.FASTLOOT_SPEED_DESC,

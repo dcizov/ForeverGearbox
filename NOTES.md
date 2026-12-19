@@ -24,6 +24,157 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Minimap Button; Loot History from the loot feed
+- New module GearboxMinimapButton (Interface, on by default; new file: full client restart): a
+  gear button on the minimap edge, dragged around it (angle); left-click the settings, right-click
+  Loot History. Named ForeverGearboxMinimapButton, so Button Bag collects it. The addon
+  compartment entry stays as it was (Stockpile's window takes it over while Stockpile is on).
+- Loot Feed rows: left-click opens Loot History, the tooltip says so; rows now take the mouse out
+  of combat even without a link or dismiss (still click-through in combat).
+
+### 2026-12-19: Every chat command also has a button
+- Already had one: /stockpile (Stockpile), /loot (Loot Feed: Loot History, Open), /instances
+  (Instance Limit: List), /cooldowns (Profession Cooldowns: List).
+- Added: DoT Kill Prediction "Show the Skull: Test" (/dotkill test), Threat Plates "Why This
+  Color: Explain" (/threatplates why), Troubleshooting Log "Profile: Start / Report" (/fgb profile,
+  now ns.Profile).
+- The first page's Chat Commands list had 5 of 8: /cooldowns, /dotkill test and /fgb profile
+  added; /threatplates mentions "why".
+
+### 2026-12-19: Troubleshooting Log, for the whole addon
+- New module GearboxTroubleshoot (Interface page, off by default; new file: full client restart).
+  On: ForeverGearboxDB.troubleshoot["Name-Realm"], one log per character (own characters only),
+  carried on across /reload and logins (entries carry a session number; class, race and level
+  refreshed at each), so playing several classes leaves a log for each; the /fgb profile timing runs and is saved at logout or /reload (each module's calls,
+  total, longest, calls over 5 ms; startup). Off, or off at login: nothing noted, log deleted,
+  the profile stopped if the log started it. /fgb profile still works beside it.
+- Kit.Log(module, list, entry) (last 80, stamped with time and combat) and Kit.LogCount; no-ops
+  while off. What modules note:
+  - DoT Kill Prediction (replaces its own `record` option): DoTs tracked with their estimate;
+    each fight's outcome (mob name, never a player's; the most DoT damage left shown; died,
+    survived or switched); learned ratios; aura reads and hit amounts counted readable/hidden.
+  - Execute Icon: each finisher cast, its estimate, whether the target was dead 0.5 s later;
+    learned ratios.
+- Found in game (the saved error log, session at 12:17): the first recorder measured the skull bar
+  (GetRight on its fill) to log "lethal": "Can't measure restricted regions ... Lua Taint:
+  ForeverGearbox", 600 times, the game's "too many errors in your UI" message. A region laid out
+  from secret values can't be measured by addons. The error also cut show() short before it set
+  the bars, so with the recorder on the skull never drew. No skull or icon state is logged now;
+  a check makes measuring raise and expects the bars drawn.
+  - Mana Cost Preview: each finished cast's predicted cost and the mana it took 0.2 s after.
+  - Threat Plates: on each target change in combat, the /threatplates why inputs ("secret" where
+    hidden) and the state chosen.
+  - Instance Limit: the scope it learned. Gathering Skill: each node it learned.
+- Left out: Lua errors (the game passes ours to its error handler, which error addons collect).
+
+### 2026-12-19: DoT Kill Prediction for every class
+- Data/DotDurations.lua kept heals over time (Renew, Rejuvenation, Riptide), mana drains (Drain
+  Mana, Viper Sting) and Hellfire, which the module would have counted as damage: the generator
+  now also reads SpellEffect and keeps only an aura on the enemy target (ImplicitTarget 6) that
+  deals periodic damage or drains health (EffectAura 3 or 53). 268 -> 186 spells: warlock, priest,
+  druid, hunter, mage, rogue, warrior, shaman, paladin (Holy Fire) DoTs.
+- Only an enemy target is tracked (UnitCanAttack: never secret): a friendly one got the tint from
+  a heal over time. With no target, a cast no longer counts (nil == nil before).
+- The recorder is in the module, so it works for any class that has it on. Not checked in game
+  except on a warlock: Arcane Missiles (its damage is a triggered spell) and finishers whose length
+  depends on combo points (Rupture) aren't in the data; projectile DoTs (Serpent Sting) start a
+  little after the cast.
+
+### 2026-12-19: Mana Cost Preview looks like DoT Kill Prediction
+- Same shape for "the part of the bar that is about to go": a 55 % tint with a 2 px white edge
+  where it starts; a colour each (mana pale blue-white, DoTs purple). Was white at 35 %, no edge.
+  Not enough mana: still red over the whole fill, no edge.
+
+### 2026-12-19: DoT Kill Prediction recorder is the player's choice
+- Option Record for Troubleshooting (advanced, off by default). Off, or off at login: nothing is
+  recorded and ForeverGearboxDB.dotProbe is deleted. Kept as a feature, not temporary.
+
+### 2026-12-19: DoT Kill Prediction: recorder results; skull layering, /dotkill test
+- Recorder, warlock, 10 DoTs over a few fights: UNIT_COMBAT hit amounts secret 50 of 50 (as the
+  docs say: confirming DoTs by their ticks is off); auras hidden 23 of 23 reads in combat, readable
+  9 of 9 out of it (all DoTs were timed from casts, as built for). Learned: Corruption 0.833
+  (weight 6), Immolate 0.981 (weight 2).
+- Seen in game: the tint shows (on a nameplate addon's plates too); the skull never showed. Unknown whether
+  the DoTs ever reached lethal. The skull window is now strata HIGH (a kill icon there can end up
+  hidden under Blizzard's target frame art), the recorder counts each update's skull state from
+  layout (fill's right edge at the window's: lethal; or unreadable), and /dotkill test shows the
+  skull in full on the target for 5 s to check where it sits.
+
+### 2026-12-19: DoT Kill Prediction recorder (temporary)
+- ForeverGearboxDB.dotProbe, fresh each session, nothing shown in game: aura reads allowed or
+  hidden (in and out of combat), UNIT_COMBAT hits on the target while DoTs are tracked (action,
+  flag, school, amount or "secret"; a secret is never stored), and each DoT tracked (name; aura,
+  cast or channel; start; duration). Last 80 of each. To read after a /reload: whether hit amounts
+  are readable on Forever (docs: SecretValue) before confirming DoTs by their first tick. Remove it
+  once that is known.
+
+### 2026-12-19: DoT Kill Prediction made easier to read and harder to fool; Cast Bar name left
+- Seen in game (warlock, a nameplate addon's plates): it works, but the black shade was hard to see on the
+  red bar and the skull was small, left of the plate over Questie's quest icon. Now: light purple
+  tint (0.78, 0.45, 1, 0.55) with a 2 px white edge where the DoT damage starts; skull 26 px beside
+  the target frame (left), 22 px above the right end of a nameplate; Skull Size (advanced, 60-200 %).
+- Findings: enemy auras are secret in
+  combat and reading them raises (our timing from casts is the in-combat path);
+  casts go to the mob UNIT_SPELLCAST_SENT names, not always the target (focus/mouseover macros,
+  the game's Mouseover Cast), so a cast whose sent name isn't the target's is left out; damage
+  channels (Drain Life, Drain Soul, Mind Flay) count while channelled, by UnitChannelInfo's times;
+  reversed health bars get the tint from their other end; the update loop's frame hides while
+  nothing is tracked (no OnUpdate cost when idle).
+- Left out for now (ideas there, more work): confirming a DoT by its first tick (UNIT_COMBAT;
+  documented as a secret amount here), immunity per creature type, Bane of
+  Agony's back-loaded ticks, stacking DoTs, debuffs that raise DoT damage, party DoTs, drawing on
+  a nameplate addon's own bars (there the nameplate part may not show; the target frame does).
+- Cast Bar: the simplified name is left-aligned (starts where the fill starts, never runs into the
+  timer; TIMER_ROOM 40 px kept free) at 11 px, outlined, for reading over the bright fill.
+
+### 2026-12-19: DoT Kill Prediction (new module, Combat); Cast Bar name larger
+- `GearboxDotKill`, on, every class: the damage your DoTs on the target will still do, shaded
+  (black 55 %) on the end of the target frame's and the target nameplate's health fill, and a
+  skull left of the bar while it is at least the target's health. Options: target frame, plates.
+- DoTs: any HARMFUL|PLAYER aura on the target whose description has a number equal to the aura's
+  duration: the number before it is the damage over time, one more before it an initial hit;
+  percentages skipped. Language-neutral; Siphon Life per tick (every 3 s). Forever renames Curse
+  of Agony to Bane of Agony (back-loaded: the linear estimate errs low).
+- Health secret: reverse-filled StatusBar over the health fill (max = health, value = damage
+  left) and Execute Icon's clipped skull bar. Ours, anchored to Blizzard's bars; nothing set on
+  theirs; IsForbidden checked.
+- Learning: Kit.MeterTotals (moved from Execute Icon with Kit.BlendRatio) after combat, per spell
+  name, per character: each aura's share that ran while watched, plus its initial hit; an aura lost
+  from sight before it ended (target changed) keeps its spell out of that fight.
+- Auras restricted (C_Secrets.ShouldAurasBeSecret; a read then raises and names us, as Buff
+  Reminder found; enemy auras are expected hidden in combat): nothing is read. A DoT cast then is
+  timed from the cast at the current target, its duration from Data/DotDurations.lua (generated by
+  tools/gen_dot_durations.py from SkillLineAbility, Spell, SpellMisc, SpellDuration: 268 player
+  spells whose description has "$o.. over $d" or "every $t.. $d"), else the one its aura showed
+  before (module.db.durations). The target dying ends them (what ran counts toward learning).
+- Cast Bar: the simplified spell name is GameFontHighlight (12) instead of
+  SystemFont_Shadow_Small; the timer inside stays at most 10.
+- Not verified in game: aura fields readable in combat on Forever, descriptions rendering the
+  duration as a plain number ("12 sec"), the shade lining up with the target frame's fill, the
+  plate's healthBar field, the skull texture path.
+
+### 2026-12-19: Settings regrouped and trimmed
+- Groups are now Character, Chat, Combat, Dungeons & Groups (`groups`), Interface, Items,
+  Professions (was 10, three with one or two modules). Moved: Threat Plates, Execute Icon,
+  Interrupt Alert, Mana Cost Preview, Five Second Rule -> Combat; Instance Limit, Loot Method
+  Warning, Auto Need -> Dungeons & Groups; Pet Food, Track Quests by Level -> Character; Button
+  Bag -> Interface; Instant Loot -> Items. Only `category` changed: module IDs and settings stay;
+  files stay in their folders (a folder no longer names the group).
+- On by default now: Mana Cost Preview, Five Second Rule, Pet Food, Execute Icon. IsAvailable
+  keeps each idle for other classes; a player who turned one off keeps it off (only unset
+  settings follow the default). Ammo Count stays off (no class gate), Best Spell Rank and Trinkets
+  too (they change bars or put one on screen).
+- Instance Limit: cap, window and scope are advanced. The scope is learned: turned away while some
+  dungeon is full for the account but none for this character alone -> account; a new copy
+  entered while the account had already filled that dungeon -> character; said once in chat.
+  Both assume the cap setting is right. A List in Chat button (= /instances) on its page.
+- Profession Cooldowns: /cooldowns and a List in Chat button: every known cooldown, ready or the
+  time left.
+- Advanced now: Ammo Count's colors, which sound, when to play it, show space, buy-to, amount and
+  chat; Buff Reminder's Running Out and Dismiss For. Righteous Fury's checkbox shows for paladins
+  only.
+- Not verified in game: the pages as they now look.
+
 ### 2026-12-19: Loot Method Warning (new module, Items)
 - `GearboxLootMethod`, on: a red chat line (and the raid warning sound, option `sound`) when a
   group someone else leads uses free-for-all, or master loot by someone else (option `master`).

@@ -20,7 +20,7 @@ if not module then
 end
 
 module.title = L.AUTONEED_TITLE
-module.category = "automation"
+module.category = "groups"
 
 module.options = { Kit.Options.Chat(L.AUTONEED_CHAT_DESC) }
 

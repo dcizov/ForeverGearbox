@@ -4,13 +4,14 @@
 -- frame and setting it from here would taint Edit Mode.
 --
 -- Settings:
---   simplify      hides the name box (TextBorder) and puts the spell name just above the bar,
---                 centered in SystemFont_Shadow_Small: Blizzard's own small cast bar look
---                 (CastingBarMixin:SetLook, Shared/CastingBarFrame.lua, look "UIPARENT")
+--   simplify      hides the name box (TextBorder) and puts the spell name at the bar's top left in
+--                 white, outlined, NAME_SIZE (11): read at a glance over the bright fill, left so it
+--                 starts where the fill starts and never runs into the timer on the right
 --   ticks         a marker at each tick of a channelled spell (TICK_SPELLS), drawn with the
 --                 cast bar's own stage divider (ui-castingbar-empower-pip)
 --   timerOutline  cast timer (CastTimeText) outlined, at its own size (GameFontHighlightLarge)
---   timerInside   cast timer moved inside the bar's right edge, in small type (at most 10)
+--   timerInside   cast timer moved inside the bar's right edge, in small type (at most 10): the
+--                 name is the larger text, the timer the smaller
 --   craftsLeft    while crafting several in a row, "12 left · 0:36" above the bar (our own frame):
 --                 C_TradeSkillUI.GetRemainingRecasts() counts the crafts after the one being cast,
 --                 as Blizzard's crafting page reads it (Remaining + 1 is the batch,
@@ -84,6 +85,8 @@ local bar = PlayerCastingBarFrame
 local saved
 local markers = {} -- tick textures, created on demand and reused
 local INSIDE_SIZE = 10 -- the timer's largest size inside the bar
+local NAME_SIZE = 11   -- the simplified spell name
+local TIMER_ROOM = 40  -- px kept free for the timer at the bar's right
 
 -- Snapshot and replay of a region's anchors, used to restore Blizzard's layout.
 local function points(region)
@@ -261,10 +264,12 @@ local function applyLook()
     if bar.Text then
         if db.simplify then
             bar.Text:ClearAllPoints()
-            bar.Text:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 3)
-            bar.Text:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, 3)
-            bar.Text:SetJustifyH("CENTER")
-            bar.Text:SetFontObject("SystemFont_Shadow_Small")
+            bar.Text:SetPoint("TOPLEFT", bar, "TOPLEFT", 4, 3)
+            bar.Text:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -TIMER_ROOM, 3)
+            bar.Text:SetJustifyH("LEFT")
+            bar.Text:SetFontObject("GameFontHighlight")
+            local file = bar.Text:GetFont() or (saved.text and saved.text.font[1])
+            if file then bar.Text:SetFont(file, NAME_SIZE, "OUTLINE") end
         elseif saved.text then
             setFont(bar.Text, saved.text.font)
             setPoints(bar.Text, saved.text.points)

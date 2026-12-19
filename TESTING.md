@@ -25,8 +25,8 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   slowest frame and what was in it, frames over 5 ms, then the slowest calls with timers named by
   file and line ("Leveling: timer Leveling.lua:775"). No Lua error; in combat too.
 - [ ] **A1 Settings in Blizzard's Options.** `/fgb` opens Esc > Options at ForeverGearbox (Show
-  Advanced Options). Under it: Automation, Character, Chat, Interface, Items, Map, Nameplates,
-  Professions, Quests, Units. The ForeverGearbox page itself: a title, a line of intro and the chat
+  Advanced Options). Under it: Character, Chat, Combat, Dungeons & Groups, Interface, Items,
+  Professions. The ForeverGearbox page itself: a title, a line of intro and the chat
   commands; Other Addons is the last page, with Auctionator, QuestieDB and Syndicator. On a page each module is a header (hover: description),
   "Enabled" (hover: description and any notice), then its options, indented and greyed
   while the module is off. Try a checkbox, a dropdown (Ammo Count: Buy Up To, greyed while buying
@@ -58,7 +58,11 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
 
 ## C. Out in the world
 
-- [ ] **C6 Threat Plates.** In a fight the bar shows your threat. Options > AddOns > ForeverGearbox > Nameplates,
+- [ ] **C7 DoT Kill Prediction.** On a warlock, Corruption and Immolate on a mob: the end of the
+  target frame's and the nameplate's health bar turns dark for the damage still to come, shrinking
+  as they tick; a skull left of each bar once the DoTs will finish it. After a few fights the dark
+  part matches better (learned from the damage meter).
+- [ ] **C6 Threat Plates.** In a fight the bar shows your threat. Options > AddOns > ForeverGearbox > Combat,
   with Show Advanced Options on: under Enabled, nine color rows ("Tank: Aggro on you", ...) with a swatch each; a
   click opens the game's color picker and the plates change live, Cancel puts it back. Changing
   Starting Colors updates the swatches; the page's Defaults puts them all back. `/threatplates`
@@ -162,7 +166,10 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
 
 ## E. Dungeons and groups
 
-- [ ] **E2 Instance Limit.** Entering a dungeon reports the hour's count in chat.
+- [ ] **E2 Instance Limit.** Entering a dungeon reports the hour's count in chat. On its page (Dungeons
+  & Groups) only Enabled, Chat Messages and the List in Chat button show; the three numbers need
+  Show Advanced Options. Turned away by the game: if only another character had filled the dungeon,
+  chat says entries count for all characters together, and Count Entries says so too.
 - [ ] **E3 Auto Need.** A collectible pet or mount gets Need.
 
 ## F. Edit Mode
@@ -192,6 +199,22 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   or top) in the action bars' frame (framed on every side; a dark border round the icon while open), foods in
   action-bar-sized buttons; clicking one feeds. Escape or a click anywhere else closes the row. In combat, or
   without food, a click shows red error text.
+
+## Minimap Button and Loot History
+1. A gear button on the minimap edge. Hover: three hints. Left-click: the settings. Right-click:
+   Loot History. Drag it around the edge; `/reload`: it stays there. With Button Bag on it goes
+   into the bag like other buttons.
+2. Loot something: hover a loot feed row (out of combat): "Click for your Loot History"; click it:
+   the window opens. Right-click still dismisses the row; in combat the rows let clicks through.
+
+## Troubleshooting Log
+1. Interface page, turn on Troubleshooting Log. Play a few fights with your class's DoTs and
+   finisher, cast some mana spells, change targets in combat; `/reload`.
+2. `ForeverGearboxDB.troubleshoot["Name-Realm"]` in the account's saved file (one per character
+   played with it on; another class adds its own): per module its lists (DoT
+   Kill Prediction dots and outcomes, Execute Icon and Mana Cost Preview casts, Threat Plates
+   targets, learned entries) and counts; `timing` with each module's calls and longest call.
+3. Turn it off: the entry is gone after the next `/reload`. Log in with it off: nothing written.
 
 ## Performance (once, idle in a city and once in combat)
 

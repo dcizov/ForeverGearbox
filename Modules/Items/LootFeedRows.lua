@@ -16,7 +16,8 @@
 -- "compact": one short line per row (COMPACT measures): the name, and right after it the entry's
 -- `short` text ("17x", what you have now) instead of the line under it.
 -- Also reads: lines, background, fontSize, duration, growUp, tooltips, dismiss (right-click
--- removes a row), x, y, scale.
+-- removes a row), x, y, scale. Left-click on a row opens Loot History (ns.LootHistory.Toggle, when
+-- it is there): rows take the mouse out of combat for it, and their tooltip says so.
 --
 -- Entry fields accepted by feed.Add:
 --   kind      "item", "money", "currency" or "rep"
@@ -276,18 +277,27 @@ function Rows.New(module)
 
     -- Hover only reaches rows that take the mouse (feed.Interactive). Hovering pins the row: expiry
     -- pauses (tick skips hovered rows) and leaving grants at least one more second.
+    local function historyThere()
+        return ns.LootHistory and ns.LootHistory.Toggle ~= nil
+    end
+
     local function onEnter(row)
         row.hover = true
         paintBackground(row)
-        if not row.link then return end
         if GameTooltip:IsForbidden() then return end
+        if not (row.link or historyThere()) then return end
         GameTooltip:SetOwner(row, "ANCHOR_LEFT")
-        GameTooltip:SetHyperlink(row.link)
+        if row.link then GameTooltip:SetHyperlink(row.link) end
+        if historyThere() then ns.Hint(GameTooltip, L.LOOTFEED_HISTORY_HINT) end
         GameTooltip:Show()
     end
 
-    -- Right-click (option `dismiss`) sends the row out at once.
+    -- Left-click opens Loot History; right-click (option `dismiss`) sends the row out at once.
     local function onMouseUp(row, button)
+        if button == "LeftButton" then
+            if historyThere() then ns.LootHistory.Toggle() end
+            return
+        end
         if button ~= "RightButton" or not module.db.dismiss or row.fadeOut:IsPlaying() then return end
         row.hover = false
         row.expire = 0
@@ -444,7 +454,7 @@ function Rows.New(module)
     -- so the camera can be turned over the feed.
     function feed.Interactive(row)
         if InCombatLockdown() then return false end
-        return row.link ~= nil or module.db.dismiss == true
+        return row.link ~= nil or module.db.dismiss == true or (ns.LootHistory and ns.LootHistory.Toggle ~= nil)
     end
 
     -- Adds an entry, or merges it into a live row with the same key (count summed, expiry reset,

@@ -188,7 +188,7 @@ function mock(name)
     elseif k == "GetPushedTexture" or k == "CreateAnimationGroup" or k == "CreateAnimation" then f = function() return mock() end
     elseif k == "SetGradient" then f = function(s, o, a, b) s._grad = { o, a, b } end
     elseif k == "SetOffset" then f = function(s, x, y) s._offset = { x, y } end
-    elseif k == "SetVertexColor" then f = function(s, r, g, b) s._vertex = { r, g, b } end
+    elseif k == "SetVertexColor" then f = function(s, r, g, b, a) s._vertex = { r, g, b, a } end
     elseif k == "SetWidth" then f = function(s, v) s._w = v end
     elseif k == "SetScale" then f = function(s, v) s._scale = v end
     elseif k == "GetScale" then f = function(s) return s._scale or 1 end
@@ -515,6 +515,7 @@ THREAT, ATTACKABLE = {}, {}
 function UnitExists(u) return THREAT[u] ~= nil or ATTACKABLE[u] ~= nil or u == "player" end
 function UnitCanAttack(_, u) return ATTACKABLE[u] == true end
 function UnitIsDead() return false end
+function UnitHealth() return 100 end
 function UnitDetailedThreatSituation(unit) local t = THREAT[unit]; if t then return t[1], t[2], t[3], nil, t[4] end end
 function GetThreatStatusColor(s) return s / 3, 0.5, 0 end
 

@@ -133,6 +133,7 @@ local function onError(_, _, message)
     end
     if not line then return end
     learned()[lastNode] = { line, level }
+    Kit.Log(module, "learned", { node = lastNode, skill = line, level = level }) -- Troubleshooting Log
     lastNode = nil
 end
 ns.GatherSkill = { Tooltip = onObjectTooltip, Node = nodeOf, Error = onError } -- for the checks

@@ -21,7 +21,7 @@ if not module then
 end
 
 module.title = L.LOOTMETHOD_TITLE
-module.category = "items"
+module.category = "groups"
 module.options = {
     { key = "master", name = L.LOOTMETHOD_MASTER, description = L.LOOTMETHOD_MASTER_DESC },
     { key = "sound", name = L.LOOTMETHOD_SOUND, description = L.LOOTMETHOD_SOUND_DESC },

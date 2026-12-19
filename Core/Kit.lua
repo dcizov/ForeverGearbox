@@ -4,11 +4,13 @@
 --   Kit.IsReadable(v), IsText(v, nonEmpty), IsNumber(v)   secret-value checks
 --   Kit.HasEvent(event)                                    whether this client has the event
 --   Kit.SpellbookRanks()                                   name -> { id, rank }: best known rank of each spell
+--   Kit.MeterTotals(), Kit.BlendRatio(...)                 the fight's damage per spell; learned ratios
 --   Kit.AfterCombat(fn)                                    now, or once combat ends
 --   Kit.Timer(module)                                      a restartable one-shot timer
 --   Kit.Coalesce(fn, delay, module)                        a call that runs once per burst
 --   Kit.IsKeyDown(key)                                     "shift", "ctrl", "alt" or "none"
 --   Kit.Timed, PerfStart/Stop/On, NoteStartup, Startup     /fgb profile's timing
+--   Kit.Log(module, list, entry), LogCount, Logging        the Troubleshooting Log (player's choice)
 --   Kit.Options.Chat(desc), Options.Key(key, name, desc)   options every module builds alike
 --   Kit.Colors                                             the text colors every module uses
 --   Kit.ItemTooltip.AddInfo/ItemID/Start                    lines on item tooltips (one block)
@@ -58,6 +60,38 @@ function Kit.HasEvent(event)
     local utils = C_EventUtils
     if type(event) ~= "string" then return false end
     return not (utils and utils.IsEventValid) or utils.IsEventValid(event) and true or false
+end
+
+-- Damage meter ----------------------------------------------------------------------------------
+-- What a spell really did, to correct an estimate read from its description. The meter's numbers
+-- are secret during combat (GetCombatSessionSourceFromType: SecretWhenInCombat), so read after it.
+
+---The player's damage per spell ID in the fight that just ended, or nil while the meter isn't ready.
+function Kit.MeterTotals()
+    local meter = C_DamageMeter
+    local types = Enum.DamageMeterSessionType and Enum.DamageMeterType
+    if not (meter and meter.GetCombatSessionSourceFromType and types) then return nil end
+    local ok, source = pcall(meter.GetCombatSessionSourceFromType, Enum.DamageMeterSessionType.Current,
+        Enum.DamageMeterType.DamageDone, UnitGUID("player"))
+    if not (ok and type(source) == "table" and type(source.combatSpells) == "table") then return nil end
+    local totals = {}
+    for _, spell in ipairs(source.combatSpells) do
+        if Kit.IsNumber(spell.spellID) and Kit.IsNumber(spell.totalAmount) then
+            totals[spell.spellID] = (totals[spell.spellID] or 0) + spell.totalAmount
+        end
+    end
+    return totals
+end
+
+---Blends a measured ratio into `store[key]` ({ ratio, weight }), weighted by `count` against what was
+---learned before (whose weight stops counting at `cap`). Ratios outside [min, max] are ignored.
+function Kit.BlendRatio(store, key, r, count, min, max, cap)
+    if not (Kit.IsNumber(r) and r >= min and r <= max and count > 0) then return false end
+    local old = store[key]
+    local weight = type(old) == "table" and Kit.IsNumber(old.weight) and math.min(old.weight, cap) or 0
+    local blended = ((weight > 0 and old.ratio or 0) * weight + r * count) / (weight + count)
+    store[key] = { ratio = math.floor(blended * 1000 + 0.5) / 1000, weight = weight + count }
+    return true
 end
 
 -- Spellbook -------------------------------------------------------------------------------------
@@ -178,6 +212,109 @@ function Kit.PerfStop()
 end
 
 function Kit.PerfOn() return perf ~= nil end
+
+-- Troubleshooting Log -----------------------------------------------------------------------------
+-- What modules guessed and how it turned out, to read from the saved file after a /reload:
+-- ForeverGearboxDB.troubleshoot["Name-Realm"], one log per character (the player's own), kept across
+-- /reload and logins so a character's learning shows over several sessions. Only while the player
+-- turns it on (module GearboxTroubleshoot): off, Kit.Log and Kit.LogCount do nothing and every
+-- character's log is deleted. Never sent anywhere; never another player's name. Each list keeps its
+-- last LOG_MAX entries, stamped with t (GetTime, 2 decimals), combat and session (that log's login
+-- count). While on, the profile above runs too, and the session's timings are saved at logout
+-- (Kit.LogSave), replacing the last session's.
+local LOG_MAX = 80
+local log           -- the saved table while on
+local logOwnsPerf   -- the log started the profile, so it stops it
+
+function Kit.Logging() return log ~= nil end
+function Kit.LogData() return log end -- this character's log, for the checks
+
+local function moduleLog(module)
+    local name = tostring(module and module.name or "?")
+    local m = log.modules[name]
+    if not m then
+        m = { counts = {} }
+        log.modules[name] = m
+    end
+    return m
+end
+
+-- entry (a table of plain values) added to the module's `list`. Secret values must not be passed.
+function Kit.Log(module, list, entry)
+    if not log then return end
+    local m = moduleLog(module)
+    local items = m[list]
+    if not items then
+        items = {}
+        m[list] = items
+    end
+    entry.t = math.floor(GetTime() * 100) / 100
+    entry.combat = InCombatLockdown() and true or false
+    entry.session = log.sessions
+    if #items >= LOG_MAX then table.remove(items, 1) end
+    items[#items + 1] = entry
+end
+
+-- Adds n (default 1) to the module's counter `key`.
+function Kit.LogCount(module, key, n)
+    if not log then return end
+    local counts = moduleLog(module).counts
+    counts[key] = (counts[key] or 0) + (n or 1)
+end
+
+-- On: this character's log, carried on (class, race and level refreshed, for context), and the
+-- profile. Off: every log deleted and the profile stopped if the log started it.
+function Kit.LogSwitch(on)
+    if on then
+        local db = ns.DB()
+        local all = type(db.troubleshoot) == "table" and db.troubleshoot or {}
+        if all.modules then all = {} end -- the first build's single log
+        db.troubleshoot = all
+        local name, realm = UnitName("player"), GetRealmName and GetRealmName()
+        local key = tostring(name or "?") .. "-" .. tostring(realm or "?")
+        local mine = all[key]
+        if type(mine) ~= "table" or type(mine.modules) ~= "table" then mine = { modules = {}, sessions = 0 } end
+        local _, class = UnitClass("player")
+        local _, race = UnitRace("player")
+        mine.class, mine.race, mine.level = class, race, UnitLevel("player")
+        mine.sessions = (tonumber(mine.sessions) or 0) + 1
+        mine.lastLogin = date and date("%Y-%m-%d %H:%M:%S") or "?"
+        all[key] = mine
+        log = mine
+        if not perf then
+            Kit.PerfStart()
+            logOwnsPerf = true
+        end
+    else
+        log = nil
+        ns.DB().troubleshoot = nil
+        if logOwnsPerf and perf then Kit.PerfStop() end
+        logOwnsPerf = nil
+    end
+end
+
+-- At logout and /reload: the profile's timings so far (slowest peak first, top LOG_MAX) and startup.
+function Kit.LogSave()
+    if not (log and perf) then return end
+    closeFrame()
+    local out = {}
+    for key, s in pairs(perf) do
+        out[#out + 1] = { what = key, totalMs = math.floor(s[1] * 100) / 100, calls = s[2],
+            peakMs = math.floor(s[3] * 100) / 100, slowCalls = s[4] }
+    end
+    table.sort(out, function(x, y) return x.peakMs > y.peakMs end)
+    for i = LOG_MAX + 1, #out do out[i] = nil end
+    log.timing = { seconds = math.floor(GetTime() - (Kit.perfStarted or GetTime())), worstFrame = worst,
+        slowFrames = slowFrames, list = out, startup = Kit.Startup and Kit.Startup() or nil }
+end
+
+-- /fgb profile stopped the profile the log was using: start it again.
+function Kit.LogResume()
+    if log and not perf then
+        Kit.PerfStart()
+        logOwnsPerf = true
+    end
+end
 
 -- Where the caller of a Kit helper sits ("Leveling.lua:775"): the first line of the stack outside
 -- Kit.lua. Read once, when a timer is made at load, so timers have names in a profile. Nil where the

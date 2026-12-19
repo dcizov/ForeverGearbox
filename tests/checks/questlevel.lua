@@ -3,7 +3,7 @@
 -- and while the map is open, and gives everything back when turned off.
 
 ql = GB.modules.QuestLevelWatch
-check(ql and ql.category == "quests" and ql.enabled and option(ql, "highLevels") and option(ql, "trivial"),
+check(ql and ql.category == "character" and ql.enabled and option(ql, "highLevels") and option(ql, "trivial"),
   "quest level: registered, on, options")
 check(ql.perCharacter.paused and ql.perCharacter.kept, "quest level: paused and kept per character")
 

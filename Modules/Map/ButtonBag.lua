@@ -43,7 +43,7 @@ if not module then
 end
 
 module.title = L.BAG_TITLE
-module.category = "map"
+module.category = "interface"
 
 module.options = {
     { key = "direction", editMode = true, name = L.BAG_DIRECTION, description = L.BAG_DIRECTION_DESC,

@@ -248,6 +248,9 @@ local COMMANDS = {
     { "/loot", "CMD_LOOT", "ExtrasLootLog" },
     { "/instances", "CMD_INSTANCES", "ExtrasInstanceLimit" },
     { "/threatplates", "CMD_THREATPLATES", "ExtrasThreatPlates" },
+    { "/cooldowns", "CMD_COOLDOWNS", "GearboxProfCooldowns" },
+    { "/dotkill test", "CMD_DOTKILL", "GearboxDotKill" },
+    { "/fgb profile", "CMD_PROFILE" },
 }
 
 -- A canvas page as Blizzard's look: a title over Options_HorizontalDivider.
@@ -454,6 +457,10 @@ local function startupLine()
 end
 
 local function perf()
+    return ns.Profile()
+end
+-- Also the Troubleshooting Log page's Profile button.
+function ns.Profile()
     local Kit = ns.Kit
     if not Kit.PerfOn() then
         Kit.PerfStart()
@@ -463,6 +470,7 @@ local function perf()
     end
     local seconds = math.floor(GetTime() - (Kit.perfStarted or GetTime()) + 0.5)
     local list, sum = Kit.PerfStop()
+    Kit.LogResume() -- the Troubleshooting Log keeps timing
     if #list == 0 then
         ns.Say(nil, L.PERF_TIMING_NONE:format(seconds))
     else

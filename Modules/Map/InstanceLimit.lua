@@ -3,9 +3,11 @@
 -- says when the next entry frees up when the game refuses entry. /instances lists the entries.
 --
 -- The cap is per dungeon. Whether it counts per account or per character, and exactly when the
--- hour starts, are not documented, so cap, window and scope are settings (account-wide and
--- "from entering" by default). Entries are always stored account-wide, each tagged with its
--- character, so switching scope needs no migration.
+-- hour starts, are not documented, so cap, window and scope are advanced settings (account-wide
+-- and "from entering" by default). Entries are always stored account-wide, each tagged with its
+-- character, so switching scope needs no migration. The scope is also learned: refused while no
+-- dungeon is full for this character alone but one is for the account -> account; let into a
+-- dungeon the account has already filled -> character (learnScope).
 --
 -- An entry is one instance copy. Re-entering the copy you left (ghost run, vendor trip) is not
 -- a new entry, so the latest entry of the same dungeon within the window, with no reset seen
@@ -37,12 +39,12 @@ if not module then
 end
 
 module.title = L.INSTLIMIT_TITLE
-module.category = "map"
+module.category = "groups"
 
 module.options = {
-    { key = "cap", name = L.INSTLIMIT_CAP, description = L.INSTLIMIT_CAP_DESC, min = 1, max = 30, step = 1 },
-    { key = "window", name = L.INSTLIMIT_WINDOW, description = L.INSTLIMIT_WINDOW_DESC, min = 30, max = 1440, step = 30 },
-    { key = "scope", name = L.INSTLIMIT_SCOPE, description = L.INSTLIMIT_SCOPE_DESC,
+    { key = "cap", advanced = true, name = L.INSTLIMIT_CAP, description = L.INSTLIMIT_CAP_DESC, min = 1, max = 30, step = 1 },
+    { key = "window", advanced = true, name = L.INSTLIMIT_WINDOW, description = L.INSTLIMIT_WINDOW_DESC, min = 30, max = 1440, step = 30 },
+    { key = "scope", advanced = true, name = L.INSTLIMIT_SCOPE, description = L.INSTLIMIT_SCOPE_DESC,
       choices = { { "account", L.INSTLIMIT_SCOPE_ACCOUNT }, { "character", L.INSTLIMIT_SCOPE_CHARACTER } } },
     Kit.Options.Chat(L.INSTLIMIT_CHAT_DESC),
 }
@@ -109,7 +111,29 @@ local function say(entry)
     end
 end
 
+-- Sets the scope the game's answer proves, and says so once.
+local function learnScope(scope)
+    if module.db.scope == scope then return end
+    ns.SetOption(module, "scope", scope)
+    Kit.Log(module, "learned", { scope = scope }) -- Troubleshooting Log
+    ns.Say(module, scope == "account" and L.INSTLIMIT_LEARNED_ACCOUNT or L.INSTLIMIT_LEARNED_CHARACTER)
+end
+
+-- Entries of a dungeon within the window: the account's and this character's.
+local function countBoth(id)
+    local all, mine = 0, 0
+    for _, e in ipairs(prune()) do
+        if e.id == id then
+            all = all + 1
+            if e.char == me then mine = mine + 1 end
+        end
+    end
+    return all, mine
+end
+
 local function newEntry(id, name, copy)
+    local all, mine = countBoth(id)
+    if all >= module.db.cap and mine < module.db.cap then learnScope("character") end -- let in anyway
     local entry = { t = now(), id = id, name = name, copy = copy, char = me }
     local entries = list()
     entries[#entries + 1] = entry
@@ -205,6 +229,18 @@ end
 
 -- The game refused entry: report when the soonest capped dungeon frees an entry.
 local function onTooMany()
+    -- Full for the account somewhere but nowhere for this character alone: the account counts.
+    local accountFull, mineFull = false, false
+    local seen = {}
+    for _, e in ipairs(prune()) do
+        if not seen[e.id] then
+            seen[e.id] = true
+            local all, mine = countBoth(e.id)
+            if all >= module.db.cap then accountFull = true end
+            if mine >= module.db.cap then mineFull = true end
+        end
+    end
+    if accountFull and not mineFull then learnScope("account") end
     local byId, order = summary()
     local soonest
     for _, id in ipairs(order) do
@@ -258,6 +294,10 @@ local function report()
         ns.Say(module, L.INSTLIMIT_LINE:format(found[1].name, #found, module.db.cap, nextFree(found)))
     end
 end
+
+module.actions = {
+    { name = L.INSTLIMIT_LIST, button = L.INSTLIMIT_LIST_BUTTON, description = L.INSTLIMIT_LIST_DESC, fn = function() report() end },
+}
 
 SLASH_FGBINSTANCES1 = "/instances"
 SlashCmdList.FGBINSTANCES = report

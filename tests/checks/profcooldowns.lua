@@ -55,6 +55,19 @@ PC.Summary()
 check(log[#log]:find("Ivayi", 1, true) and not log[#log]:find("Bob", 1, true), "profcd: others left out when turned off")
 ns.SetOption(pc, "others", true)
 
+-- On demand: every one known, ready or how long until.
+me.ready.salt = GetServerTime() + 5 * 3600 + 12 * 60
+local n0 = #log; SlashCmdList.FGBPROFCD("")
+local listed = {}
+for i = n0 + 1, #log do listed[#listed + 1] = log[i] end
+local text = table.concat(listed, "\n")
+check(text:find(L.PROFCD_LIST_IN:format(L.PROFCD_ITEM:format(L.PROFCD_SALT, "Ivayi"), L.PROFCD_HOURS:format(5, 12)), 1, true)
+  and text:find(L.PROFCD_LIST_READY:format(L.PROFCD_ITEM:format(L.PROFCD_TRANSMUTE, "Ivayi")), 1, true),
+  "profcd: /cooldowns lists ready ones and the time left on the others")
+check(pc.actions and pc.actions[1] and pc.actions[1].button == L.PROFCD_LIST_BUTTON, "profcd: a list button on the page")
+pc.db.chars = {}; n0 = #log; PC.List()
+check(#log >= n0 + 1 and log[#log]:find(L.PROFCD_NONE, 1, true), "profcd: says when none are known yet")
+
 disable(pc)
 pc.db.chars = {}
 C_Spell.GetSpellCooldown, C_SpellBook.IsSpellKnown = oldCD, oldKnown

@@ -10,14 +10,14 @@ local _, ns = ...
 local L = ns.L
 
 local module = ns.Register("ExtrasPetFood", L.PETFOOD_DESC, {
-    enabled = false, -- class specific: off until the player turns it on
+    enabled = true, -- class specific: IsAvailable keeps it idle for other classes
 })
 if not module then
     return
 end
 
 module.title = L.PETFOOD_TITLE
-module.category = "units"
+module.category = "character"
 
 function module:IsAvailable()
     return select(2, UnitClass("player")) == "HUNTER" and C_PetInfo and C_PetInfo.CanPetEatItem ~= nil or false

@@ -83,6 +83,10 @@ local function isHunter()
     return select(2, UnitClass("player")) == "HUNTER"
 end
 
+local function isPaladin()
+    return select(2, UnitClass("player")) == "PALADIN"
+end
+
 local function hasPet()
     local class = select(2, UnitClass("player"))
     return class == "HUNTER" or class == "WARLOCK"
@@ -104,7 +108,7 @@ local WHERE = { { "always", L.BUFFREM_WHERE_ALWAYS }, { "group", L.BUFFREM_WHERE
 
 module.options = {
     { key = "weapons", name = L.BUFFREM_WEAPONS, description = L.BUFFREM_WEAPONS_DESC, choices = WHERE },
-    { key = "soon", name = L.BUFFREM_SOON, description = L.BUFFREM_SOON_DESC, min = 0, max = 10, step = 1,
+    { key = "soon", advanced = true, name = L.BUFFREM_SOON, description = L.BUFFREM_SOON_DESC, min = 0, max = 10, step = 1,
       zero = L.BUFFREM_SOON_ZERO },
     { key = "food", name = L.BUFFREM_FOOD, description = L.BUFFREM_FOOD_DESC, choices = WHERE },
     { key = "xpFood", name = L.BUFFREM_XP_FOOD, description = L.BUFFREM_XP_FOOD_DESC, shown = function() return leveling() end },
@@ -112,9 +116,9 @@ module.options = {
     { key = "class", name = L.BUFFREM_CLASS, description = L.BUFFREM_CLASS_DESC, choices = WHERE },
     { key = "pet", name = L.BUFFREM_PET, description = L.BUFFREM_PET_DESC, choices = WHERE, shown = hasPet },
     { key = "group", name = L.BUFFREM_GROUP, description = L.BUFFREM_GROUP_DESC, choices = WHERE, shown = givesBuffs },
-    { key = "fury", name = L.BUFFREM_FURY, description = L.BUFFREM_FURY_DESC },
+    { key = "fury", name = L.BUFFREM_FURY, description = L.BUFFREM_FURY_DESC, shown = isPaladin },
     { key = "aspects", name = L.BUFFREM_ASPECTS, description = L.BUFFREM_ASPECTS_DESC, shown = isHunter },
-    { key = "dismiss", name = L.BUFFREM_DISMISS, description = L.BUFFREM_DISMISS_DESC, min = 1, max = 60, step = 1 },
+    { key = "dismiss", advanced = true, name = L.BUFFREM_DISMISS, description = L.BUFFREM_DISMISS_DESC, min = 1, max = 60, step = 1 },
 }
 
 function module:IsAvailable()

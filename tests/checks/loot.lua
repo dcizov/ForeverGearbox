@@ -2,7 +2,7 @@
 
 -- Instant Loot ---------------------------------------------------------------------------------
 fl = GB.modules.ExtrasFastLoot
-check(fl and fl.enabled and fl.category == "automation" , "instant loot registered")
+check(fl and fl.enabled and fl.category == "items" , "instant loot registered")
 -- Slots go one by one (SpeedyAutoLoot's pace); this runs the timers of the next 0.2 seconds.
 local function paced()
   local stop = now + 0.2
@@ -299,6 +299,11 @@ check(byKey("item:7000").expire - GetTime() >= 14.9, "loot feed: rare loot stays
 ll.db.rareDuration = 0
 -- Mouse: right-click dismisses; in combat the feed lets the mouse through.
 row = byKey("item:1307"); check(row._mouseOn == true, "loot feed: rows take the mouse to be dismissed")
+local toggled, keepToggle = 0, ns.LootHistory.Toggle
+ns.LootHistory.Toggle = function() toggled = toggled + 1 end
+row._scripts.OnMouseUp(row, "LeftButton")
+check(toggled == 1, "loot feed: left-click on a row opens Loot History")
+ns.LootHistory.Toggle = keepToggle
 row._scripts.OnMouseUp(row, "RightButton"); check(row.expire == 0, "loot feed: right-click sends a row away")
 COMBAT = true; fire("PLAYER_REGEN_DISABLED"); check(byKey("item:7000")._mouseOn == false, "loot feed: click-through in combat")
 COMBAT = false; fire("PLAYER_REGEN_ENABLED"); check(byKey("item:7000")._mouseOn == true, "loot feed: mouse back after combat")

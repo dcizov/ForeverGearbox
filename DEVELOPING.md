@@ -34,8 +34,8 @@ Files share only what `Core/Core.lua` lists on `ns`. Everything else stays `loca
 - `ns.Register(name, description, defaults)` returns the module (never nil; module files still
   check, harmlessly). `enabled` defaults to false unless `defaults` says otherwise. Names are saved
   data keys: never rename one (`ExtrasLootLog` is Loot Feed), or players lose their settings.
-- Fields: `title`, `category` (the window's group: automation, character, chat, interface, items, map,
-  nameplates, professions, quests, units),
+- Fields: `title`, `category` (the window's group: character, chat, combat, groups, interface,
+  items, professions; not tied to the file's folder),
   `options`, `actions`, `colorRows`, `notice`, `perCharacter`, and the callbacks `OnEnable`,
   `OnDisable`, `OnOptionChanged(self, key, value)`, `IsAvailable`. Set them while the file loads:
   the settings pages are built at ADDON_LOADED.
@@ -99,6 +99,11 @@ Rules the existing modules follow:
 - Don't touch protected frames or attributes in combat. Check `InCombatLockdown()` and wait for
   `PLAYER_REGEN_ENABLED` (`Kit.AfterCombat`).
 - `OnDisable` puts back everything the module changed.
+- A module that guesses what the game hides (a kill, a cost, a threat state, something learned)
+  notes the guess and how it turned out with `Kit.Log(module, list, entry)` or
+  `Kit.LogCount(module, key)`: they do nothing unless the player turned on the Troubleshooting
+  Log. Plain values only, never a secret value and never another player's name or chat; list what
+  it notes in the file's header.
 - When a module replaces another addon, use `ns.Replaces` so it stays idle while that addon is
   loaded, and `ns.ImportOnce` to take over its settings once.
 - Don't add warnings about another addon's feature that merely overlaps ours; report overlaps to

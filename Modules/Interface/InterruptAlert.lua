@@ -27,7 +27,7 @@ if not module then
 end
 
 module.title = L.INTERRUPT_TITLE
-module.category = "interface"
+module.category = "combat"
 
 -- Sound choices: key -> SOUNDKIT name. Looked up when played, so a name missing on this client
 -- simply plays nothing.

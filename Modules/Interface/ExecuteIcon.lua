@@ -23,6 +23,10 @@
 -- C_Spell.IsSpellUsable, when readable, hides the icon while the spell can't be cast (Execute and
 -- Hammer of Wrath above 20% health, not enough rage).
 --
+-- Troubleshooting Log (Kit.Log, while the player has it on): each finisher cast (its estimate and
+-- whether the target was dead KILL_CHECK seconds later), and each learned ratio. Whether the icon
+-- showed can't be logged: measuring its bar, laid out from secret health, is blocked.
+--
 -- Events: PLAYER_TARGET_CHANGED, UNIT_HEALTH (target), UNIT_POWER_FREQUENT (player: rage, energy,
 -- combo points), SPELL_UPDATE_USABLE, SPELLS_CHANGED, UNIT_SPELLCAST_SUCCEEDED (player: the casts
 -- a fight's ratio is learned from), PLAYER_REGEN_ENABLED (learning). Settings: x, y, scale (Edit
@@ -32,7 +36,7 @@ local L = ns.L
 local Kit = ns.Kit
 
 local module = ns.Register("GearboxExecute", L.EXECUTE_DESC, {
-    enabled = false, -- class specific: off until the player turns it on
+    enabled = true, -- class specific: IsAvailable keeps it idle for other classes
     x = 0,
     y = 130, -- above your character
     scale = 100,
@@ -43,7 +47,7 @@ if not module then
 end
 
 module.title = L.EXECUTE_TITLE
-module.category = "interface"
+module.category = "combat"
 module.perCharacter = { ratios = true }
 
 -- Per class: a spell ID of the finishing blow (any rank: only its name is used, the best rank you
@@ -173,30 +177,13 @@ local function critFactor()
     return 1 + chance / 100 * ((info.melee and MELEE_CRIT or SPELL_CRIT) - 1)
 end
 
--- The player's damage per spell in the fight that just ended, or nil while the meter isn't ready.
-local function meterTotals()
-    local meter = C_DamageMeter
-    local types = Enum.DamageMeterSessionType and Enum.DamageMeterType
-    if not (meter and meter.GetCombatSessionSourceFromType and types) then return nil end
-    local ok, source = pcall(meter.GetCombatSessionSourceFromType, Enum.DamageMeterSessionType.Current,
-        Enum.DamageMeterType.DamageDone, UnitGUID("player"))
-    if not (ok and type(source) == "table" and type(source.combatSpells) == "table") then return nil end
-    local totals = {}
-    for _, spell in ipairs(source.combatSpells) do
-        if Kit.IsNumber(spell.spellID) and Kit.IsNumber(spell.totalAmount) then
-            totals[spell.spellID] = (totals[spell.spellID] or 0) + spell.totalAmount
-        end
-    end
-    return totals
-end
-
 local function learn(tries)
     if not ability or not next(fight) then return end
     if InCombatLockdown() then
         wipe(fight)
         return
     end
-    local totals = meterTotals()
+    local totals = Kit.MeterTotals()
     if not totals then
         if tries > 1 then meterRetry:Start(METER_WAIT, function() learn(tries - 1) end) else wipe(fight) end
         return
@@ -205,22 +192,32 @@ local function learn(tries)
     for id, tally in pairs(fight) do
         local total = totals[id]
         if total and total > 0 and tally.expected > 0 then
-            local r = total / critFactor() / tally.expected
-            if r >= RATIO_MIN and r <= RATIO_MAX then
-                local old = module.db.ratios[id]
-                local weight = type(old) == "table" and Kit.IsNumber(old.weight) and math.min(old.weight, WEIGHT_CAP) or 0
-                local blended = ((weight > 0 and old.ratio or 0) * weight + r * tally.casts) / (weight + tally.casts)
-                module.db.ratios[id] = { ratio = math.floor(blended * 1000 + 0.5) / 1000, weight = weight + tally.casts }
-            end
+            Kit.BlendRatio(module.db.ratios, id, total / critFactor() / tally.expected, tally.casts, RATIO_MIN, RATIO_MAX, WEIGHT_CAP)
+            local r = module.db.ratios[id]
+            Kit.Log(module, "learned", { spell = id, fight = math.floor(total / critFactor() / tally.expected * 100 + 0.5) / 100,
+                ratio = r and r.ratio, weight = r and r.weight })
         end
     end
     wipe(fight)
+end
+
+local KILL_CHECK = 0.5
+local function logCast(spellID, hit)
+    if not Kit.Logging() then return end
+    local entry = { spell = spellID, estimate = math.floor(hit * ratio() + 0.5) }
+    local guid = UnitGUID("target")
+    C_Timer.After(KILL_CHECK, function()
+        local dead = UnitIsDead("target")
+        if UnitGUID("target") == guid and Kit.IsReadable(dead) then entry.killed = dead == true end
+        Kit.Log(module, "casts", entry)
+    end)
 end
 
 local function onCast(_, _, _, spellID)
     if not (ability and spellID == ability.id) then return end
     local hit = rawHit()
     if not hit or hit <= 0 then return end
+    logCast(spellID, hit)
     local tally = fight[spellID] or { casts = 0, expected = 0 }
     tally.casts, tally.expected = tally.casts + 1, tally.expected + hit
     fight[spellID] = tally

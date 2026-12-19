@@ -71,8 +71,9 @@ check(option(sp, "autoBuy") and option(sp, "spendLimit") and option(sp, "chat"),
 check(#sp.actions == 3 and sp.notice == nil, "actions (list, buy, shopping list), and no warning about other addons")
 
 function deepcopy(v) if type(v) ~= "table" then return v end local c = {} for k, x in pairs(v) do c[k] = deepcopy(x) end return c end
--- Modules left off at login: addon_takeovers.lua sets up their world first and enables them itself.
-LATE = { ExtrasAmmoCount = true, ExtrasButtonBag = true }
+-- Modules left off at login: addon_takeovers.lua sets up their world first and enables them itself;
+-- the Troubleshooting Log is off unless the player turns it on (troubleshoot.lua).
+LATE = { ExtrasAmmoCount = true, ExtrasButtonBag = true, GearboxTroubleshoot = true }
 -- The player's choice, saved before the client loads the addon; Host starts them at login.
 for _, name in ipairs(GB.order) do if not LATE[name] then GB.modules[name].db.enabled = true end end
 gameEvent("ADDON_LOADED", "ForeverGearbox")
@@ -87,7 +88,7 @@ check(#off == 0, "every module started at login" .. (#off > 0 and (" (not: " .. 
 
 -- The check files, in run order. Each runs under pcall: one that errors counts as a failure and
 -- the rest still run. Add new files here.
-local parts = { "login", "stockpile", "drawers", "replacements", "loot", "addon_takeovers", "ammo", "core", "buffs", "mail", "performance", "instances", "questlevel", "threatplates", "host", "chat", "leveling", "version", "trinkets", "spellranks", "execute", "gather", "profcooldowns", "lootmethod" }
+local parts = { "login", "stockpile", "drawers", "replacements", "loot", "addon_takeovers", "ammo", "core", "buffs", "mail", "performance", "instances", "questlevel", "threatplates", "host", "chat", "leveling", "version", "trinkets", "spellranks", "execute", "gather", "profcooldowns", "lootmethod", "dotkill", "troubleshoot" }
 for _, part in ipairs(parts) do
   local ok, err = pcall(dofile, TESTS .. "checks/" .. part .. ".lua")
   check(ok, "checks/" .. part .. ".lua ran to the end" .. (ok and "" or (": " .. tostring(err))))

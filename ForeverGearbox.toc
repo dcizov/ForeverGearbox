@@ -33,6 +33,8 @@ Core\QuestieDB.lua
 Data\RecipeSources.lua
 Data\VendorPrices.lua
 Data\AuctionHouses.lua
+# For DoT Kill Prediction
+Data\DotDurations.lua
 
 # Modules, by folder. The settings pages sort by title, so this order only matters where one file
 # uses another's: each comes after the file it uses (Stockpile before its window and Ammo Count,
@@ -58,6 +60,8 @@ Modules\Interface\InterruptAlert.lua
 Modules\Interface\ExecuteIcon.lua
 Modules\Interface\ErrorText.lua
 Modules\Interface\Performance.lua
+Modules\Interface\Troubleshoot.lua
+Modules\Interface\MinimapButton.lua
 
 Modules\Items\ReagentCount.lua
 Modules\Items\Stockpile.xml
@@ -85,6 +89,7 @@ Modules\Units\ThreatPlates.lua
 Modules\Units\PetFood.lua
 Modules\Units\FiveSecondRule.lua
 Modules\Units\ManaCost.lua
+Modules\Units\DotKill.lua
 
 # Settings pages in Blizzard's Options: after every module has registered
 Core\Settings.lua

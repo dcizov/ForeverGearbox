@@ -10,14 +10,14 @@ local L = ns.L
 local Kit = ns.Kit
 
 local module = ns.Register("ExtrasFiveSecondRule", L.FIVESEC_DESC, {
-    enabled = false, -- class specific: off until the player turns it on
+    enabled = true, -- class specific: IsAvailable keeps it idle for other classes
 })
 if not module then
     return
 end
 
 module.title = L.FIVESEC_TITLE
-module.category = "units"
+module.category = "combat"
 
 -- Classes with a mana bar on this client; others never see the module.
 local MANA_CLASSES = { DRUID = true, HUNTER = true, MAGE = true, PALADIN = true, PRIEST = true,

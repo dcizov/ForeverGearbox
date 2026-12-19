@@ -19,12 +19,13 @@ for _, g in ipairs(Model.Groups()) do
 end
 print("  groups: " .. table.concat(keys, ", "))
 -- ExtrasLootLogDE (loot.lua) is made after login, so it isn't listed.
-check(table.concat(keys, ",") == "automation,character,chat,interface,items,map,nameplates,professions,quests,units"
+check(table.concat(keys, ",") == "character,chat,combat,groups,interface,items,professions"
   and listed == #GB.order - 1 and not twice, "settings: every module in one group (" .. listed .. "/" .. #GB.order .. "), groups in order")
 local function groupOf(name) return Model.GroupOf(GB.modules[name]) end
-check(groupOf("ExtrasDrawers") == "interface" and groupOf("QuestLevelWatch") == "quests"
-  and groupOf("ExtrasThreatPlates") == "nameplates" and groupOf("ExtrasReagentCount") == "professions",
-  "settings: Drawers under Interface, the quest feature under Quests, plates apart, professions together")
+check(groupOf("ExtrasDrawers") == "interface" and groupOf("QuestLevelWatch") == "character"
+  and groupOf("ExtrasThreatPlates") == "combat" and groupOf("ExtrasInstanceLimit") == "groups"
+  and groupOf("ExtrasReagentCount") == "professions",
+  "settings: Drawers under Interface, the quest feature under Character, plates under Combat, dungeons apart")
 local items = Model.Group("items")
 local sorted = true
 for i = 2, #items.modules do sorted = sorted and (items.modules[i - 1].title <= items.modules[i].title) end
@@ -87,9 +88,10 @@ feed.db.items = true
 check(buyTo.modify(), "settings: usable again with it on")
 feed.db.items = buyWas
 local ammo = GB.modules.ExtrasAmmoCount
-check(ammo.defaults.enabled == false and GB.modules.ExtrasPetFood.defaults.enabled == false
-  and GB.modules.ExtrasFiveSecondRule.defaults.enabled == false and GB.modules.ExtrasLootLog.defaults.enabled == true,
-  "settings: class-specific modules (Ammo Count, Pet Food, Five Second Rule) are off by default")
+check(ammo.defaults.enabled == false and GB.modules.ExtrasPetFood.defaults.enabled == true
+  and GB.modules.ExtrasFiveSecondRule.defaults.enabled == true and GB.modules.GearboxManaCost.defaults.enabled == true
+  and GB.modules.ExtrasLootLog.defaults.enabled == true,
+  "settings: class modules that idle for other classes (Pet Food, Five Second Rule, Mana Cost) on by default; Ammo Count off")
 local bagInit = Pages.inits[GB.modules.ExtrasLootLog].bagWarn
 check(bagInit and bagInit.data.options.format(0) == ns.L.SLIDER_OFF and bagInit.data.options.format(4) == "4",
   "settings: a slider where 0 turns it off says Off at 0")
@@ -108,7 +110,7 @@ input.db.show = "typing"
 check(not Pages.inits[input].hideDelay:IsShown(), "settings: an option whose shown() says no is hidden")
 input.db.show = showWas
 local ql = GB.modules.QuestLevelWatch
-check(find(Pages.pages.quests, "button", function(e) return e.data.click ~= nil end), "settings: a module's actions are buttons")
+check(find(Pages.pages.character, "button", function(e) return e.data.click ~= nil end), "settings: a module's actions are buttons")
 local drawers = GB.modules.ExtrasDrawers
 local tipText = Pages.inits[drawers].enabled.data.tooltip()
 check(not Model.ModuleOn(drawers) or tipText:find(ns.L.DRAWERS_HOWTO, 1, true), "settings: a module's notice in its Enable tooltip while it's on")

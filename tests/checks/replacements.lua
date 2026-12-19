@@ -1,9 +1,9 @@
 -- Pet Food to Auto Need, one section each.
 
-NEWMODS = { ExtrasPetFood = "units", 
+NEWMODS = { ExtrasPetFood = "character", 
   ExtrasReagentCount = "professions", ExtrasLeaveChannel = "chat", ExtrasCastBar = "interface",
-  ExtrasFiveSecondRule = "units", ExtrasInterruptAlert = "interface", ExtrasErrorText = "interface",
-  ExtrasAutoNeed = "automation" }
+  ExtrasFiveSecondRule = "combat", ExtrasInterruptAlert = "combat", ExtrasErrorText = "interface",
+  ExtrasAutoNeed = "groups" }
 allOk = true
 for name, cat in pairs(NEWMODS) do local m = GB.modules[name]
   if not (m and m.category == cat and m.enabled and m.title) then allOk = false; print("  bad: " .. name) end end
@@ -61,7 +61,8 @@ check(#LEFT == before + 1 and LEFT[#LEFT] == 5, "leave channel: knows the channe
 
 -- Cast bar
 cb, bar = GB.modules.ExtrasCastBar, PlayerCastingBarFrame
-check(bar._scale == nil and bar.Text._fontObject == "SystemFont_Shadow_Small" and bar.Text._point[1] == "TOPRIGHT" and bar.Text._point[5] == 3
+check(bar._scale == nil and bar.Text._fontObject == "GameFontHighlight" and bar.Text._point[1] == "TOPRIGHT" and bar.Text._point[5] == 3
+  and bar.Text._point[4] == -40 and bar.Text._font[2] == 11 and bar.Text._font[3] == "OUTLINE"
   and bar.TextBorder._alpha == 0 and bar.CastTimeText._font[3] == "OUTLINE" and bar.CastTimeText._font[2] <= 10 and bar.CastTimeText._point[1] == "RIGHT", "cast bar: plain look and timer; the size left to Edit Mode")
 CHANNEL = { "Volley", "", 1, 10000, 16000 }; fire("UNIT_SPELLCAST_CHANNEL_START", "player")
 shown = 0; for _, t in ipairs(bar._children or {}) do if t._shown then shown = shown + 1 end end
@@ -115,7 +116,7 @@ POWER = 2; fire("UNIT_DISPLAYPOWER", "player"); check(fsr._alpha == 0, "five sec
 
 -- Mana cost preview
 mc = GB.modules.GearboxManaCost
-check(mc and mc.category == "units" and option(mc, "hover"), "mana cost: registered with its option")
+check(mc and mc.category == "combat" and option(mc, "hover"), "mana cost: registered with its option")
 MANA_NOW, MANA_MAX = 500, 1000
 function UnitPower() return MANA_NOW end
 function UnitPowerMax() return MANA_MAX end
@@ -126,9 +127,12 @@ mcFrame = mcFrame or find(function(f) return f._parent == mana and f ~= fsr end)
 local shade = mcFrame and mcFrame._children[1]
 check(shade and shade._shown and math.abs(shade._w - 100) < 1e-6 and shade._point[4] == 400,
   "mana cost: the 100 mana a cast uses shaded at the end of the fill")
+local mcEdge = mcFrame and mcFrame._children[2]
+check(mcEdge and mcEdge._shown and shade._vertex[4] == 0.55, "mana cost: the same tint strength and edge line as DoT Kill Prediction")
 MANA_NOW = 50; fire("UNIT_POWER_FREQUENT", "player")
 check(shade._shown and shade._point[4] == 0 and math.abs(shade._w - 50) < 1e-6 and shade._vertex[2] < 0.5,
   "mana cost: not enough mana turns the whole fill red")
+check(not mcEdge._shown, "mana cost: no edge line on the red fill")
 fire("UNIT_SPELLCAST_STOP", "player")
 check(not shade._shown, "mana cost: gone when the cast ends")
 MANA_NOW = 500; Enum.TooltipDataType.Spell = Enum.TooltipDataType.Spell or 1

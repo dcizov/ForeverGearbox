@@ -2,8 +2,8 @@
 -- that compares it with the (secret) health, and the ratio learned from the damage meter.
 local ex = GB.modules.GearboxExecute
 local EX = ns.ExecuteIcon
-check(ex and ex.category == "interface" and ex.defaults.enabled == false and ex.perCharacter.ratios,
-  "execute: registered, off by default, ratios per character")
+check(ex and ex.category == "combat" and ex.defaults.enabled == true and ex.perCharacter.ratios,
+  "execute: registered, on by default, ratios per character")
 
 -- Reading descriptions.
 local P = EX.Parse

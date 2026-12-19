@@ -52,7 +52,7 @@ function GetMinimapShape() return "ROUND" end
 function GetCursorPosition() return 500, 400 end
 ac, bb = GB.modules.ExtrasAmmoCount, GB.modules.ExtrasButtonBag
 check(ac and bb, "the two modules registered")
-check(ac.category == "items" and bb.category == "map", "their categories")
+check(ac.category == "items" and bb.category == "interface", "their categories")
 for _, m in ipairs({ ac, bb }) do enable(m) end
 
 -- Ammo Count

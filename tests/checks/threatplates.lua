@@ -1,7 +1,7 @@
 -- Threat Plates: threat colors on Blizzard's enemy nameplate health bars.
 tp = GB.modules.ExtrasThreatPlates
 TP = ns.ThreatPlates
-check(tp and tp.category == "nameplates" and option(tp, "mode") and option(tp, "palette"), "threat plates: registered with its options")
+check(tp and tp.category == "combat" and option(tp, "mode") and option(tp, "palette"), "threat plates: registered with its options")
 
 -- One enemy plate. The bar remembers the color it was given, as a StatusBar does.
 local function bar()
@@ -130,17 +130,17 @@ disable(tp); LOADED.ForeverThreatPlate = nil; tp.db.mode = "auto"; tp.db.colors 
 COMBAT = false; TSIT = {}
 THREAT.party1 = nil
 
--- The colors: a color row per state on the Nameplates page, under Enable.
+-- The colors: a color row per state on the Combat page, under Enable.
 local P = ns.SettingsPages
 local rows = {}
-for _, init in ipairs(P.pages.nameplates.elements) do
+for _, init in ipairs(P.pages.combat.elements) do
   if init.kind == "color" and init.data.setting.variable:find("ExtrasThreatPlates", 1, true) then rows[init.data.setting.variable] = init end
 end
 local n = 0
 for _ in pairs(rows) do n = n + 1 end
 local high = rows.ForeverGearbox_ExtrasThreatPlates_color_dpsHigh
 check(n == 9 and high and high.parent == P.inits[tp].enabled and high.data.setting.name == Lx.THREATPLATES_GROUP_DPS .. ": " .. Lx.THREATPLATES_STATE_dpsHigh,
-  "threat plates: a color row for every state on the Nameplates page, under Enable, named by role")
+  "threat plates: a color row for every state on the Combat page, under Enable, named by role")
 check(high.data.tooltip == Lx.THREATPLATES_COLOR_DESC and high.shown[1] and not (function() local was = ns.SettingsModel.ShowAdvanced(); ns.SettingsModel.SetShowAdvanced(false); local s = high:IsShown(); ns.SettingsModel.SetShowAdvanced(was); return s end)(),
   "threat plates: color rows have a tooltip and show only with Show Advanced Options")
 check(high.data.setting.GetValue() == "FFFFA600" and high.data.setting.default == "FFFFA600", "threat plates: the row holds the color as the swatch reads it")

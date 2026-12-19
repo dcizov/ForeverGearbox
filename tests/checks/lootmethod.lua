@@ -3,7 +3,7 @@
 local lm = GB.modules.GearboxLootMethod
 local LM = ns.LootMethod
 local L = ns.L
-check(lm and lm.category == "items" and lm.enabled, "lootmethod: registered, on")
+check(lm and lm.category == "groups" and lm.enabled, "lootmethod: registered, on")
 
 local LEADER = false
 local oldLeader, oldGet, oldEnum = UnitIsGroupLeader, C_PartyInfo.GetLootMethod, Enum.LootMethod

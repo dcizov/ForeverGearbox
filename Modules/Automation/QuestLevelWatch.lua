@@ -39,7 +39,7 @@ local module = ns.Register("QuestLevelWatch", L.QUESTLEVEL_DESC, {
 if not module then return end
 
 module.title = L.QUESTLEVEL_TITLE
-module.category = "quests"
+module.category = "character"
 module.perCharacter = { paused = true, kept = true }
 
 module.options = {

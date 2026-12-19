@@ -1,0 +1,79 @@
+-- Troubleshooting Log for the other modules (dotkill.lua checks the setting itself and DoT Kill
+-- Prediction's part): what each notes, only while the log is on.
+local tm, Kit = GB.modules.GearboxTroubleshoot, ns.Kit
+local mc = GB.modules.GearboxManaCost
+enable(tm)
+local TL = ns.Kit.LogData()
+
+-- Mana Cost Preview: the predicted cost and the mana the cast took.
+POWER = 0; MANA_NOW, MANA_MAX = 500, 1000
+function UnitPower() return MANA_NOW end
+function UnitPowerMax() return MANA_MAX end
+if not mc.enabled then enable(mc) end
+fire("UNIT_SPELLCAST_START", "player", "t1", 2643)
+MANA_NOW = 395
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "t1", 2643)
+runTimers()
+local casts = TL.modules.GearboxManaCost and TL.modules.GearboxManaCost.casts
+local last = casts and casts[#casts]
+check(last and last.spell == 2643 and last.predicted == 100 and last.took == 105,
+  "troubleshoot: Mana Cost Preview notes the predicted cost and what the cast took")
+
+-- Carried on: turned on again (a /reload), the same character's log with a new session.
+check(last.session == 1, "troubleshoot: entries carry their session")
+Kit.LogSwitch(false); ForeverGearboxDB.troubleshoot = { ["Ivayi-Realm"] = TL, ["Other-Realm"] = { modules = {}, sessions = 3 } }
+Kit.LogSwitch(true)
+check(Kit.LogData() == TL and TL.sessions == 2 and #TL.modules.GearboxManaCost.casts == 1
+  and ForeverGearboxDB.troubleshoot["Other-Realm"].sessions == 3, "troubleshoot: one log per character, carried on across a /reload")
+
+-- Off: the next cast notes nothing, and the log is gone.
+disable(tm)
+fire("UNIT_SPELLCAST_START", "player", "t2", 2643)
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "t2", 2643)
+runTimers()
+check(ForeverGearboxDB.troubleshoot == nil and not Kit.Logging(), "troubleshoot: off, Mana Cost Preview notes nothing")
+
+-- Off at login: an old log left in the saved file goes.
+ForeverGearboxDB.troubleshoot = { modules = {} }
+gameEvent("PLAYER_LOGIN")
+check(ForeverGearboxDB.troubleshoot == nil, "troubleshoot: a log left from before is deleted at login while off")
+
+-- Every chat command has a button too, and the first page lists them all.
+local Kit2 = ns.Kit
+local function button(m, fnName)
+  for _, a in ipairs(m and m.actions or {}) do if a.button and a.fn then return a end end
+end
+local tp, dk2, pc = GB.modules.ExtrasThreatPlates, GB.modules.GearboxDotKill, GB.modules.GearboxProfCooldowns
+check(button(tp) and button(dk2) and button(tm) and button(pc) and button(GB.modules.ExtrasInstanceLimit)
+  and button(GB.modules.ExtrasLootLog), "commands: Threat Plates, DoT Kill, Profile, Cooldowns, Instances and Loot each have a button")
+local wasOn = Kit2.PerfOn()
+button(tm).fn()
+check(Kit2.PerfOn() ~= wasOn, "commands: the Profile button starts timing")
+button(tm).fn()
+check(Kit2.PerfOn() == wasOn, "commands: and pressed again reports and stops")
+local ok = pcall(button(tp).fn)
+check(ok, "commands: the Why button runs")
+local listed = {}
+for _, t in ipairs(ns.SettingsPages.about.commands) do listed[#listed + 1] = t._text:match("|cffffd100(.-)|r") end
+local all = table.concat(listed, " ")
+check(all:find("/instances", 1, true) and all:find("/loot", 1, true) and all:find("/cooldowns", 1, true)
+  and all:find("/dotkill test", 1, true) and all:find("/fgb profile", 1, true), "commands: the first page lists every command (" .. all .. ")")
+
+-- Minimap Button: on the minimap edge (Button Bag can collect it by name); left-click opens the
+-- settings, right-click Loot History; dragging sets its angle.
+local mb = GB.modules.GearboxMinimapButton
+check(mb and mb.enabled and mb.category == "interface", "minimap button: on by default, on the Interface page")
+disable(mb); enable(mb) -- the minimap exists now (addon_takeovers.lua)
+local btn = ns.MinimapButton.Button()
+check(btn and btn._shown and btn._parent == Minimap and btn._name == "ForeverGearboxMinimapButton",
+  "minimap button: a named button on the minimap")
+local opened, toggled = 0, 0
+local keepOpen, keepToggle = ns.OpenSettings, ns.LootHistory.Toggle
+ns.OpenSettings = function() opened = opened + 1 end
+ns.LootHistory.Toggle = function() toggled = toggled + 1 end
+btn._scripts.OnClick(btn, "LeftButton"); btn._scripts.OnClick(btn, "RightButton")
+check(opened == 1 and toggled == 1, "minimap button: left-click settings, right-click Loot History")
+ns.OpenSettings, ns.LootHistory.Toggle = keepOpen, keepToggle
+disable(mb)
+check(not btn._shown, "minimap button: off hides it")
+enable(mb)

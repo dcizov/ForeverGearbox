@@ -3,9 +3,16 @@
 -- shade covers the end of the current fill, from mana - cost to mana; when the mana isn't enough it
 -- turns red over the whole fill. Only while the display power is mana.
 --
+-- Look matches DoT Kill Prediction's: a tint at 55 % over the part that goes (pale blue-white) with
+-- a 2 px white edge where it starts; red over the whole fill, no edge, when the mana isn't enough.
+--
 -- Draws an overlay on PlayerFrame_GetManaBar(), as Five Second Rule does (one level below its
 -- spark); never touches the bar itself. The cost is C_Spell.GetSpellPowerCost's flat mana cost
 -- (channels pay theirs as they start, so only casts are previewed).
+-- Troubleshooting Log (Kit.Log, while the player has it on): each finished cast's predicted cost and
+-- the mana it took (mana at its start minus mana SPENT_CHECK seconds after it succeeded; regen in
+-- that time makes it a little low).
+--
 -- Events: UNIT_SPELLCAST_START (unit, castGUID, spellID), UNIT_SPELLCAST_STOP/INTERRUPTED/FAILED,
 -- UNIT_POWER_FREQUENT and UNIT_MAXPOWER while a preview shows, UNIT_DISPLAYPOWER,
 -- PLAYER_ENTERING_WORLD. Spell tooltips through the Spell tooltip post call; GameTooltip's OnHide
@@ -15,7 +22,7 @@ local L = ns.L
 local Kit = ns.Kit
 
 local module = ns.Register("GearboxManaCost", L.MANACOST_DESC, {
-    enabled = false, -- class specific: off until the player turns it on, like Five Second Rule
+    enabled = true, -- class specific: IsAvailable keeps it idle for other classes
     hover = true,
 })
 if not module then
@@ -23,7 +30,7 @@ if not module then
 end
 
 module.title = L.MANACOST_TITLE
-module.category = "units"
+module.category = "combat"
 
 module.options = {
     { key = "hover", name = L.MANACOST_HOVER, description = L.MANACOST_HOVER_DESC },
@@ -37,7 +44,8 @@ function module:IsAvailable()
 end
 
 local MANA = Enum.PowerType.Mana
-local overlay, shade
+local overlay, shade, edge
+local TINT = { 0.75, 0.85, 1, 0.55 } -- pale blue-white
 local casting, hovered -- spell IDs previewed; the cast wins over the hover
 
 -- The flat mana cost of a spell, or nil.
@@ -57,6 +65,12 @@ local function attach()
         shade = overlay:CreateTexture(nil, "OVERLAY")
         shade:SetColorTexture(1, 1, 1, 1)
         shade:Hide()
+        edge = overlay:CreateTexture(nil, "OVERLAY", nil, 1)
+        edge:SetColorTexture(1, 1, 1, 0.9)
+        edge:SetWidth(2)
+        edge:SetPoint("TOPLEFT", shade, "TOPLEFT")
+        edge:SetPoint("BOTTOMLEFT", shade, "BOTTOMLEFT")
+        edge:Hide()
     end
     if overlay:GetParent() ~= host then overlay:SetParent(host) end
     overlay:ClearAllPoints()
@@ -67,7 +81,7 @@ local function attach()
 end
 
 local function hide()
-    if shade then shade:Hide() end
+    if shade then shade:Hide(); edge:Hide() end
 end
 
 -- Draws the preview for the cast, else the hovered spell, else nothing.
@@ -83,9 +97,11 @@ local function draw()
     if cost > mana then
         from, to = 0, mana
         shade:SetVertexColor(1, 0.15, 0.1, 0.55) -- not enough: the whole fill in red
+        edge:Hide()
     else
         from, to = mana - cost, mana
-        shade:SetVertexColor(1, 1, 1, 0.35) -- the part that goes
+        shade:SetVertexColor(TINT[1], TINT[2], TINT[3], TINT[4]) -- the part that goes
+        edge:Show()
     end
     local left, right = width * from / most, width * to / most
     shade:ClearAllPoints()
@@ -95,8 +111,15 @@ local function draw()
     shade:Show()
 end
 
+local SPENT_CHECK = 0.2
+local pending -- the cast being logged: { spell, predicted, before }
+
 local function onCastStart(_, _, _, spellID)
     casting = manaCost(spellID) and spellID or nil
+    if casting and Kit.Logging() then
+        local mana = UnitPower("player", MANA)
+        pending = Kit.IsNumber(mana) and { spell = spellID, predicted = manaCost(spellID), before = mana } or nil
+    end
     draw()
 end
 
@@ -129,8 +152,21 @@ end
 
 ns.ManaCost = { Cost = manaCost, Spell = onSpellTooltip, Hide = onTooltipHide } -- for the checks
 
+-- Troubleshooting Log: the cast finished; what it took, read once the mana has dropped.
+local function onCastDone(_, _, _, spellID)
+    local entry = pending
+    pending = nil
+    if not (entry and entry.spell == spellID and Kit.Logging()) then return end
+    C_Timer.After(SPENT_CHECK, function()
+        local mana = UnitPower("player", MANA)
+        if Kit.IsNumber(mana) then entry.took = entry.before - mana end
+        Kit.Log(module, "casts", entry)
+    end)
+end
+
 module.OnEnable = function(self)
     self:OnUnit("UNIT_SPELLCAST_START", { "player" }, onCastStart)
+    self:OnUnit("UNIT_SPELLCAST_SUCCEEDED", { "player" }, onCastDone)
     for _, event in ipairs({ "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED" }) do
         self:OnUnit(event, { "player" }, onCastEnd)
     end

@@ -20,25 +20,21 @@ counts on alts and in the mail).
 ## Modules
 | Group | Module | What it does |
 |---|---|---|
-| Automation | Auto Need | Rolls Need on pets, mounts and toys you don't have yet. |
-| Automation | Instant Loot | Loots everything at once, without waiting for the loot window. |
-| Quests | Track Quests by Level | Untracks quests far above or below your level until they fit. |
-| Interface | Drawer Macros | Macros starting with `#drawer` open a bar of buttons at the cursor. |
 | Character | Buff Reminder | Clickable icons for missing or running-out weapon buffs, Well Fed, your class buffs and pet, and buffs your group lacks from you; all of them during a ready check. While leveling: experience food and the Cozy Sleeping Bag. |
 | Character | Trinkets | Your two trinkets on a bar: use, swap from a menu (queued in combat), a priority rotation that puts on the next ready one; mount trinkets while mounted, the Argent Dawn trinket where Scourgestones drop. |
-| Character | Best Spell Rank | A newly learned higher rank replaces the lower one on your action bars. |
+| Character | Best Spell Rank, Track Quests by Level, Pet Food | A newly learned higher rank replaces the lower one on your action bars; quests far above or below your level untracked until they fit; feed the pet from its happiness icon. |
 | Chat | Leave Channel, Fade Chat, Hide Chat Input | Channel menu entry; fading lines; the box only while typing. |
-| Interface | Cast Bar, Interrupt Alert, Execute Icon, Bigger Error Text, FPS and Latency | Simpler cast bar with ticks and the crafts left in a series; a warning when an interrupt hits nothing; your finishing blow's icon while its hit would kill the target; larger errors; framerate and latency. |
+| Combat | Threat Plates, Execute Icon, DoT Kill Prediction, Interrupt Alert | Enemy nameplates colored by your threat; your finishing blow's icon while its hit would kill the target; the damage your DoTs will still do shaded on the target's health bar, a skull when it's enough; a warning when an interrupt hits nothing. |
+| Combat | Mana Cost Preview, Five Second Rule | The mana a spell will use shaded on the mana bar; mana regeneration timer on the mana bar. |
+| Dungeons & Groups | Instance Limit, Loot Method Warning, Auto Need | Dungeon entries against the hourly limit; a red chat line when a group someone else leads uses free-for-all or master loot; Need on pets, mounts and toys you don't have yet. |
+| Interface | Cast Bar, Bigger Error Text, FPS and Latency, Troubleshooting Log, Minimap Button | Simpler cast bar with ticks and the crafts left in a series; larger errors; framerate and latency; a minimap button (settings, Loot History); an opt-in log of what modules guessed, how it turned out and what they cost, kept only in the saved settings. |
+| Interface | Drawer Macros, Button Bag | Macros starting with `#drawer` open a bar of buttons at the cursor; minimap addon buttons in one bag. |
 | Items | Stockpile | Keeps reagents, food and ammo stocked at merchants; a shopping list for the auction house. |
-| Items | Loot Feed | What you loot in a short list on screen, with a session history (`/loot`). |
-| Items | Loot Method Warning | A red chat line when a group someone else leads uses free-for-all or master loot. |
+| Items | Loot Feed, Instant Loot | What you loot in a short list on screen, with a session history (`/loot`); everything looted at once, without waiting for the loot window. |
 | Items | Ammo Count | Ammo count on the quiver button, a warning when low; refills through Stockpile. |
 | Items | Mailbox | All the gold from your mail in one click. |
 | Professions | Profession Leveling | The cheapest or fastest route to a skill, and a trip to the trainer, merchants and auction house with the map pin moved stop by stop. |
-| Professions | Reagent Counts, Gathering Skill, Profession Cooldowns | How many of each reagent you have, in recipe tooltips; the Herbalism or Mining a node needs, under its name; a chat line when a transmute, Mooncloth or the Salt Shaker is ready again, on any of your characters. |
-| Map | Button Bag, Instance Limit | Minimap addon buttons in one bag; dungeon entries against the hourly limit. |
-| Nameplates | Threat Plates | Enemy nameplates colored by your threat. |
-| Units | Pet Food, Five Second Rule, Mana Cost Preview | Feed the pet from its happiness icon; mana regeneration timer on the mana bar; the mana a spell will use shaded on the mana bar. |
+| Professions | Reagent Counts, Gathering Skill, Profession Cooldowns | How many of each reagent you have, in recipe tooltips; the Herbalism or Mining a node needs, under its name; a chat line when a transmute, Mooncloth or the Salt Shaker is ready again, on any of your characters (`/cooldowns`). |
 
 ## UI outline
 - **Settings:** Blizzard's Options window (Esc > Options > AddOns > ForeverGearbox, `/fgb`). A short

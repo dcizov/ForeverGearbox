@@ -54,7 +54,12 @@ if not module then
 end
 
 module.title = L.THREATPLATES_TITLE
-module.category = "nameplates"
+module.category = "combat"
+
+module.actions = {
+    { name = L.THREATPLATES_WHY_NAME, button = L.THREATPLATES_WHY_BUTTON, description = L.THREATPLATES_WHY_DESC,
+      fn = function() ns.ThreatPlates.Why() end },
+}
 
 module.options = {
     { key = "mode", name = L.THREATPLATES_MODE, description = L.THREATPLATES_MODE_DESC,
@@ -429,6 +434,7 @@ module.OnEnable = function(self)
         "PLAYER_TARGET_CHANGED" }) do
         self:On(event, refreshAll)
     end
+    self:On("PLAYER_TARGET_CHANGED", function() ThreatPlates.Log() end) -- Troubleshooting Log
     self:On("UPDATE_SHAPESHIFT_FORM", onRole)
     self:On("PLAYER_ENTERING_WORLD", onRole)
     self:OnUnit("UNIT_AURA", { "player" }, onRole)
@@ -447,7 +453,7 @@ module.OnOptionChanged = function()
 end
 
 -- Colors on the settings page -------------------------------------------------------------------------
--- One color row per state on the Nameplates page, under the module (module.colorRows, read by
+-- One color row per state on the Combat page, under the module (module.colorRows, read by
 -- Core/SettingsPages.lua): Blizzard's own Settings color swatch row (Settings.CreateColorSwatch;
 -- clicking opens the game's color picker, live, Cancel puts the old color back), labelled
 -- "<role>: <state>". The page's Defaults button puts every color back to the palette's.
@@ -501,12 +507,32 @@ local function shown(v)
     return tostring(v)
 end
 
-function ThreatPlates.Why()
-    local unit
+local function targetPlateUnit()
     for _, plate in ipairs(C_NamePlate.GetNamePlates and C_NamePlate.GetNamePlates() or {}) do
         local u = plate.UnitFrame and nameplateUnit(plate.UnitFrame)
-        if u and known(UnitIsUnit(u, "target")) then unit = u end
+        if u and known(UnitIsUnit(u, "target")) then return u end
     end
+end
+
+-- Troubleshooting Log (while the player has it on): the same inputs as /threatplates why, each time
+-- the target changes in combat; values "secret" where hidden, never a secret kept.
+local function logged(v)
+    if secret and secret(v) then return "secret" end
+    return v
+end
+
+function ThreatPlates.Log()
+    if not (Kit.Logging() and InCombatLockdown()) then return end
+    local unit = targetPlateUnit()
+    if not unit then return end
+    local state, hidden = stateOf(plateOf(unit), unit)
+    Kit.Log(module, "targets", { threat = logged(UnitThreatSituation("player", unit)),
+        inCombat = logged(UnitAffectingCombat(unit)), role = tanking() and "tank" or "dps",
+        state = state or (hidden ~= nil and "layers") or "blizzard" })
+end
+
+function ThreatPlates.Why()
+    local unit = targetPlateUnit()
     if not unit then
         ns.Say(module, L.THREATPLATES_WHY_NONE)
         return

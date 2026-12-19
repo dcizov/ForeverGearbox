@@ -34,18 +34,15 @@ local L = ns.L
 local Model = {}
 ns.SettingsModel = Model
 
--- Alphabetical in English (Nameplates and Professions their own, as there are several of each).
+-- Alphabetical in English.
 local GROUPS = {
-    { "automation", L.CATEGORY_AUTOMATION },
     { "character", L.CATEGORY_CHARACTER },
     { "chat", L.CATEGORY_CHAT },
+    { "combat", L.CATEGORY_COMBAT },
+    { "groups", L.CATEGORY_GROUPS },
     { "interface", L.CATEGORY_INTERFACE },
     { "items", L.CATEGORY_ITEMS },
-    { "map", L.CATEGORY_MAP },
-    { "nameplates", L.CATEGORY_NAMEPLATES },
     { "professions", L.CATEGORY_PROFESSIONS },
-    { "quests", L.CATEGORY_QUESTS },
-    { "units", L.CATEGORY_UNITS },
 }
 local KNOWN = {}
 for _, g in ipairs(GROUPS) do KNOWN[g[1]] = g[2] end

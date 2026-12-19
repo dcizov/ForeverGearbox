@@ -1,6 +1,7 @@
 -- Profession Cooldowns (module GearboxProfCooldowns): says in chat when a long profession cooldown
 -- is ready again, on this character or another one of the account, so it isn't left unused for
 -- days. At login: the ones ready now; while playing: each one the moment it comes ready.
+-- On demand (/cooldowns, or the button on the settings page): every one known, ready or when.
 --
 -- Tracked (Forever's SpellCooldowns, build 1.60.1.71542; a spell's own or its category's time):
 --   * Transmute: every transmute with a long cooldown shares category 310 ("Transmute - Alchemy"),
@@ -166,7 +167,44 @@ local function prepare()
     me = char
 end
 
-ns.ProfCooldowns = { Scan = scan, Summary = summary } -- for the checks
+-- "5 h 12 min" / "12 min".
+local function duration(seconds)
+    local minutes = math.max(1, math.ceil(seconds / 60))
+    if minutes < 60 then return L.PROFCD_MINUTES:format(minutes) end
+    return L.PROFCD_HOURS:format(math.floor(minutes / 60), minutes % 60)
+end
+
+-- Every tracked cooldown known, on each character: ready, or how long until it is.
+local function list()
+    if not module.enabled then
+        ns.Refuse(L.PROFCD_OFF)
+        return
+    end
+    scan()
+    local now, lines = GetServerTime(), {}
+    eachChar(function(_, char)
+        for _, entry in ipairs(TRACKED) do
+            local at = char.ready[entry.key]
+            if Kit.IsNumber(at) then
+                local who = L.PROFCD_ITEM:format(entry.label, displayName(char))
+                lines[#lines + 1] = at <= now and L.PROFCD_LIST_READY:format(who)
+                    or L.PROFCD_LIST_IN:format(who, duration(at - now))
+            end
+        end
+    end)
+    table.sort(lines)
+    if #lines == 0 then SAY(L.PROFCD_NONE) end
+    for _, line in ipairs(lines) do SAY(line) end
+end
+
+module.actions = {
+    { name = L.PROFCD_LIST, button = L.PROFCD_LIST_BUTTON, description = L.PROFCD_LIST_DESC, fn = function() list() end },
+}
+
+SLASH_FGBPROFCD1 = "/cooldowns"
+SlashCmdList.FGBPROFCD = function() list() end
+
+ns.ProfCooldowns = { Scan = scan, Summary = summary, List = list } -- for the checks
 
 module.OnEnable = function(self)
     alarm = Kit.Timer(self)
