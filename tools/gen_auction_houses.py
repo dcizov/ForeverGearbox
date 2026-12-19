@@ -14,6 +14,8 @@ import base64, os, re, struct, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 qdb = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "..", "..", "QuestieDB")
+if not os.path.isdir(qdb):
+    sys.exit("QuestieDB not found at %s: give its folder (Interface/AddOns/QuestieDB) as the argument" % qdb)
 toc = os.path.join(qdb, "QuestieDB_Forever.toc")
 zones = os.path.join(qdb, "support", "Forever", "Zones", "areaIdToUiMapId.lua")
 AUCTIONEER = 4096  # npcFlags, Classic numbering (QuestieDB's expansions enum)

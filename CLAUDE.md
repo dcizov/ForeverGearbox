@@ -40,7 +40,7 @@ can't run alone; to focus, temporarily shorten that list, keeping `login` first.
 
 Generated data: `Data/RecipeSources.lua`, `Data/VendorPrices.lua` and `Data/AuctionHouses.lua`
 (Profession Leveling), made by `tools/gen_recipe_sources.py` and `tools/gen_vendor_prices.py` from the
-client's tables and `tools/gen_auction_houses.py` from the installed QuestieDB; never edit them by hand. The old copy of everything cut on 2026-12-17 is in `../../ForeverGearbox_backup_2026-12-17`.
+client's tables and `tools/gen_auction_houses.py` from the installed QuestieDB; never edit them by hand. The old copy of everything cut on 2026-12-17 is in the game's `Interface/ForeverGearbox_backup_2026-12-17`.
 
 In game: `/reload` picks up Lua edits; a new file in the `.toc` needs a full client restart.
 
