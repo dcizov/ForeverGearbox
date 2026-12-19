@@ -1,0 +1,60 @@
+-- Profession Cooldowns: ready ones listed at login, each one said the moment it comes ready, other
+-- characters' counted down in server time, a ready one said once.
+local pc = GB.modules.GearboxProfCooldowns
+local PC = ns.ProfCooldowns
+local L = ns.L
+check(pc and pc.category == "professions" and pc.enabled, "profcd: registered, on")
+
+local function said(text)
+  for i = #log, 1, -1 do if log[i]:find(text, 1, true) then return true end end
+  return false
+end
+
+-- Arcanite on cooldown with 2 hours left; Mooncloth known and ready; another character's Salt
+-- Shaker ready in 1 hour.
+local CD = { [17187] = { startTime = now - 45 * 3600, duration = 47 * 3600 } }
+local oldCD, oldKnown = C_Spell.GetSpellCooldown, C_SpellBook.IsSpellKnown
+C_Spell.GetSpellCooldown = function(id) return CD[id] or { startTime = 0, duration = 0, isEnabled = true } end
+C_SpellBook.IsSpellKnown = function(id) return id == 18560 or KNOWN[id] or false end
+pc.db.chars = { ["Player-1-ALT"] = { name = "Bob", realm = "Realm", ready = { salt = GetServerTime() + 3600 } },
+  ["Player-2-FAR"] = { name = "Kim", realm = "Elsewhere", ready = { mooncloth = GetServerTime() - 60 } } }
+local before, start = #SOUNDS, now
+disable(pc); enable(pc)
+-- The login summary comes after 5 s; runTimers then runs on through both alarms (+1 h, +2 h).
+local summaryAt
+local oldSay = ns.Say
+ns.Say = function(m, text) if not summaryAt and text:find(L.PROFCD_SUMMARY:sub(1, 6), 1, true) then summaryAt = now end oldSay(m, text) end
+runTimers()
+ns.Say = oldSay
+local me = pc.db.chars[UnitGUID("player")]
+check(me and me.name == "Ivayi" and math.abs(me.ready.transmute - (1800000000 + start + 2 * 3600)) <= 1,
+  "profcd: this character's transmute saved in server time")
+check(summaryAt and summaryAt - start < 10 and said(L.PROFCD_SUMMARY:format(L.PROFCD_ITEM:format(L.PROFCD_MOONCLOTH, "Ivayi") .. ", " .. L.PROFCD_ITEM:format(L.PROFCD_MOONCLOTH, "Kim - Elsewhere"))),
+  "profcd: login lists the ready ones, other realms named")
+check(said(L.PROFCD_READY:format(L.PROFCD_SALT, "Bob")) and #SOUNDS > before, "profcd: an alt's cooldown said when it comes ready, with a sound")
+check(said(L.PROFCD_READY:format(L.PROFCD_TRANSMUTE, "Ivayi")), "profcd: own transmute said when ready")
+local after = #log
+pc:Ring()
+check(#log == after, "profcd: each said only once")
+CD[17187] = nil
+-- Scanning again doesn't move a ready cooldown's time (so it isn't said again).
+local at = me.ready.transmute
+C_SpellBook.IsSpellKnown = function(id) return id == 17187 or id == 18560 end
+PC.Scan(); check(me.ready.transmute == at, "profcd: a ready cooldown keeps its time")
+
+-- A secret answer keeps what was saved.
+local secret = {}; SECRET[secret] = true
+CD[18560] = { startTime = secret, duration = secret }
+C_SpellBook.IsSpellKnown = function() return false end
+local moon = me.ready.mooncloth
+PC.Scan(); check(me.ready.mooncloth == moon, "profcd: unreadable cooldowns keep the saved time")
+
+-- Others off: only this character.
+ns.SetOption(pc, "others", false)
+PC.Summary()
+check(log[#log]:find("Ivayi", 1, true) and not log[#log]:find("Bob", 1, true), "profcd: others left out when turned off")
+ns.SetOption(pc, "others", true)
+
+disable(pc)
+pc.db.chars = {}
+C_Spell.GetSpellCooldown, C_SpellBook.IsSpellKnown = oldCD, oldKnown

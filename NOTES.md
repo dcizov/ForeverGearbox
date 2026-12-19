@@ -24,6 +24,23 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Profession Cooldowns (new module, Professions)
+- `GearboxProfCooldowns`, on: at login one chat line with every tracked cooldown ready now (this
+  character and, option `others`, the others of the account); while playing, a line (and the ready
+  check sound, option `sound`) the moment one comes ready. Each ready cooldown is said once per
+  session start, then again at every login until used: that's the reminder.
+- Tracked, from Forever's SpellCooldowns/SpellCategories (build 1.60.1.71542): transmutes sharing
+  category 310 (Arcanite and Forever's Legionite 47 h, elementals 23 h, Refined Scale of Onyxia),
+  Mooncloth 95 h, Salt Shaker (item 15846) 71 h. Iron to Gold and Mithril to Truesilver (1 h, own
+  cooldown) are left out.
+- A character counts once its cooldown is seen running or IsSpellKnown says so (recipes may not
+  count as known: then the first use teaches it). Saved as server time in module.db.chars by GUID;
+  a secret (SecretWhenCooldownsRestricted) or missing answer keeps what was saved. The Salt Shaker
+  is read only while in the bags.
+- Not verified in game: whether IsSpellKnown is true for recipes on Forever, that the cooldown is
+  already readable 5 s after login, and that the shared transmute cooldown shows on every
+  transmute ID. New file in the .toc: full client restart.
+
 ### 2026-12-19: Gathering Skill (new module, Professions)
 - `GearboxGatherSkill`, on: under a herb's or vein's name in the world tooltip, "Herbalism 150
   (yours: 132)", colored red below the level, then orange, yellow (+25), green (+50), gray

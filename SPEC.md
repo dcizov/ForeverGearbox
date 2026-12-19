@@ -34,7 +34,7 @@ counts on alts and in the mail).
 | Items | Ammo Count | Ammo count on the quiver button, a warning when low; refills through Stockpile. |
 | Items | Mailbox | All the gold from your mail in one click. |
 | Professions | Profession Leveling | The cheapest or fastest route to a skill, and a trip to the trainer, merchants and auction house with the map pin moved stop by stop. |
-| Professions | Reagent Counts, Gathering Skill | How many of each reagent you have, in recipe tooltips; the Herbalism or Mining a node needs, under its name. |
+| Professions | Reagent Counts, Gathering Skill, Profession Cooldowns | How many of each reagent you have, in recipe tooltips; the Herbalism or Mining a node needs, under its name; a chat line when a transmute, Mooncloth or the Salt Shaker is ready again, on any of your characters. |
 | Map | Button Bag, Instance Limit | Minimap addon buttons in one bag; dungeon entries against the hourly limit. |
 | Nameplates | Threat Plates | Enemy nameplates colored by your threat. |
 | Units | Pet Food, Five Second Rule, Mana Cost Preview | Feed the pet from its happiness icon; mana regeneration timer on the mana bar; the mana a spell will use shaded on the mana bar. |

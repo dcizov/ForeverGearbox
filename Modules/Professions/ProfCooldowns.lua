@@ -1,0 +1,188 @@
+-- Profession Cooldowns (module GearboxProfCooldowns): says in chat when a long profession cooldown
+-- is ready again, on this character or another one of the account, so it isn't left unused for
+-- days. At login: the ones ready now; while playing: each one the moment it comes ready.
+--
+-- Tracked (Forever's SpellCooldowns, build 1.60.1.71542; a spell's own or its category's time):
+--   * Transmute: every transmute with a long cooldown shares category 310 ("Transmute - Alchemy"),
+--     so one ID on cooldown means all are: Arcanite and Forever's Legionite 47 h, the elemental
+--     ones 23 h, Refined Scale of Onyxia. (Iron to Gold, Mithril to Truesilver: 1 h, own, left out.)
+--   * Mooncloth (Tailoring) 95 h.
+--   * Salt Shaker (item 15846, Leatherworking's tool) 71 h, read while it is in the bags.
+--
+-- A character counts for a cooldown once the game shows it running or the spell is known
+-- (C_SpellBook.IsSpellKnown; recipes may not count as known, so the first use teaches it).
+-- C_Spell.GetSpellCooldown is SecretWhenCooldownsRestricted: an unreadable answer keeps what was
+-- saved. Times are saved as server time (GetServerTime), so other characters' cooldowns count down
+-- while they are logged out. Kept account-wide in module.db.chars, by player GUID.
+local _, ns = ...
+local L = ns.L
+local Kit = ns.Kit
+
+local module = ns.Register("GearboxProfCooldowns", L.PROFCD_DESC, {
+    enabled = true,
+    others = true, -- also other characters' cooldowns
+    sound = true,
+    chars = {}, -- GUID -> { name, realm, ready = { key -> server time it is ready } }
+})
+if not module then
+    return
+end
+
+module.title = L.PROFCD_TITLE
+module.category = "professions"
+module.options = {
+    { key = "others", name = L.PROFCD_OTHERS, description = L.PROFCD_OTHERS_DESC },
+    { key = "sound", name = L.PROFCD_SOUND, description = L.PROFCD_SOUND_DESC },
+}
+
+local TRACKED = {
+    { key = "transmute", label = L.PROFCD_TRANSMUTE,
+      spells = { 17187, 1317279, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 22430 } },
+    { key = "mooncloth", label = L.PROFCD_MOONCLOTH, spells = { 18560 } },
+    { key = "salt", label = L.PROFCD_SALT, item = 15846 },
+}
+local LONG = 600 -- seconds; anything shorter is the global cooldown or a short one, not these
+local LOGIN_WAIT = 5 -- seconds after login before the summary (cooldowns arrive late)
+local SOUND = "READY_CHECK"
+
+local me -- this character's entry in module.db.chars
+local alarm, scanSoon
+
+local function SAY(text) ns.Say(module, text) end
+
+-- Seconds left on a tracked cooldown: 0 when ready, nil when this character can't use it or the
+-- game won't say.
+local function secondsLeft(entry)
+    if entry.item then
+        if not (C_Item.GetItemCount and (C_Item.GetItemCount(entry.item) or 0) > 0 and C_Item.GetItemCooldown) then return nil end
+        local start, duration = C_Item.GetItemCooldown(entry.item)
+        if not (Kit.IsNumber(start) and Kit.IsNumber(duration)) then return nil end
+        if duration > LONG then return math.max(0, start + duration - GetTime()) end
+        return 0
+    end
+    local known = false
+    for _, id in ipairs(entry.spells) do
+        local info = C_Spell.GetSpellCooldown(id)
+        local start, duration = type(info) == "table" and info.startTime, type(info) == "table" and info.duration
+        if Kit.IsNumber(start) and Kit.IsNumber(duration) and duration > LONG then
+            return math.max(0, start + duration - GetTime())
+        end
+        if C_SpellBook.IsSpellKnown(id) == true then known = true end
+    end
+    return known and 0 or nil
+end
+
+local function displayName(char)
+    local realm = GetRealmName() or ""
+    if char.realm and char.realm ~= "" and char.realm ~= realm then return char.name .. " - " .. char.realm end
+    return char.name or "?"
+end
+
+local function labelOf(key)
+    for _, entry in ipairs(TRACKED) do
+        if entry.key == key then return entry.label end
+    end
+end
+
+-- Characters to report on: this one, and the others if the option says so.
+local function eachChar(fn)
+    for guid, char in pairs(module.db.chars) do
+        if type(char) == "table" and type(char.ready) == "table" and (char == me or module.db.others) then fn(guid, char) end
+    end
+end
+
+-- The next time any tracked cooldown comes ready; an alarm set for it.
+local function schedule()
+    local now, soonest = GetServerTime(), nil
+    eachChar(function(_, char)
+        for _, at in pairs(char.ready) do
+            if Kit.IsNumber(at) and at > now and (not soonest or at < soonest) then soonest = at end
+        end
+    end)
+    if soonest then alarm:Start(soonest - now, function() module:Ring() end) else alarm:Cancel() end
+end
+
+-- Says each cooldown that came ready since the last look (`said` marks them).
+function module:Ring()
+    local now, any = GetServerTime(), false
+    eachChar(function(_, char)
+        char.said = type(char.said) == "table" and char.said or {}
+        for key, at in pairs(char.ready) do
+            if Kit.IsNumber(at) and at <= now and char.said[key] ~= at then
+                char.said[key] = at
+                local label = labelOf(key)
+                if label then
+                    SAY(L.PROFCD_READY:format(label, displayName(char)))
+                    any = true
+                end
+            end
+        end
+    end)
+    if any and module.db.sound and SOUNDKIT and SOUNDKIT[SOUND] then PlaySound(SOUNDKIT[SOUND]) end
+    schedule()
+end
+
+local function scan()
+    if not me then return end
+    local now = GetServerTime()
+    for _, entry in ipairs(TRACKED) do
+        local left = secondsLeft(entry)
+        local saved = me.ready[entry.key]
+        if left and left > 0 then
+            me.ready[entry.key] = math.floor(now + left + 0.5)
+        elseif left == 0 and not (Kit.IsNumber(saved) and saved <= now) then
+            me.ready[entry.key] = now -- a ready one keeps the time it came ready: said only once
+        end
+    end
+    schedule()
+end
+
+-- At login: one line with every cooldown ready now; all of them count as said.
+local function summary()
+    scan()
+    local now, parts = GetServerTime(), {}
+    eachChar(function(_, char)
+        char.said = type(char.said) == "table" and char.said or {}
+        for _, entry in ipairs(TRACKED) do
+            local at = char.ready[entry.key]
+            if Kit.IsNumber(at) and at <= now then
+                char.said[entry.key] = at
+                parts[#parts + 1] = L.PROFCD_ITEM:format(entry.label, displayName(char))
+            end
+        end
+    end)
+    table.sort(parts)
+    if #parts > 0 then SAY(L.PROFCD_SUMMARY:format(table.concat(parts, ", "))) end
+end
+
+local function prepare()
+    local guid = UnitGUID("player")
+    if not Kit.IsText(guid, true) then return end
+    local char = module.db.chars[guid]
+    if type(char) ~= "table" then char = {} end
+    char.name, char.realm = UnitName("player"), GetRealmName()
+    char.ready = type(char.ready) == "table" and char.ready or {}
+    module.db.chars[guid] = char
+    me = char
+end
+
+ns.ProfCooldowns = { Scan = scan, Summary = summary } -- for the checks
+
+module.OnEnable = function(self)
+    alarm = Kit.Timer(self)
+    local login = Kit.Timer(self)
+    scanSoon = Kit.Coalesce(scan, 1, self)
+    prepare()
+    login:Start(LOGIN_WAIT, summary)
+    self:On("SPELL_UPDATE_COOLDOWN", scanSoon)
+    self:On("BAG_UPDATE_COOLDOWN", scanSoon)
+    self:OnUnit("UNIT_SPELLCAST_SUCCEEDED", { "player" }, scanSoon)
+end
+
+module.OnOptionChanged = function(self, key)
+    if key == "others" and self.enabled then schedule() end
+end
+
+module.OnDisable = function()
+    me = nil
+end
