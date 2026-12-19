@@ -177,17 +177,16 @@ end
 
 local function createControls()
     if goldButton or not (InboxFrame and OpenAllMail) then return end
-    -- The band between the title and the first letter (MailItem1 starts 70 px down): Open All's
-    -- template and height, sized to its text.
+    -- Open All's template, sized to its text, in the dark band between the title bar and the
+    -- parchment (InboxFrameBg starts 62 px down, MailFrame.xml). Centered in it on InboxTooMuchMail's
+    -- line (TOP -25, 32 high: center 41 px down), its right edge on the letters' (MailItem1: x 13,
+    -- 305 wide, so 20 px in from the frame's 338). Anchored to InboxFrame, never to a letter: hung
+    -- off MailItem1 it sat across the parchment's top edge.
     goldButton = CreateFrame("Button", nil, InboxFrame, "UIPanelButtonTemplate")
     goldButton:SetText(L.MAIL_GOLD)
     local textWidth = goldButton:GetFontString() and goldButton:GetFontString():GetStringWidth() or 0
     goldButton:SetSize(math.max(90, textWidth + 24), 22)
-    if MailItem1 then
-        goldButton:SetPoint("BOTTOMRIGHT", MailItem1, "TOPRIGHT", 0, 4)
-    else
-        goldButton:SetPoint("TOPRIGHT", InboxFrame, "TOPRIGHT", -24, -34)
-    end
+    goldButton:SetPoint("RIGHT", InboxFrame, "TOPRIGHT", -20, -41)
     goldButton:SetScript("OnClick", function(self)
         startGold()
         if GameTooltip:IsOwned(self) then onGoldEnter(self) end -- refresh "taking..." text

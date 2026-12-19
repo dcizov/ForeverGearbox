@@ -18,7 +18,10 @@ MAIL = {
 }
 fire("MAIL_SHOW"); fire("MAIL_INBOX_UPDATE")
 coin = mailControls()
-check(coin and coin._shown and coin._enabled, "mailbox: the coin button beside Open All")
+check(coin and coin._shown and coin._enabled, "mailbox: the Take Gold button shows with gold waiting")
+local pt = coin._point
+check(pt and pt[1] == "RIGHT" and pt[2] == InboxFrame and pt[3] == "TOPRIGHT" and pt[5] < -24 and pt[5] - 11 > -62,
+  "mailbox: Take Gold sits inside the header band, clear of the parchment (62 px down)")
 local waiting
 for _, f in ipairs(InboxFrame._children or {}) do if type(f._text) == "string" and f._text:find("30000c", 1, true) then waiting = f end end
 check(waiting and waiting._shown, "mailbox: the gold waiting, without cash on delivery or GM mail")

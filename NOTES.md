@@ -24,6 +24,11 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Mailbox: Take Gold inside the header band
+- Seen in game: Take Gold sat across the parchment's top edge. It hung 4 px above MailItem1, so
+  its 22 px reached past the band (which ends 62 px down, where InboxFrameBg starts). Now anchored
+  to InboxFrame, centered in the band on InboxTooMuchMail's line (41 px down), right edge on the
+  letters'. Not verified in game.
 ### 2026-12-19: One look across modules
 - "Can't do that now" answers to a click or command are the game's red error text everywhere
   (ns.Refuse): Stockpile's reasons, Profession Leveling's pins and trip, the Drawer Macros editor,
