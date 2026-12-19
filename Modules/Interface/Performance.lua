@@ -6,8 +6,9 @@
 -- carrying the scale so the box's anchor stays put in Edit Mode, clamped to screen, tooltip above.
 -- With `background` off the text is outlined so it reads on any backdrop.
 --
--- Tooltip: both latencies, bandwidth, and the addons using the most memory. Memory is read only
--- while the tooltip opens (UpdateAddOnMemoryUsage is expensive) and never in combat. (Click to free
+-- No tooltip: the Game Menu micro button's own (MainMenuBarPerformanceBarFrame_OnEnter,
+-- Blizzard_PerformanceBar) already lists both latencies, framerate, bandwidth and the addons using
+-- the most memory; this adds only what the game lacks, the numbers always on screen. (Click to free
 -- memory went on 2026-12-17: the game manages its own garbage.)
 --
 -- Settings are documented on the defaults below. Events: PLAYER_REGEN_DISABLED/ENABLED (for
@@ -29,7 +30,6 @@ local module = ns.Register("ExtrasPerformance", L.PERF_DESC, {
     vertical = false,    -- the numbers in a column instead of a row
     mouseover = false,   -- transparent until the mouse is over it
     background = false,  -- the tooltip box behind the text (off: plain text, as the game's Ctrl+R framerate)
-    mouse = true,        -- tooltip on hover
     x = 0,               -- x, y, scale: Edit Mode position and size
     y = 360,
     scale = 120,
@@ -57,14 +57,12 @@ module.options = {
     { key = "colors", advanced = true, name = L.PERF_COLORS, description = L.PERF_COLORS_DESC },
     { key = "vertical", editMode = true, advanced = true, name = L.PERF_VERTICAL, description = L.PERF_VERTICAL_DESC },
     { key = "background", advanced = true, name = L.PERF_BACKGROUND, description = L.PERF_BACKGROUND_DESC },
-    { key = "mouse", name = L.PERF_MOUSE, description = L.PERF_MOUSE_DESC },
 }
 
 function module:IsAvailable()
     return GetFramerate ~= nil and GetNetStats ~= nil
 end
 
-local TOP = 8       -- addons listed in the tooltip
 local GRAY = "ff999999" -- units and separators
 local PAD = 10      -- pixels between the text and the box's edge
 
@@ -195,62 +193,9 @@ local function place()
     Kit.EditMode.Place(frame, module.db.x, module.db.y)
 end
 
--- Loaded addons by memory use in KB, largest first, plus the total. nil in combat (the update
--- call can stall a frame) or when the memory API is missing.
-local function memory()
-    if InCombatLockdown() or not (UpdateAddOnMemoryUsage and GetAddOnMemoryUsage) then return nil end
-    local count = C_AddOns and C_AddOns.GetNumAddOns and C_AddOns.GetNumAddOns() or 0
-    UpdateAddOnMemoryUsage()
-    local list, total = {}, 0
-    for i = 1, count do
-        if C_AddOns.IsAddOnLoaded(i) then
-            local kb = GetAddOnMemoryUsage(i) or 0
-            local name, title = C_AddOns.GetAddOnInfo(i)
-            list[#list + 1] = { title or name, kb }
-            total = total + kb
-        end
-    end
-    table.sort(list, function(a, b) return a[2] > b[2] end)
-    return list, total
-end
-
-local function size(kb)
-    if kb >= 1024 then return string.format("%.1f MB", kb / 1024) end
-    return string.format("%d KB", math.floor(kb + 0.5))
-end
-
-local function showTooltip(self)
-    local down, up, home, world = GetNetStats()
-    if GameTooltip:IsForbidden() then return end
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:SetText(L.PERF_TITLE)
-    GameTooltip:AddDoubleLine(L.PERF_FRAMERATE, string.format("%.1f", GetFramerate() or 0), 1, 0.82, 0, 1, 1, 1)
-    GameTooltip:AddDoubleLine(L.PERF_HOME_LONG, (home or 0) .. " " .. L.PERF_MS, 1, 0.82, 0, 1, 1, 1)
-    GameTooltip:AddDoubleLine(L.PERF_WORLD_LONG, (world or 0) .. " " .. L.PERF_MS, 1, 0.82, 0, 1, 1, 1)
-    GameTooltip:AddDoubleLine(L.PERF_BANDWIDTH,
-        string.format("%.1f / %.1f KB/s", down or 0, up or 0), 1, 0.82, 0, 1, 1, 1)
-    local list, total = memory()
-    GameTooltip:AddLine(" ")
-    if list then
-        GameTooltip:AddDoubleLine(L.PERF_MEMORY, size(total), 1, 0.82, 0, 1, 1, 1)
-        for i = 1, math.min(TOP, #list) do
-            GameTooltip:AddDoubleLine(list[i][1], size(list[i][2]), 1, 1, 1, 0.8, 0.8, 0.8)
-        end
-    else
-        GameTooltip:AddLine(L.PERF_MEMORY_COMBAT, Kit.Colors.gray[1], Kit.Colors.gray[2], Kit.Colors.gray[3], true)
-    end
-    GameTooltip:Show()
-end
-
-local function onLeave()
-    GameTooltip_Hide()
-    fade()
-end
-
-local function onEnter(self)
-    fade()
-    if module.db.mouse then showTooltip(self) end
-end
+-- The mouse only brings the numbers back (Show on Mouseover).
+local function onLeave() fade() end
+local function onEnter() fade() end
 
 local function create()
     -- Blizzard's tooltip box. pcall because a client without the template errors in CreateFrame;

@@ -62,7 +62,7 @@ local STOP_ICONS = {
     mail = "Interface\\Icons\\INV_Letter_15",
 }
 local HEIGHT = { header = 28, step = 36, next = 40, material = 24, line = 20, ready = 20, craft = 30,
-    stop = 36, thing = 22, note = 34, toggle = 26 }
+    stop = 36, thing = 22, note = 34, toggle = 26, compare = 22 }
 local SLOT_FRAMES = { [1] = "Professions-Slot-Frame", [2] = "Professions-Slot-Frame-Green",
     [3] = "Professions-Slot-Frame-Blue", [4] = "Professions-Slot-Frame-Epic", [5] = "Professions-Slot-Frame-Legendary" }
 
@@ -97,6 +97,26 @@ local function change(n, fewerOne, fewerMany, moreOne, moreMany)
     local a = math.abs(n)
     if n < 0 then return a == 1 and fewerOne or fewerMany:format(a) end
     return a == 1 and moreOne or moreMany:format(a)
+end
+
+-- The other plan's differences as signed figures ("-127 crafts", "+15s 86c"), in the order the
+-- other mode cares about: Fastest's crafts and stops first, Cheapest's gold.
+local function signed(n) return (n > 0 and "+" or "-") .. math.abs(n) end
+function SkillUp.CompareShort(route)
+    local long, same = SkillUp.CompareText(route)
+    if not long or same then return long end
+    local r, other = route.result, route.other
+    local o = other.result
+    local list = {}
+    local dCrafts = (o.crafts or 0) - (r.crafts or 0)
+    local dStops = (o.stops or 0) - (r.stops or 0)
+    local dGold = math.floor((o.total or 0) - (r.total or 0) + 0.5)
+    local crafts = dCrafts ~= 0 and (math.abs(dCrafts) == 1 and L.SKILLUP_DELTA_CRAFT or L.SKILLUP_DELTA_CRAFTS):format(signed(dCrafts)) or nil
+    local stops = dStops ~= 0 and (math.abs(dStops) == 1 and L.SKILLUP_DELTA_STOP or L.SKILLUP_DELTA_STOPS):format(signed(dStops)) or nil
+    local gold = math.abs(dGold) >= 100 and ((dGold > 0 and "+" or "-") .. coins(math.abs(dGold))) or nil
+    local parts = other.mode == "fastest" and { crafts, stops, gold } or { gold, crafts, stops }
+    for i = 1, 3 do if parts[i] then list[#list + 1] = parts[i] end end
+    return L.SKILLUP_COMPARE_SHORT:format(modeLabel(other.mode), table.concat(list, " · ")), false
 end
 
 ---What the other plan (Cheapest or Fastest) would change, as "Fastest: 2 fewer crafts, 3 fewer stops,
@@ -688,9 +708,10 @@ local function init(row, d)
         w.fold:SetText(w.glyphs and "" or (d.closed and "+" or "-"))
         return
     end
-    if d.click or d.tip then w.hover:Show() end
-    if d.kind == "note" then
+    if d.click or (d.tip and not d.plain) then w.hover:Show() end -- plain: a tooltip, no highlight
+    if d.kind == "note" or d.kind == "compare" then
         w.note:Show()
+        w.note:SetMaxLines(d.kind == "compare" and 1 or 2)
         w.note:SetText(d.text)
         local c = d.color or SOFT
         w.note:SetTextColor(c[1], c[2], c[3])
@@ -943,12 +964,25 @@ function SkillUp.Rows(route)
             tip = function(self) simpleTip(self, L.SKILLUP_PLAN_AGAIN, L.SKILLUP_PLAN_AGAIN_TIP) end })
     end
     -- What the other plan would change; a click switches to it.
-    local compare, same = SkillUp.CompareText(route)
+    -- One short line of plain text (a click would drop the kept plan and plan everything again; the
+    -- menu above switches); its tooltip has the sentence, what a stop is, and where to switch.
+    local compare, same = SkillUp.CompareShort(route)
     if compare and not route.planning then
         local mode = route.other.mode
-        add({ kind = "note", text = same and compare or (compare .. " " .. L.SKILLUP_COMPARE_CLICK),
-            click = not same and function() SkillUp.SetMode(mode) end or nil,
-            tip = function(self) simpleTip(self, modeLabel(mode), L.SKILLUP_COMPARE_TIP) end })
+        local long = SkillUp.CompareText(route)
+        add({ kind = "compare", text = compare, plain = true,
+            tip = function(self)
+                if GameTooltip:IsForbidden() then return end
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(modeLabel(mode), 1, 1, 1)
+                GameTooltip:AddLine(long, 1, 0.82, 0, true)
+                GameTooltip:AddLine(L.SKILLUP_COMPARE_TIP, SOFT[1], SOFT[2], SOFT[3], true)
+                if not same then GameTooltip:AddLine(L.SKILLUP_COMPARE_SWITCH, 0, 1, 0, true) end
+                GameTooltip:Show()
+            end })
+    elseif route.comparing and not route.planning then
+        -- Its place, held while the comparison is made: the list doesn't jump when it comes in.
+        add({ kind = "compare", text = L.SKILLUP_COMPARING:format(modeLabel(route.comparing)) })
     end
     local skipped = #SkillUp.LeftOut(route.line)
     local later = 0
@@ -1179,8 +1213,10 @@ local function refresh()
     totalText:SetText(head)
     totalText:SetTextColor(1, 1, 1)
     totalText:ClearAllPoints()
-    totalText:SetPoint("RIGHT", panel, "TOPRIGHT", -15, net and HEAD_ROW + LINE_GAP or HEAD_ROW)
-    totalText:SetPoint("LEFT", targetMenu, "RIGHT", 8, 0) -- never under the menu
+    -- Both anchors carry the same height: the left one sets it too, and at 0 put both lines on one.
+    local lift = net and LINE_GAP or 0
+    totalText:SetPoint("RIGHT", panel, "TOPRIGHT", -15, HEAD_ROW + lift)
+    totalText:SetPoint("LEFT", targetMenu, "RIGHT", 8, lift) -- never under the menu
     netText:SetText(net or "")
     netText:SetShown(net ~= nil)
     totalText.result = result
@@ -1424,7 +1460,7 @@ function SkillUp.Attach()
     totalText:SetWordWrap(false)
     netText = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     netText:SetPoint("RIGHT", panel, "TOPRIGHT", -15, HEAD_ROW - LINE_GAP)
-    netText:SetPoint("LEFT", targetMenu, "RIGHT", 8, 0)
+    netText:SetPoint("LEFT", targetMenu, "RIGHT", 8, -LINE_GAP)
     netText:SetJustifyH("RIGHT")
     netText:SetWordWrap(false)
     netText:Hide()

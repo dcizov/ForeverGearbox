@@ -23,7 +23,8 @@ local oldDesc, oldAuras = C_Spell.GetSpellDescription, C_UnitAuras.GetUnitAuras
 C_Spell.GetSpellDescription = function(id) return DESC[id] end
 local TAURAS = {}
 C_UnitAuras.GetUnitAuras = function(unit) if unit == "target" then return TAURAS end return {} end
-local healthBar = mock(); healthBar._shown = true
+local healthBar = mock(); healthBar._shown = true; healthBar._level = 4
+healthBar:GetStatusBarTexture()._atlas = "UI-HUD-UnitFrame-Target-PortraitOn-Bar-Health-Status"
 TargetFrame = mock(); TargetFrame._shown = true
 TargetFrame.TargetFrameContent = { TargetFrameContentMain = { HealthBarsContainer = { HealthBar = healthBar } } }
 local oldHealth, oldAttack = UnitHealth, UnitCanAttack
@@ -94,7 +95,10 @@ fire("UNIT_SPELLCAST_SENT", "player", "Rotting Dead", "c3", 348)
 fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c3", 348)
 check(math.abs(DK.Left() - 60) < 1e-6, "dotkill: one sent to the target is")
 UnitName = oldName
-check(d.edge and d.shade._reverse ~= false, "dotkill: the tinted part has an edge line")
+check(d.shade._level == healthBar._level and d.holder._level == healthBar._level,
+  "dotkill: the tint at the health bar's own level, under its border and name")
+check(d.edge and d.edge._texture == "Interface\\RaidFrame\\Absorb-Edge" and d.edge._w == 8 and d.shade._reverse ~= false
+  and d.shade._sbt == "UI-HUD-UnitFrame-Target-PortraitOn-Bar-Health-Status", "dotkill: the health bar's own texture in purple, Blizzard's edge shadow where the damage starts")
 local oldDead = UnitIsDead
 function UnitIsDead() return true end
 fire("UNIT_HEALTH", "target")

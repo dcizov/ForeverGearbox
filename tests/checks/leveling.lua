@@ -307,6 +307,23 @@ check(SkillUp.route and SkillUp.route.line == 129 and SkillUp.route.result and S
 check(SkillUp.route.other and SkillUp.route.other.mode ~= (SkillUp.module.db.mode or "cheapest")
   and SkillUp.route.other.result and SkillUp.route.result.stops ~= nil,
   "route job: also plans the other mode, and each route counts its stops")
+do -- re-planning keeps the last comparison on screen until the new one is in
+  local lastOther = SkillUp.route.other
+  local seen
+  local onRoute = SkillUp.OnRoute
+  SkillUp.OnRoute = function() if not seen and SkillUp.route then seen = SkillUp.route.other end end
+  SkillUp.Replan(true)
+  for _ = 1, 50 do runTimers() end
+  SkillUp.OnRoute = onRoute
+  check(seen == lastOther and SkillUp.route.other and SkillUp.route.other ~= lastOther,
+    "route job: a re-plan shows the last comparison until the new one replaces it")
+  local rows = SkillUp.Rows and SkillUp.Rows({ line = 129, skill = 1, most = 75, target = 75,
+    result = SkillUp.route.result, comparing = "fastest" })
+  local held
+  for _, d in ipairs(rows or {}) do if d.kind == "compare" then held = d.text end end
+  check(rows == nil or held == L.SKILLUP_COMPARING:format(L.SKILLUP_MODE_FASTEST),
+    "panel: the comparison row's place is held while it is made")
+end
 do
   local cheap = { total = 180000, crafts = 76, stops = 7, reached = 300 }
   local fast = { total = 670000, crafts = 74, stops = 4, reached = 300 }
@@ -318,6 +335,12 @@ do
   check(onFast and onFast:find(L.SKILLUP_GOLD_LESS:format(SkillUp.Coins(490000)), 1, true) and onFast:find(L.SKILLUP_MORE_STOPS:format(3), 1, true)
     and onFast:find(L.SKILLUP_MORE_CRAFTS:format(2), 1, true) and onFast:find(L.SKILLUP_MODE_CHEAPEST, 1, true),
     "compare: on Fastest, what Cheapest saves in gold and costs in crafts and stops")
+  local short = SkillUp.CompareShort({ result = cheap, other = { mode = "fastest", result = fast } })
+  check(short == L.SKILLUP_COMPARE_SHORT:format(L.SKILLUP_MODE_FASTEST, L.SKILLUP_DELTA_CRAFTS:format("-2") .. " · "
+    .. L.SKILLUP_DELTA_STOPS:format("-3") .. " · +" .. SkillUp.Coins(490000)), "compare: one short line, signed: " .. tostring(short))
+  local shortFast = SkillUp.CompareShort({ result = fast, other = { mode = "cheapest", result = cheap } })
+  check(shortFast and shortFast:find("-" .. SkillUp.Coins(490000), 1, true) == #L.SKILLUP_MODE_CHEAPEST + 3,
+    "compare: on Fastest the short line leads with the gold Cheapest saves")
   local _, same = SkillUp.CompareText({ result = cheap, other = { mode = "fastest", result = cheap } })
   check(same == true, "compare: the same route says so")
   check(SkillUp.CompareText({ result = cheap, other = { mode = "fastest", result = { total = 1, crafts = 1, stops = 1, reached = 300, unpriced = true } } }) == nil
@@ -330,7 +353,8 @@ end
 local reads, runs = 0, 0
 local saveInfo, saveRun = C_TradeSkillUI.GetRecipeInfo, ns.LevelingPlan.Run
 C_TradeSkillUI.GetRecipeInfo = function(id) reads = reads + 1; return saveInfo(id) end
-C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionID = 129, skillLevel = 1, maxSkillLevel = 75 } end
+local professionShown = 129
+C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionID = professionShown, skillLevel = 1, maxSkillLevel = 75 } end
 ns.LevelingPlan.Run = function(...) runs = runs + 1; return saveRun(...) end
 local function settle() for _ = 1, 50 do runTimers() end end
 local saveAttach = SkillUp.Attach
@@ -338,7 +362,45 @@ SkillUp.Attach = nil -- the fake profession frame has no panel to build
 SkillUp.Forget(); SkillUp.Replan(true); settle()
 reads, runs = 0, 0
 SkillUp.Replan(true); settle()
+check(reads == 0 and runs == 0, "re-plan: nothing changed, nothing planned (" .. runs .. " runs)")
+SkillUp.PlanAgain(SkillUp.route.line); settle()
 check(reads == 0 and runs >= 1, "re-plan: the recipe read is kept between plans of one profession (" .. reads .. " reads)")
+do -- another profession's tab and back: its route at once, its recipe read kept
+  local first = SkillUp.route
+  professionShown = 999; SkillUp.Replan(true); settle()
+  local other = SkillUp.route
+  reads = 0
+  professionShown = 129; SkillUp.Replan(true)
+  local atOnce = SkillUp.route
+  settle()
+  check(other ~= first and atOnce == first and reads == 0 and SkillUp.route.result,
+    "re-plan: back on a profession's tab its last route shows at once and its recipes aren't read again (" .. reads .. " reads)")
+  local before = SkillUp.route
+  professionShown = 999; SkillUp.Replan(true); settle()
+  professionShown = 129; SkillUp.Replan() -- the window's updates: the re-plan waits a moment
+  check(SkillUp.route == before, "re-plan: the kept route shows before the waiting re-plan starts")
+  settle()
+  runs = 0
+  professionShown = 999; SkillUp.Replan(true); settle()
+  professionShown = 129; SkillUp.Replan(true); settle()
+  check(runs == 0 and SkillUp.route == before and not SkillUp.route.planning,
+    "re-plan: switching tabs with nothing changed plans nothing (" .. runs .. " runs)")
+  -- A plan under way for the other tab is dropped when this one's kept route is still right.
+  SkillUp.Forget()
+  local saveClock = debugprofilestop
+  local t = 0; debugprofilestop = function() t = t + 2; return t end -- every pause point yields
+  professionShown = 999; SkillUp.Replan(true) -- its first slice only
+  debugprofilestop = saveClock
+  professionShown = 129; SkillUp.Replan(true) -- the window's update for the switch
+  settle()
+  check(SkillUp.route.key and SkillUp.route.key:find("^129"),
+    "re-plan: a plan for the tab you left doesn't take this tab's place (" .. tostring(SkillUp.route.key) .. ")")
+  local mine = SkillUp.route
+  professionShown = 999; SkillUp.Replan(true); settle()
+  check(SkillUp.route ~= mine and SkillUp.route.result, "re-plan: and the tab you left plans again when you come back")
+  professionShown = 129; SkillUp.Replan(true); settle()
+  reads, runs = 0, 0
+end
 runs = 0
 fire("TRADE_SKILL_LIST_UPDATE"); fire("TRADE_SKILL_LIST_UPDATE"); settle()
 check(runs == 0 and SkillUp.Current(), "re-plan: profession list updates (clicks, filters, search) plan nothing")
@@ -361,6 +423,21 @@ do -- a recipe spell not loaded yet: asked for once, and the route planned again
   check(missing and #asked == 1 and asked[1] == missing and first >= 1 and runs == first,
     "re-plan: a recipe spell not loaded yet is asked for once, and the route planned again when it loads (" .. #asked .. " asked, " .. first .. "/" .. runs .. " runs)")
   C_Spell.GetSpellName, C_Spell.RequestLoadSpellData = getName, saveReq
+  runs = 0
+end
+do -- items the plan asked for: only their own arrival plans again, once; a failed one is dropped
+  SkillUp.infoMissing = { [4306] = true, [2589] = true }
+  runs = 0
+  fire("GET_ITEM_INFO_RECEIVED", 12345, true); settle()
+  local stranger = runs
+  fire("GET_ITEM_INFO_RECEIVED", 2589, false); settle()
+  local failed = runs
+  fire("GET_ITEM_INFO_RECEIVED", 4306, true); settle()
+  local arrived = runs
+  fire("GET_ITEM_INFO_RECEIVED", 4306, true); settle()
+  check(stranger == 0 and failed == 0 and arrived >= 1 and runs == arrived,
+    "re-plan: only an item the plan asked for that loaded plans again, once (" .. stranger .. "/" .. failed .. "/" .. arrived .. "/" .. runs .. ")")
+  SkillUp.infoMissing = nil
   runs = 0
 end
 SkillUp.OnCommodityResults(nil, 2996)

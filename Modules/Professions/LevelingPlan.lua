@@ -39,6 +39,7 @@
 --   sure                 optional z: a step's crafts cover its expected count plus z standard deviations
 --                        (each point is a geometric draw), so the shopping list doesn't run short
 --   check                optional fn() called now and then, so a coroutine can yield
+--   phase                optional fn(name) told which step runs ("choose", "value"), for the log
 -- }
 -- Run returns {
 --   steps     in order: { kind = "craft", recipe, from, to, crafts, spend, back, cost },
@@ -85,6 +86,9 @@ local function unitPrice(input, prices, itemID, busy, depth)
     if own == nil then
         own = input.market.Unit(itemID) or false
         prices[itemID] = own
+        -- A first lookup can be slow (in Fastest it finds the nearest merchant): a pause point, so
+        -- a recipe with many new reagents doesn't run long in one go.
+        if input.check then input.check() end
     end
     local buy = own or nil
     local maker = input.makers and input.makers[itemID]
@@ -121,6 +125,7 @@ local function sellersOf(input, r)
     for _, reagent in ipairs(r.reagents or {}) do
         local key = input.market.Seller and input.market.Seller(reagent[1])
         if key then out[key] = true end
+        if input.check then input.check() end
     end
     return out
 end
@@ -255,6 +260,7 @@ end
 -- MAX_MAKE levels.
 local function shopping(input, list, prices)
     local market, makers = input.market, input.makers or {}
+    local check = input.check or nothing
     local made = {}
     for _, step in ipairs(list) do
         local r = step.kind == "craft" and step.recipe
@@ -307,6 +313,7 @@ local function shopping(input, list, prices)
     end
     for _ = 1, MAX_MAKE do
         count()
+        check()
         local found = false
         for _, id in ipairs(order) do
             if makers[id] and not making[id] and missing(id) > 0 and worthMaking(id) then
@@ -328,13 +335,16 @@ local function shopping(input, list, prices)
                 row.cost, row.source, row.short = market.Cost(id, short)
             end
             rows[#rows + 1] = row
+            check()
         end
     end
     return rows, makeCrafts, making
 end
 
 local function value(input, route, reached, prices)
+    local check = input.check or nothing
     local list = steps(input, route, reached)
+    check()
     local rows, makeCrafts, making = shopping(input, list, prices)
     -- Sub-crafts become steps of their own, just before the first step that uses what they make.
     local before, placed = {}, {} -- step index -> items made just before it
@@ -392,6 +402,7 @@ local function value(input, route, reached, prices)
             end
             back = back + step.back
             step.cost = step.spend - step.back
+            check()
         elseif step.kind == "make" then
             crafts = crafts + step.crafts
         else
@@ -418,8 +429,11 @@ function Plan.Run(input)
     for _, r in ipairs(live) do if r.learned then known[r] = true end end
     local visited, prices = {}, {}
     local best, bestScore
+    local phase = input.phase or nothing
     for _ = 1, ROUNDS do
+        phase("choose")
         local route, reached = programme(input, live, prices, known, visited)
+        phase("value")
         local result = value(input, route, reached, {})
         check()
         -- Score: the real cost, plus each merchant visited at its trip worth, less reach (a route that

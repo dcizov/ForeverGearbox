@@ -24,6 +24,98 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Profession Leveling tab switching, from the log
+- Seen in game (Troubleshooting Log, 348 s, 17 profession tab switches): planning 249 slices,
+  924 ms in all, slices up to 32 ms (35 over 5 ms) against the 3 ms budget; the debounced re-plan
+  timer up to 13 ms (its first slice runs in it). Switching still felt slow: the kept route was
+  shown only when the re-plan started, and the re-plan waits 0.3 s, up to 1.5 s while the
+  window's list updates keep coming during a switch.
+- Now the kept route shows as soon as anything asks for a re-plan (before the wait).
+- The log now notes each slice over 8 ms (`slowSlices`: ms, the step it started in and the one it
+  ended in: read, plan:choose, plan:value, kept:..., compare:...), to find the stretch with no
+  pause. Not seen in game yet.
+- Its first run (22 s): 3 slices over 8 ms, two of them up to 20.6 ms from the read's end into
+  the first planning round (read -> plan:choose). That round prices every reagent for the first
+  time, and in Fastest finds each one's nearest merchant, pausing only once per recipe. Now a
+  pause point after each first price and merchant lookup, and one before planning starts. Not
+  seen in game yet.
+- Its next run (26 s): planning slices peak 7.6 ms (was 20-32). Still, every tab switch planned
+  again behind the kept route. Now a kept route remembers a change count (raised by everything a
+  route rests on: SkillUp.Forget on prices, bags, recipes learned, item and spell info; skipped
+  recipes; Plan Again; settings) and is used as it is, with nothing planned, while that count, the
+  skill and the target are unchanged. A plan still running for the tab you left is dropped, and a
+  finished one for a profession no longer shown is kept for its tab but not put on screen. Slices
+  are timed by GetTimePreciseSec (debugprofilestop only as a fallback: any addon can reset it).
+  Not seen in game yet.
+
+### 2026-12-19: FPS and Latency drops its tooltip; DoT tint under the bar's border
+- FPS and Latency: checked in the Forever source (Blizzard_PerformanceBar, PerformanceBar.lua
+  MainMenuBarPerformanceBarFrame_OnEnter, used by the Game Menu micro button): its tooltip lists
+  home and world latency, framerate, bandwidth and the addons using the most memory, the same as
+  ours. Our hover tooltip, its memory reading and its "Tooltip" option went (saved value left
+  unused); the always-visible numbers stay (what the game lacks). Not seen in game yet.
+- DoT Kill Prediction, seen in game: the tint darkened the nameplate's lower border and the name
+  on it was harder to read. The tint's frame sat 5 levels above the health bar, over its border
+  and the name. Now at the bar's own level (holder and tint), as Blizzard keeps its prediction
+  parts inside the bar; the skull keeps its own HIGH strata. Not seen in game yet.
+
+### 2026-12-19: Hide Chat Input only adds to the IM chat style
+- An audit of every module against Blizzard's Forever UI (private, dev/blizzard-overlaps.md) found
+  Hide Chat Input's notice backwards. Checked in the source (Blizzard_ChatFrameBase/Shared/
+  ChatFrameEditBox.lua, ClearChat and Deactivate): the Classic chat style hides the box while you
+  aren't typing; IM keeps it shown at 35 %. The notice said IM already hid it, and showed in IM.
+- Gearbox adds to what the game does and never repeats it: the "While Typing" mode was the Classic
+  style, so it went, with the "Show the Box" option (its saved value is left unused). The module
+  now acts only in the IM style (fades the box out; back while typing or with the mouse over the
+  chat, Hide Delay after), follows a style change (CVAR_UPDATE chatStyle), and under Classic leaves
+  the box to the game with a notice that says so. Not seen in game yet.
+
+### 2026-12-19: DoT Kill Prediction and Mana Cost Preview take Blizzard's own look
+- Asked in game: the flat purple block with a white line didn't blend in. Checked in the Forever
+  UI source (unit frames, nameplates, raid frames): Blizzard draws health that will go (heal
+  absorb) with Interface\RaidFrame\Absorb-Fill and an Absorb-Edge shadow at each end (8 px, the
+  right one mirrored), and the player frame's mana cost prediction with the mana bar's status
+  atlas (UI-HUD-UnitFrame-Player-PortraitOn-Bar-Mana-Status) in POWERBAR_PREDICTION_COLOR_MANA
+  (set at run time; 0, 0.447, 1 as the class nameplate bar's fallback), no edge. Neither has a
+  white line.
+- DoT tint: Absorb-Fill tiled (REPEAT, horiz/vert tile) in the reverse-filled StatusBar, purple at
+  75 %, Absorb-Edge (8 px, mirrored on a reversed bar) where the damage starts. Still a StatusBar
+  on secret health: nothing measured.
+- Mana Cost Preview: that atlas and colour, no edge; red at 80 % over the whole fill when the mana
+  isn't enough. A plain fill if the atlas is missing.
+- Seen in game: Absorb-Fill is dark red of its own; tinted purple it turned the nameplate bar
+  maroon and hid the health colour. Now the tint draws the health bar's own texture again (read
+  from its fill: GetAtlas, else GetTexture; UI-StatusBar if neither), purple at 80 %, as Blizzard
+  draws heal prediction on the target frame; the Absorb-Edge shadow stays. Not seen in game yet.
+- Blizzard's own player frame already shows a cast's mana cost (ManaCostPredictionBar, from
+  UNIT_SPELLCAST_START). Decided: Gearbox adds to what the game does and never repeats it, so
+  Mana Cost Preview no longer previews a cast; it previews only a spell under the mouse (action
+  bars, spellbook), before you cast it. Its option "Spells Under the Mouse" went (it was now the
+  whole module); a saved value of it is left unused. Casts are still noted in the
+  Troubleshooting Log (predicted cost against what was taken), which checks the hover figure.
+
+### 2026-12-19: Trinkets after a dismount in combat
+- Seen in game: knocked off the mount by an attack, the Carrot stayed on through the fight (the
+  game allows no trinket swap in combat) and the player's own trinket went back on once it ended.
+
+### 2026-12-19: Profession Leveling hitch when the window opens
+- Seen in game (hunter, level 50, Troubleshooting Log over 87 s): the addon profiler showed a
+  40.8 ms peak and 22 frames over 5 ms on opening the profession window. Our own timings: route
+  job 84 slices, 366 ms in all (about twice as before, since both modes are planned), slices up
+  to 11 ms against a 4 ms budget, 8 of them slow; the panel's redraw 14.6 ms once (its first
+  draw). The rest of the 40.8 ms is work our profile doesn't time (Blizzard's profiler counts all
+  of the addon).
+- Changed: the route shows as soon as it is planned; the other mode's plan (for the comparison
+  row) follows in later slices. The planner's costing (shopping list, valuing a route) now pauses
+  too, so a slice ends near its budget; budget 3 ms. Not seen in game yet.
+- Seen in game after that: the comparison row kept coming back with new figures; 197 ms peak, 47
+  frames over 5 ms; the log had 454 planning slices (1.4 s) and 28 panel redraws in 62 s. Cause:
+  an item the plan read before the client had it set one flag, and then any item info arriving
+  (other addons, tooltips) threw the recipe read away and planned again, which set the flag again
+  while any item was still missing. The comparison plan reads more items, so it kept going. Now
+  the plan keeps the IDs it asked for and plans again only when one of those loads
+  (GET_ITEM_INFO_RECEIVED itemID, success); one that fails to load is dropped. Not seen in game yet.
+
 ### 2026-12-19: Profession Leveling's cost wording
 - Seen in game: Cheapest "Spend 193g, After selling 18g" beside Fastest "Spend 185g, After
   selling 67g" was confusing: Cheapest paid more and the money back read as "-174g". Figures
@@ -34,6 +126,8 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   first): "Up front 193g" above (gold label), "In the end 18g" below in small type (tan label,
   figure green when it earns); one figure, unlabelled, stays centred in the row. The hover area
   covers both.
+  Seen in game: both lines drawn on top of each other, because each line's left anchor (on the
+  menu) also set its height, at the row's middle; both anchors now carry the same offset.
 - Cheapest and Fastest compared: the route job also plans the other mode (fresh, never a kept
   plan; planning takes about twice as long, still sliced), and each result keeps its stops
   (merchants it buys from plus recipes it learns, as the planner scores them). A row above Next
@@ -41,6 +135,19 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   end. Click to switch."; on Fastest the gold leads); "plans the same route" when nothing differs;
   nothing while a material has no price. Crafts alone would undersell Fastest: in game it saved 2
   of 76 crafts for 49g, so its gain is mostly stops. Not seen in game yet.
+  Seen in game: the row blinked out on each re-plan (bags, prices) until the other plan was made,
+  and the sentence took two lines. Now the last comparison stays until the new one is in, and the
+  row is one short line, "Fastest: -127 crafts · -2 stops · +15s 86c"; its tooltip has the
+  sentence, what a stop is, and "Click to switch".
+  Seen in game: the list still jumped when the row first came in (no earlier comparison to keep).
+  Now its place is held meanwhile ("Comparing with Fastest...").
+  The row is now plain text, no click and no highlight: a click dropped the kept plan and planned
+  everything again from an information line; the tooltip says to switch in the menu above.
+- Switching profession tabs read the recipes again and planned both modes from nothing (slow
+  since the 3 ms budget). Now each profession's last recipe read and route are kept (one per
+  profession, by ListKey): switching back shows its route at once and plans again behind it,
+  without reading the recipes. Setting changes and turning the module off drop them; new prices
+  drop the reads. Not seen in game yet.
 
 ### 2026-12-19: ForeverGearbox 0.4.0
 - Released: everything since 0.3.0 (2026-12-18). Needs a full game restart (new files: DoT Kill

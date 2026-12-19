@@ -1,4 +1,4 @@
--- FPS and Latency: the line, its colors, which latency, the tooltip, and memory out of combat only.
+-- FPS and Latency: the line, its colors, which latency; no tooltip (the game has one).
 
 resetFontColors()
 pf = GB.modules.ExtrasPerformance
@@ -20,16 +20,11 @@ check(frame._shown == false, "performance: hidden with nothing to show")
 pf.db.latency = "world"; pf.db.fps = true; FPS, NET[4] = 60, 55; pf.OnOptionChanged()
 check(frame._shown, "performance: back again")
 
-MEMORY = { { "Questie", 40000 }, { "Tiny", 100 } }
-local lines = {}
-GameTooltip.AddDoubleLine = function(_, l, r) lines[#lines + 1] = l .. "=" .. r end
-GameTooltip.AddLine = function(_, l) lines[#lines + 1] = l end
+local tipped = false
+GameTooltip.SetOwner = function() tipped = true end
 frame._scripts.OnEnter(frame)
-local all = table.concat(lines, ";")
-check(all:find("Questie=39.1 MB", 1, true) and all:find("Tiny=100 KB", 1, true) and all:find("Questie", 1, true) < all:find("Tiny", 1, true),
-  "performance: the tooltip lists addons by memory, most first")
-lines = {}; COMBAT = true; frame._scripts.OnEnter(frame); COMBAT = false
-check(not table.concat(lines, ";"):find("Questie", 1, true), "performance: no memory reading in combat")
+check(not tipped and pf.defaults.mouse == nil,
+  "performance: no tooltip of its own (the Game Menu button's lists latency, bandwidth and addon memory)")
 
 -- The options
 pf.db.units = false; pf.OnOptionChanged()
@@ -65,7 +60,6 @@ pf.db.background = true; pf.OnOptionChanged()
 check(art._shown and frame.text._fontObject == "GameFontHighlight", "performance: and brings it back")
 check(frame._scripts.OnClick == nil and option(pf, "every").advanced and not option(pf, "mouseover").advanced,
   "performance: no click action; the fine-tuning options behind Show Advanced Options")
-MEMORY = {}
 disable(pf)
 check(frame._shown == false, "performance: off hides it")
 enable(pf)

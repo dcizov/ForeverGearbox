@@ -114,37 +114,32 @@ fsr._children[1]._shown = false; fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g",
 check(not fsr._children[1]._shown, "five second rule: nothing for a free spell")
 POWER = 2; fire("UNIT_DISPLAYPOWER", "player"); check(fsr._alpha == 0, "five second rule: hidden off mana")
 
--- Mana cost preview
+-- Mana cost preview: only a spell under the mouse (the game's player frame shows a cast's cost)
 mc = GB.modules.GearboxManaCost
-check(mc and mc.category == "combat" and option(mc, "hover"), "mana cost: registered with its option")
+check(mc and mc.category == "combat" and mc.defaults.hover == nil, "mana cost: registered, no option left")
 MANA_NOW, MANA_MAX = 500, 1000
 function UnitPower() return MANA_NOW end
 function UnitPowerMax() return MANA_MAX end
 POWER = 0; enable(mc)
-mcFrame = find(function(f) return f._parent == mana and f ~= fsr end)
+Enum.TooltipDataType.Spell = Enum.TooltipDataType.Spell or 1
 fire("UNIT_SPELLCAST_START", "player", "g", 2643)
+mcFrame = find(function(f) return f._parent == mana and f ~= fsr end)
+check(mcFrame == nil or not mcFrame._children[1]._shown, "mana cost: nothing while casting: the game shows that")
+ns.ManaCost.Spell(GameTooltip, { id = 2643 })
 mcFrame = mcFrame or find(function(f) return f._parent == mana and f ~= fsr end)
 local shade = mcFrame and mcFrame._children[1]
 check(shade and shade._shown and math.abs(shade._w - 100) < 1e-6 and shade._point[4] == 400,
-  "mana cost: the 100 mana a cast uses shaded at the end of the fill")
-local mcEdge = mcFrame and mcFrame._children[2]
-check(mcEdge and mcEdge._shown and shade._vertex[4] == 0.55, "mana cost: the same tint strength and edge line as DoT Kill Prediction")
+  "mana cost: a spell under the mouse: the 100 mana it uses shaded at the end of the fill")
+check(shade and #(mcFrame._children) == 1 and shade._vertex[1] == 0 and math.abs(shade._vertex[3] - 1) < 1e-6,
+  "mana cost: Blizzard's own mana prediction look: one fill in its blue, no edge line")
 MANA_NOW = 50; fire("UNIT_POWER_FREQUENT", "player")
 check(shade._shown and shade._point[4] == 0 and math.abs(shade._w - 50) < 1e-6 and shade._vertex[2] < 0.5,
   "mana cost: not enough mana turns the whole fill red")
-check(not mcEdge._shown, "mana cost: no edge line on the red fill")
-fire("UNIT_SPELLCAST_STOP", "player")
-check(not shade._shown, "mana cost: gone when the cast ends")
-MANA_NOW = 500; Enum.TooltipDataType.Spell = Enum.TooltipDataType.Spell or 1
-ns.ManaCost.Spell(GameTooltip, { id = 2643 })
-check(shade._shown, "mana cost: a spell tooltip previews it")
+MANA_NOW = 500
 ns.ManaCost.Hide(); check(not shade._shown, "mana cost: gone with the tooltip")
 ns.ManaCost.Spell(GameTooltip, { id = 75 }); check(not shade._shown, "mana cost: nothing for a free spell")
-ns.SetOption(mc, "hover", false); ns.ManaCost.Spell(GameTooltip, { id = 2643 })
-check(not shade._shown, "mana cost: no hover preview with the option off")
-ns.SetOption(mc, "hover", true)
-POWER = 2; fire("UNIT_SPELLCAST_START", "player", "g", 2643); check(not shade._shown, "mana cost: nothing off mana")
-POWER = 0; fire("UNIT_SPELLCAST_START", "player", "g", 2643); disable(mc)
+POWER = 2; ns.ManaCost.Spell(GameTooltip, { id = 2643 }); check(not shade._shown, "mana cost: nothing off mana")
+POWER = 0; ns.ManaCost.Hide(); ns.ManaCost.Spell(GameTooltip, { id = 2643 }); disable(mc)
 check(not shade._shown and not mcFrame._shown, "mana cost: off hides it")
 
 -- Interrupt alert

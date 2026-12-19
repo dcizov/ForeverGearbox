@@ -152,6 +152,9 @@ function mock(name)
     elseif k == "SetValue" then f = function(s, v) s._value = v end
     elseif k == "SetMinMaxValues" then f = function(s, lo, hi) s._min, s._max = lo, hi end
     elseif k == "GetStatusBarTexture" then f = function(s) s._fill = s._fill or mock(); return s._fill end
+    elseif k == "SetStatusBarTexture" then f = function(s, asset) s._sbt = asset; return true end
+    elseif k == "GetAtlas" then f = function(s) return s._atlas end
+    elseif k == "GetTexture" then f = function(s) return s._texture end
     elseif k == "SetFormattedText" then f = function(s, fmt, ...)
         local args = { ... }
         for i = 1, select("#", ...) do args[i] = tostring(args[i]) end
@@ -200,7 +203,8 @@ function mock(name)
     elseif k == "GetFont" then f = function(s) local t = s._font or { "Fonts\\FRIZQT__.TTF", 12, "" }; return t[1], t[2], t[3] end
     elseif k == "GetJustifyH" then f = function() return "CENTER" end
     elseif k == "SetTextColor" then f = function(s, r, g, b) s._color = { r, g, b } end
-    elseif k == "GetFrameLevel" then f = function() return 1 end
+    elseif k == "GetFrameLevel" then f = function(s) return s._level or 1 end
+    elseif k == "SetFrameLevel" then f = function(s, v) s._level = v end
     elseif k == "GetSize" then f = function(s) return s._w or 200, s._h or 20 end
     elseif k == "GetAtlas" then f = function(s) return s._atlas end
     elseif k == "SetParent" then f = function(s, p) s._parent = p end

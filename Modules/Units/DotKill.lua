@@ -30,8 +30,10 @@
 -- Mind Flay) count while you channel them: their total over the channel's own start and end
 -- (UnitChannelInfo: haste and pushback included), ended by UNIT_SPELLCAST_CHANNEL_STOP.
 --
--- Look: a light purple tint with a bright edge where the DoT damage starts (reads on red, yellow
--- and green bars); the skull left of the target frame's bar, above the right end of a nameplate's
+-- Look: as Blizzard draws its own predictions on a bar (heal prediction on the target frame): the
+-- health bar's own texture (read from its fill: atlas or file) again, in a colour, here purple;
+-- Blizzard's Absorb-Edge shadow (Interface\RaidFrame\Absorb-Edge) where the DoT damage starts.
+-- (Absorb-Fill, tried first, is dark red of its own: tinted purple it turned the bar maroon.) the skull left of the target frame's bar, above the right end of a nameplate's
 -- (clear of quest and raid icons left of it), SKULL_FRAME / SKULL_PLATE px times the size option.
 -- A reversed health bar (draining toward the other side) gets the tint from its other end. The
 -- update loop's frame is hidden (no OnUpdate) while nothing is tracked.
@@ -87,7 +89,10 @@ local TICK_FORM = { [18265] = 3, [18879] = 3, [18880] = 3, [18881] = 3, -- Sipho
     [689] = 1, [699] = 1, [709] = 1, [7651] = 1, [11699] = 1, [11700] = 1, -- Drain Life
     [403677] = 1, [403685] = 1, [403686] = 1, [403687] = 1, [403688] = 1, [403689] = 1 }
 local SKULL_FRAME, SKULL_PLATE = 26, 22
-local TINT = { 0.78, 0.45, 1, 0.55 } -- light purple
+local TINT = { 0.78, 0.45, 1, 0.8 } -- purple, on the bar's own (greyscale) texture
+local FILL = "Interface\\TargetingFrame\\UI-StatusBar" -- when the bar's own can't be read
+local EDGE = "Interface\\RaidFrame\\Absorb-Edge"
+local EDGE_WIDTH = 8
 local sentGUID, sentName -- the last cast UNIT_SPELLCAST_SENT named, and its target name
 
 local tracked = {}   -- auraInstanceID (or "cast:"..name) -> { name, id, dot, direct, applied, duration, expires }
@@ -389,12 +394,12 @@ local function newDisplay()
     local d = {}
     d.holder = CreateFrame("Frame", nil, UIParent)
     d.shade = CreateFrame("StatusBar", nil, d.holder)
-    d.shade:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    d.shade:SetStatusBarTexture(FILL)
     d.shade:SetStatusBarColor(TINT[1], TINT[2], TINT[3], TINT[4])
     d.shade:SetReverseFill(true)
     d.edge = d.shade:CreateTexture(nil, "OVERLAY")
-    d.edge:SetColorTexture(1, 1, 1, 0.9)
-    d.edge:SetWidth(2)
+    d.edge:SetTexture(EDGE)
+    d.edge:SetWidth(EDGE_WIDTH)
     d.window = CreateFrame("Frame", nil, d.holder)
     d.window:SetClipsChildren(true)
     d.window:SetFrameStrata("HIGH") -- above the target frame's own art, which covered it
@@ -415,10 +420,20 @@ local function attach(d, healthBar, size, plate)
     d.bar = healthBar
     local fill = healthBar:GetStatusBarTexture()
     d.holder:SetFrameStrata(healthBar:GetFrameStrata())
-    d.holder:SetFrameLevel(healthBar:GetFrameLevel() + 5)
+    -- At the bar's own level, as Blizzard keeps its prediction parts in the bar itself: over the
+    -- fill, under the border and the name above it (at +5 it darkened the border and the name).
+    d.holder:SetFrameLevel(healthBar:GetFrameLevel())
+    d.shade:SetFrameLevel(healthBar:GetFrameLevel())
     d.window:SetFrameStrata("HIGH") -- after the holder's, which its children take on
     d.holder:ClearAllPoints()
     d.holder:SetAllPoints(healthBar)
+    -- The health bar's own texture, read (never set) from its fill: an atlas, else a file.
+    local atlas = fill and fill.GetAtlas and fill:GetAtlas()
+    local file = fill and fill.GetTexture and fill:GetTexture()
+    local asset = (Kit.IsText(atlas) and atlas ~= "" and atlas)
+        or ((Kit.IsText(file) and file ~= "" or Kit.IsNumber(file)) and file) or FILL
+    if d.shade:SetStatusBarTexture(asset) == false then d.shade:SetStatusBarTexture(FILL) end
+    d.shade:SetStatusBarColor(TINT[1], TINT[2], TINT[3], TINT[4])
     d.shade:ClearAllPoints()
     d.shade:SetPoint("TOPLEFT", fill, "TOPLEFT")
     d.shade:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT")
@@ -430,6 +445,8 @@ local function attach(d, healthBar, size, plate)
     local side = reversed and "RIGHT" or "LEFT"
     d.edge:SetPoint("TOP" .. side, tint, "TOP" .. side)
     d.edge:SetPoint("BOTTOM" .. side, tint, "BOTTOM" .. side)
+    -- Its shadow falls inward: mirrored on a right-hand start, as Blizzard flips its right one.
+    if reversed then d.edge:SetTexCoord(1, 0, 0, 1) else d.edge:SetTexCoord(0, 1, 0, 1) end
     size = math.floor(size * module.db.skullSize / 100 + 0.5)
     d.window:SetSize(size, size)
     d.window:ClearAllPoints()

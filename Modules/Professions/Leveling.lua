@@ -131,7 +131,7 @@ ns.SkillUp = SkillUp
 
 local BASIC = 1   -- Enum.CraftingReagentType.Basic when the enum is missing
 local DAY = 86400
-local BUDGET = 4  -- ms of planning per frame
+local BUDGET = 3  -- ms of planning per frame (a slice runs on to the next pause, so keep under 5)
 local RANK_STEP = 75
 local SURE = 1.28 -- craft counts cover bad luck: enough for about 9 routes in 10 (z of 90%)
 local MAX_LISTINGS = 40
@@ -254,8 +254,10 @@ function SkillUp.SellPrice(itemID)
     if not (Kit.IsNumber(itemID) and C_Item.GetItemInfo) then return nil end
     local name, _, _, _, _, _, _, _, _, _, price = C_Item.GetItemInfo(itemID)
     if not name then
-        -- Not loaded yet: the client asks the server, and the route is planned again once it answers.
-        SkillUp.infoMissing = true
+        -- Not loaded yet: the client asks the server, and the route is planned again once this item
+        -- answers (only this one: other addons and tooltips load items all the time).
+        SkillUp.infoMissing = SkillUp.infoMissing or {}
+        SkillUp.infoMissing[itemID] = true
         return nil
     end
     return Kit.IsNumber(price) and price > 0 and price or nil
@@ -527,6 +529,11 @@ function SkillUp.Target(line, skill, most)
     return most
 end
 
+-- Raised whenever something a route rests on changes (SkillUp.Forget: prices, bags, recipes learned,
+-- item and spell info; skipped recipes; settings). A kept route made at the same count, skill and
+-- target is still right, so switching back to its profession plans nothing.
+local generation = 0
+
 function SkillUp.SetTarget(line, target)
     module.db.targets[line] = target
     SkillUp.Replan(true)
@@ -541,6 +548,7 @@ function SkillUp.LeaveOut(line, recipeID, on)
     all[line][recipeID] = on and true or nil
     if not next(all[line]) then all[line] = nil end
     module.db.keptRoutes[line] = nil
+    generation = generation + 1
     SkillUp.Replan(true)
 end
 
@@ -557,6 +565,7 @@ end
 
 function SkillUp.PlanAgain(line)
     module.db.keptRoutes[line] = nil
+    generation = generation + 1
     SkillUp.Replan(true)
 end
 
@@ -646,8 +655,18 @@ end
 -- and list size, and SkillUp.Forget drops it when what it holds may have moved (a recipe learned, a
 -- trainer or merchant seen, prices, item info that came late, an option).
 local recipeCache
+-- Each profession's last recipe read and route, by ListKey, so switching back to a profession's tab
+-- shows its route at once (then planned again behind it) instead of reading and planning from
+-- nothing. One entry per profession: a new list for it (a recipe learned) replaces the old.
+local reads, shownRoutes = {}, {}
+local function professionOf(key) return key and key:match("^(.-):") end
+local function keepFor(store, key, value)
+    local prof = professionOf(key)
+    for k in pairs(store) do if professionOf(k) == prof then store[k] = nil end end
+    store[key] = value
+end
 
-function SkillUp.Forget() recipeCache = nil end
+function SkillUp.Forget() recipeCache = nil; wipe(reads); generation = generation + 1 end
 
 -- Which profession the window shows, and how many recipes it lists: the recipe read is kept while
 -- both stay the same.
@@ -665,8 +684,12 @@ local spellAsked = {} -- recipe spells asked for (RequestLoadSpellData) this ses
 function SkillUp.Recipes(yield)
     local key = SkillUp.ListKey()
     if not (recipeCache and key and recipeCache.key == key) then
+        recipeCache = key and reads[key] or nil
+    end
+    if not (recipeCache and key and recipeCache.key == key) then
         local list, makers, line = readRecipes(yield)
         recipeCache = list and { key = key, list = list, makers = makers, line = line } or nil
+        if recipeCache and key then keepFor(reads, key, recipeCache) end
     end
     if not recipeCache then return nil end
     local line = recipeCache.line
@@ -714,7 +737,7 @@ function readRecipes(yield)
             -- A recipe spell the client hasn't loaded yet has no name: the first route after login
             -- then had no recipes to learn at all ("No recipe you can get…" until opened again). Ask
             -- for it; SPELL_DATA_LOAD_RESULT plans again (SkillUp.spellsMissing, its own flag: spells
-            -- load all the time, and an item that never loads keeps infoMissing set).
+            -- load all the time).
             -- Each spell is asked for once a session, so one the client never has can't plan again and again.
             if not spellAsked[id] and (not Kit.IsText(name) or (C_Spell.IsSpellDataCached and not C_Spell.IsSpellDataCached(id))) then
                 spellAsked[id] = true
@@ -766,6 +789,11 @@ end
 
 -- Plans afresh, and over the kept route's recipes when one is saved for this line and target and it
 -- still gets as far. Returns the result, what planning again would save, and whether it was kept.
+-- Troubleshooting Log: which part of the job a slice spent its time in, for slices far over the
+-- budget (a stretch with no pause in it).
+local phase = "start"
+local SLOW_SLICE = 8 -- ms
+
 -- The other mode's plan, made fresh (never a kept one), so the panel can say what choosing it would
 -- change: crafts, stops and gold in the end. Run in the same job, sliced like the route itself.
 local function planOther(input, fastest)
@@ -786,19 +814,24 @@ local function planRoute(list, makers, line, skill, most, target, yield)
         bonus = SkillUp.Bonus(), check = yield, skillBonus = SkillUp.SkillBonus(line), sure = SURE,
         tripWorth = fastest and FAST_STOP or 0, craftWorth = fastest and FAST_CRAFT or 0,
         learnWorth = fastest and FAST_STOP or 0,
+        phase = function(name) phase = (phase:match("^(%a+)") or phase) .. ":" .. name end,
     }
+    phase = "plan"
+    yield() -- the read's last stretch and this setup in one slice was too much
     local fresh = ns.LevelingPlan.Run(input)
-    local other = planOther(input, not fastest)
+    local all = input.recipes -- the other mode plans from all of them, not a kept plan's
     local kept = module.db.keptRoutes[line]
     if kept and kept.target == target and type(kept.ids) == "table" then
         local allowed, subset = {}, {}
         for _, id in ipairs(kept.ids) do allowed[id] = true end
         for _, r in ipairs(input.recipes) do if allowed[r.id] then subset[#subset + 1] = r end end
         input.recipes = subset
+        phase = "kept"
         local again = ns.LevelingPlan.Run(input)
+        input.recipes = all
         if again and fresh and again.reached >= fresh.reached then
             local saving = not (again.unpriced or fresh.unpriced) and again.total - fresh.total or nil
-            return again, saving and saving >= 1 and saving or nil, true, other
+            return again, saving and saving >= 1 and saving or nil, true, input
         end
     end
     if fresh and #fresh.steps > 0 then
@@ -808,7 +841,7 @@ local function planRoute(list, makers, line, skill, most, target, yield)
         end
         module.db.keptRoutes[line] = { target = target, ids = ids }
     end
-    return fresh, nil, false, other
+    return fresh, nil, false, input
 end
 
 -- What the route buys, for Stockpile at a merchant and the auction check with the window closed: kept
@@ -853,7 +886,11 @@ end
 local job -- { co, line } while a plan is being made
 local again = false -- asked to plan again while one was running
 local stepTimer = Kit.Timer(module)
-local function clock() return debugprofilestop and debugprofilestop() or 0 end
+-- The game's precise clock in ms: debugprofilestop is a fallback only, as any addon can reset it.
+local function clock()
+    if GetTimePreciseSec then return GetTimePreciseSec() * 1000 end
+    return debugprofilestop and debugprofilestop() or 0
+end
 local sliceStart = 0
 
 local function yield()
@@ -861,21 +898,50 @@ local function yield()
 end
 
 local function work()
+    local gen = generation
     SkillUp.Pass(function()
         SkillUp.ReadOvertime()
+        phase = "read"
         local list, makers, line, skill, most = SkillUp.Recipes(yield)
         if not (list and skill and most) then
             SkillUp.route = nil
             return
         end
         local target = SkillUp.Target(line, skill, most)
-        local route = { line = line, skill = skill, most = most, target = target }
+        local key = recipeCache and recipeCache.key
+        if job then job.key = key end
+        local route = { line = line, skill = skill, most = most, target = target, gen = gen, key = key }
+        -- The last comparison stays on screen until the new one is made (it would blink out on
+        -- every re-plan: bags, prices), if it is for this profession, target and mode.
+        local last = SkillUp.route
+        local otherMode = SkillUp.Fastest() and "cheapest" or "fastest"
+        if last and last.line == line and last.target == target and last.other and last.other.mode == otherMode then
+            route.other = last.other
+        end
+        local input
         if target > skill then
-            route.result, route.saving, route.kept, route.other = planRoute(list, makers, line, skill, most, target, yield)
+            route.result, route.saving, route.kept, input = planRoute(list, makers, line, skill, most, target, yield)
+        end
+        -- The window moved to another profession meanwhile: kept for its tab, not shown, and planned
+        -- again (with its comparison) when that tab comes back.
+        if key and SkillUp.ListKey() ~= key then
+            route.gen = nil
+            keepFor(shownRoutes, key, route)
+            return
         end
         SkillUp.route = route
+        if job then job.route = route end
+        if key then keepFor(shownRoutes, key, route) end
         saveNeed(line, route.result)
         SkillUp.Watch(route)
+        -- The route shows now; the other mode's plan, for the comparison row, follows in later slices.
+        if input then
+            route.comparing = otherMode -- the panel keeps the row's place meanwhile
+            phase = "compare"
+            if SkillUp.OnRoute then SkillUp.OnRoute() end
+            route.other = planOther(input, not SkillUp.Fastest())
+            route.comparing = nil
+        end
     end)
 end
 
@@ -932,7 +998,12 @@ end
 local function slice()
     if not job then return end
     sliceStart = clock()
+    local from = phase
     local ok, err = coroutine.resume(job.co)
+    local took = clock() - sliceStart
+    if took > SLOW_SLICE and Kit.Logging() then
+        Kit.Log(module, "slowSlices", { ms = math.floor(took * 10) / 10, from = from, to = phase })
+    end
     if not ok then
         job = nil
         SkillUp.EndPass()
@@ -967,8 +1038,49 @@ local function wanted()
 end
 
 ---Plans the route again: at once (the first slice now) or after a short quiet spell.
-local replanSoon
+local replanSoon, replanCancel
+local current -- below, with the events that use it
+-- Back on a profession planned before: its last route at once, before any waiting; the new one is
+-- planned behind it. (Shown only once the re-plan started, it came up to 1.5 s late: the window's
+-- list updates during a tab switch keep putting the re-plan off.)
+local function showKept()
+    if not wanted() then return end
+    local ok, key = pcall(SkillUp.ListKey) -- a failing list is the job's to report, not this call's
+    local shown = ok and key and shownRoutes[key]
+    if shown and SkillUp.route ~= shown and shown.result then
+        SkillUp.route = shown
+        if SkillUp.OnRoute then SkillUp.OnRoute() end
+    end
+end
+
+-- The shown route needs no planning: made since the last change, for this list, skill and target.
+local function upToDate()
+    local route = SkillUp.route
+    if not (route and route.result and wanted()) then return false end
+    local ok, fine = pcall(function()
+        if not current() then return false end
+        return route.target == SkillUp.Target(route.line, route.skill, route.most)
+    end)
+    return ok and fine
+end
+
+-- Drops the job under way (it was for another profession): its half-made comparison is not kept,
+-- and its route is planned again when its profession comes back.
+local function dropJob()
+    if job.route then job.route.comparing = nil; job.route.gen = nil end
+    job, again = nil, false
+    stepTimer:Cancel()
+    SkillUp.EndPass()
+end
+
 function SkillUp.Replan(now)
+    showKept()
+    if upToDate() then
+        if job and job.key ~= SkillUp.route.key then dropJob() end
+        if SkillUp.route.planning then SkillUp.route.planning = nil end
+        replanCancel()
+        return
+    end
     if not now then return replanSoon() end
     if not wanted() then return end
     if job then again = true return end
@@ -981,7 +1093,7 @@ function SkillUp.Replan(now)
     job = { co = coroutine.create(work) }
     slice()
 end
-replanSoon = Kit.Debounce(function() SkillUp.Replan(true) end, 0.3, 1.5, module)
+replanSoon, replanCancel = Kit.Debounce(function() SkillUp.Replan(true) end, 0.3, 1.5, module)
 
 -- While crafting: a craft changes the bags and the skill every few seconds. The route is planned
 -- again once crafting has stopped for a moment, not after each craft;
@@ -1080,9 +1192,9 @@ end
 -- On and off --------------------------------------------------------------------------------------
 
 -- Whether the shown route is still the open profession's at its skill and cap: nothing to plan.
-local function current()
+function current()
     local route = SkillUp.route
-    if not (route and recipeCache and route.line == recipeCache.line and recipeCache.key == SkillUp.ListKey()) then
+    if not (route and route.gen == generation and route.key and route.key == SkillUp.ListKey()) then
         return false
     end
     local skill, most = SkillUp.Skill(route.line)
@@ -1141,13 +1253,27 @@ end
 
 -- Item or spell info the plan missed (sell prices of what it makes, recipe spells not loaded yet)
 -- came in: plan once more, after the burst.
+local itemInfoArrived = false
 local itemInfoSoon = Kit.Debounce(function()
-    if SkillUp.infoMissing then
-        SkillUp.infoMissing = nil
+    if itemInfoArrived then
+        itemInfoArrived = false
         SkillUp.Forget()
         SkillUp.Replan()
     end
 end, 1, 5, module)
+
+---GET_ITEM_INFO_RECEIVED: plans again only for an item the plan asked for that has now loaded; one
+---that fails to load is dropped, so it can't keep the route re-planning.
+function SkillUp.ItemInfoReceived(itemID, success)
+    local missing = SkillUp.infoMissing
+    if not (missing and Kit.IsNumber(itemID) and missing[itemID]) then return end
+    missing[itemID] = nil
+    if next(missing) == nil then SkillUp.infoMissing = nil end
+    if success == true then
+        itemInfoArrived = true
+        itemInfoSoon()
+    end
+end
 
 local spellInfoSoon = Kit.Debounce(function()
     if SkillUp.spellsMissing then
@@ -1174,8 +1300,8 @@ module.OnEnable = function(self)
     self:On("SPELL_DATA_LOAD_RESULT", function()
         if SkillUp.spellsMissing then spellInfoSoon() end
     end)
-    self:On("GET_ITEM_INFO_RECEIVED", function()
-        if SkillUp.infoMissing then itemInfoSoon() end
+    self:On("GET_ITEM_INFO_RECEIVED", function(_, itemID, success)
+        SkillUp.ItemInfoReceived(itemID, success)
         -- A name the panel showed as a placeholder: redraw (coalesced) once it is in.
         if SkillUp.namesMissing and SkillUp.OnRoute then
             SkillUp.namesMissing = nil
@@ -1201,7 +1327,9 @@ module.OnDisable = function()
     SkillUp.EndPass() -- a pass cut off mid-way would keep its memo for good
     SkillUp.Forget()
     watched, pricesPending, SkillUp.infoMissing, SkillUp.spellsMissing = {}, false, nil, nil
+    itemInfoArrived = false
     SkillUp.route = nil
+    wipe(shownRoutes); wipe(reads)
     if SkillUp.Check then SkillUp.Check.Stop() end
     -- The trip ends: the pin stays on the map as it is, but is no longer kept or moved on.
     if SkillUp.StopFollowing then SkillUp.StopFollowing() end
@@ -1214,6 +1342,7 @@ module.OnOptionChanged = function(_, key)
         or key == "mode" then
         module.db.keptRoutes = {}
     end
+    wipe(shownRoutes) -- made with the old setting: not to be shown on switching back
     SkillUp.Forget()
     SkillUp.Replan(true)
     if SkillUp.OnRoute then SkillUp.OnRoute() end

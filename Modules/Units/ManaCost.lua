@@ -1,10 +1,13 @@
--- Mana Cost Preview: shades on the player frame's mana bar the part a spell will use, while it is
--- being cast and (option `hover`) while a spell's tooltip is shown (action bars, spellbook). The
--- shade covers the end of the current fill, from mana - cost to mana; when the mana isn't enough it
--- turns red over the whole fill. Only while the display power is mana.
+-- Mana Cost Preview: shades on the player frame's mana bar the part a spell will use while its
+-- tooltip is shown (action bars, spellbook), before you cast it. The shade covers the end of the
+-- current fill, from mana - cost to mana; when the mana isn't enough it turns red over the whole
+-- fill. Only while the display power is mana. While a spell is cast, Blizzard's own player frame
+-- shades its cost (ManaCostPredictionBar), so this adds only what comes before: no cast preview.
 --
--- Look matches DoT Kill Prediction's: a tint at 55 % over the part that goes (pale blue-white) with
--- a 2 px white edge where it starts; red over the whole fill, no edge, when the mana isn't enough.
+-- Look: Blizzard's own mana cost prediction (ManaCostPredictionBarTemplate on the player frame): the
+-- mana bar's status atlas in POWERBAR_PREDICTION_COLOR_MANA (a colour the client sets at run time;
+-- 0, 0.447, 1 if absent), no edge; the same atlas in red over the whole fill when the mana isn't
+-- enough.
 --
 -- Draws an overlay on PlayerFrame_GetManaBar(), as Five Second Rule does (one level below its
 -- spark); never touches the bar itself. The cost is C_Spell.GetSpellPowerCost's flat mana cost
@@ -13,8 +16,8 @@
 -- the mana it took (mana at its start minus mana SPENT_CHECK seconds after it succeeded; regen in
 -- that time makes it a little low).
 --
--- Events: UNIT_SPELLCAST_START (unit, castGUID, spellID), UNIT_SPELLCAST_STOP/INTERRUPTED/FAILED,
--- UNIT_POWER_FREQUENT and UNIT_MAXPOWER while a preview shows, UNIT_DISPLAYPOWER,
+-- Events: UNIT_SPELLCAST_START and _SUCCEEDED (the log only), UNIT_POWER_FREQUENT and UNIT_MAXPOWER
+-- while a preview shows, UNIT_DISPLAYPOWER,
 -- PLAYER_ENTERING_WORLD. Spell tooltips through the Spell tooltip post call; GameTooltip's OnHide
 -- ends the hover preview.
 local _, ns = ...
@@ -23,7 +26,6 @@ local Kit = ns.Kit
 
 local module = ns.Register("GearboxManaCost", L.MANACOST_DESC, {
     enabled = true, -- class specific: IsAvailable keeps it idle for other classes
-    hover = true,
 })
 if not module then
     return
@@ -32,9 +34,6 @@ end
 module.title = L.MANACOST_TITLE
 module.category = "combat"
 
-module.options = {
-    { key = "hover", name = L.MANACOST_HOVER, description = L.MANACOST_HOVER_DESC },
-}
 
 local MANA_CLASSES = { DRUID = true, HUNTER = true, MAGE = true, PALADIN = true, PRIEST = true,
     SHAMAN = true, WARLOCK = true }
@@ -44,9 +43,18 @@ function module:IsAvailable()
 end
 
 local MANA = Enum.PowerType.Mana
-local overlay, shade, edge
-local TINT = { 0.75, 0.85, 1, 0.55 } -- pale blue-white
-local casting, hovered -- spell IDs previewed; the cast wins over the hover
+local overlay, shade
+local ATLAS = "UI-HUD-UnitFrame-Player-PortraitOn-Bar-Mana-Status"
+local FALLBACK = { 0, 0.447, 1, 1 }
+local function tint()
+    local c = _G.POWERBAR_PREDICTION_COLOR_MANA
+    if type(c) == "table" and c.GetRGBA then
+        local r, g, b, a = c:GetRGBA()
+        if Kit.IsNumber(r) and Kit.IsNumber(g) and Kit.IsNumber(b) then return r, g, b, Kit.IsNumber(a) and a or 1 end
+    end
+    return FALLBACK[1], FALLBACK[2], FALLBACK[3], FALLBACK[4]
+end
+local hovered -- the spell ID previewed
 
 -- The flat mana cost of a spell, or nil.
 local function manaCost(spellID)
@@ -63,14 +71,10 @@ local function attach()
     if not overlay then
         overlay = CreateFrame("Frame", nil, host)
         shade = overlay:CreateTexture(nil, "OVERLAY")
-        shade:SetColorTexture(1, 1, 1, 1)
+        if not (C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(ATLAS) and shade:SetAtlas(ATLAS, false) ~= false) then
+            shade:SetColorTexture(1, 1, 1, 1) -- no such atlas: a plain fill in the same colour
+        end
         shade:Hide()
-        edge = overlay:CreateTexture(nil, "OVERLAY", nil, 1)
-        edge:SetColorTexture(1, 1, 1, 0.9)
-        edge:SetWidth(2)
-        edge:SetPoint("TOPLEFT", shade, "TOPLEFT")
-        edge:SetPoint("BOTTOMLEFT", shade, "BOTTOMLEFT")
-        edge:Hide()
     end
     if overlay:GetParent() ~= host then overlay:SetParent(host) end
     overlay:ClearAllPoints()
@@ -81,12 +85,12 @@ local function attach()
 end
 
 local function hide()
-    if shade then shade:Hide(); edge:Hide() end
+    if shade then shade:Hide() end
 end
 
--- Draws the preview for the cast, else the hovered spell, else nothing.
+-- Draws the preview for the hovered spell, else nothing.
 local function draw()
-    local cost = manaCost(casting) or (module.db.hover and manaCost(hovered))
+    local cost = manaCost(hovered)
     if not cost or UnitPowerType("player") ~= MANA or not attach() then return hide() end
     local mana, most = UnitPower("player", MANA), UnitPowerMax("player", MANA)
     local width = overlay:GetWidth()
@@ -96,12 +100,10 @@ local function draw()
     local from, to
     if cost > mana then
         from, to = 0, mana
-        shade:SetVertexColor(1, 0.15, 0.1, 0.55) -- not enough: the whole fill in red
-        edge:Hide()
+        shade:SetVertexColor(1, 0.15, 0.1, 0.8) -- not enough: the whole fill in red
     else
         from, to = mana - cost, mana
-        shade:SetVertexColor(TINT[1], TINT[2], TINT[3], TINT[4]) -- the part that goes
-        edge:Show()
+        shade:SetVertexColor(tint()) -- the part that goes
     end
     local left, right = width * from / most, width * to / most
     shade:ClearAllPoints()
@@ -114,29 +116,21 @@ end
 local SPENT_CHECK = 0.2
 local pending -- the cast being logged: { spell, predicted, before }
 
+-- Troubleshooting Log: a cast's predicted cost, to compare with what it took.
 local function onCastStart(_, _, _, spellID)
-    casting = manaCost(spellID) and spellID or nil
-    if casting and Kit.Logging() then
-        local mana = UnitPower("player", MANA)
-        pending = Kit.IsNumber(mana) and { spell = spellID, predicted = manaCost(spellID), before = mana } or nil
-    end
-    draw()
-end
-
-local function onCastEnd()
-    if casting then
-        casting = nil
-        draw()
-    end
+    if not Kit.Logging() then return end
+    local predicted = manaCost(spellID)
+    local mana = UnitPower("player", MANA)
+    pending = predicted and Kit.IsNumber(mana) and { spell = spellID, predicted = predicted, before = mana } or nil
 end
 
 local function onPower()
-    if casting or hovered then draw() end
+    if hovered then draw() end
 end
 
 -- A spell tooltip on GameTooltip: data.id is the spell (that rank's) ID.
 local function onSpellTooltip(tooltip, data)
-    if tooltip ~= GameTooltip or not module.db.hover or type(data) ~= "table" then return end
+    if tooltip ~= GameTooltip or type(data) ~= "table" then return end
     local spellID = Kit.IsNumber(data.id) and data.id or nil
     if spellID == hovered then return end
     hovered = spellID
@@ -167,9 +161,6 @@ end
 module.OnEnable = function(self)
     self:OnUnit("UNIT_SPELLCAST_START", { "player" }, onCastStart)
     self:OnUnit("UNIT_SPELLCAST_SUCCEEDED", { "player" }, onCastDone)
-    for _, event in ipairs({ "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED" }) do
-        self:OnUnit(event, { "player" }, onCastEnd)
-    end
     self:OnUnit("UNIT_POWER_FREQUENT", { "player" }, onPower)
     self:OnUnit("UNIT_MAXPOWER", { "player" }, onPower)
     self:OnUnit("UNIT_DISPLAYPOWER", { "player" }, draw)
@@ -181,7 +172,7 @@ module.OnEnable = function(self)
 end
 
 module.OnDisable = function()
-    casting, hovered = nil, nil
+    hovered, pending = nil, nil
     hide()
     if overlay then overlay:Hide() end
 end

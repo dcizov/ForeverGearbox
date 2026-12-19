@@ -40,8 +40,8 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
 - [ ] **A2 Notices.** With the game's own health-bar threat color on (Options > Nameplates), Threat
   Plates says so in a colored line.
 - [ ] **A5 FPS and Latency.** The text shows "60 fps 42 ms" with colored numbers, no box behind it
-  (Background is off by default); hover lists
-  latency, bandwidth and addon memory (no click action any more).
+  (Background is off by default); no tooltip of its own (the Game Menu button's lists latency,
+  bandwidth and addon memory) and no click action.
 - [ ] **A6 Five Second Rule.** A mana user sees a spark run across the mana bar for 5 s after a
   spell.
 - [ ] **A8 Button Bag.** Other addons' minimap buttons are in one bag button; clicking fans them
@@ -52,8 +52,9 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
 ## B. Chat (anywhere)
 
 - [ ] **B8 Fade Chat / Hide Chat Input.** Lines fade after ~5 s and come back on
-  mouse-over or scroll; the input box shows only while typing or with the mouse over the chat.
-  With the game's IM chat style (Options > Social), Hide Chat Input shows a notice.
+  mouse-over or scroll. With the game's IM chat style (Options > Social > Chat Style) the input
+  box shows only while typing or with the mouse over the chat; with Classic, Hide Chat Input
+  leaves the box to the game (which hides it) and shows a notice.
 - [ ] **B11 Leave Channel.** Right-click a channel name in chat: "Leave Channel" in the menu.
 
 ## C. Out in the world
