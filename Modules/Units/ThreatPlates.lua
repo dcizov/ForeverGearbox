@@ -198,10 +198,6 @@ local function stateOf(plate, unit)
     return "dpsNoaggro"
 end
 ThreatPlates.StateOf = stateOf
--- Whether a threat color shows on this plate now (Mob Type Colors then leaves it alone).
-function ThreatPlates.Painted(plate)
-    return painted[plate] == true or (layers[plate] ~= nil and layers[plate]:IsShown()) or false
-end
 
 -- Painting ---------------------------------------------------------------------------------------------
 

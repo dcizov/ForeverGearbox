@@ -372,9 +372,17 @@ end
 
 function Stockpile.ShoppingList()
     local items = {}
-    for itemID, need in pairs(listWanted()) do items[#items + 1] = { itemID = itemID, need = need } end
+    local names = {} -- each name looked up once, not on every comparison
+    for itemID, need in pairs(listWanted()) do
+        items[#items + 1] = { itemID = itemID, need = need }
+        names[itemID] = Stockpile.ItemInfo(itemID) or ""
+    end
+    -- Same names (not loaded yet) by item ID, so the order is the same from one call to the next
+    -- and Shop's next search doesn't skip or repeat one.
     table.sort(items, function(a, b)
-        return (Stockpile.ItemInfo(a.itemID) or "") < (Stockpile.ItemInfo(b.itemID) or "")
+        local x, y = names[a.itemID], names[b.itemID]
+        if x ~= y then return x < y end
+        return a.itemID < b.itemID
     end)
     return items
 end

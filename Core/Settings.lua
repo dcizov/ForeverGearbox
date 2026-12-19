@@ -69,10 +69,6 @@ function Model.GroupOf(module)
     return KNOWN[module.category] and module.category or "interface"
 end
 
-function Model.GroupName(key)
-    return KNOWN[key] or key
-end
-
 function Model.Build()
     if groups then return end
     local lists = {}
@@ -121,7 +117,6 @@ end
 local function showAdvanced()
     return ns.DB().advanced == true
 end
-ns.ShowAdvanced = showAdvanced
 Model.ShowAdvanced = showAdvanced
 
 function Model.SetShowAdvanced(on)

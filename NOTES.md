@@ -24,6 +24,17 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Trinkets keeps a worn mount trinket's slot; small cleanups
+- Trinkets: a mount trinket already worn keeps its slot when mounting. Before, the Carrot worn in
+  slot 1 with the Desert Rose in the bags made the Rose go into slot 1 (bagging the Carrot), the
+  Carrot then into slot 2, and getting off left the Rose on.
+- Drawer Macros makes a drawer's secure buttons as it needs them, not all 16 per drawer at login.
+- Stockpile's shopping list looks each name up once, and sorts unnamed (not loaded) items by ID so
+  the order, and with it Shop's next search, stays the same from click to click.
+- Dead code gone: Core/Chat.lua's line rewriting and button column (their modules were cut on
+  2026-12-17), Flyout's rotate, Leveling panel's recipeIcon, RED and RefreshPanel, Threat Plates'
+  Painted, Settings' GroupName, ns.ShowAdvanced, ns.ADDON, the SKILLUP_STEP_SUB text.
+- Not verified in game.
 ### 2026-12-19: Hide Chat Input in whisper windows; Quest Tracker leftovers gone
 - Hide Chat Input hooked typing focus only on the boxes there when it turned on. A whisper window
   opened later (or reused) now gets its box watched and faded through Chat.OnNewFrame, so with the

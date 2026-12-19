@@ -36,8 +36,7 @@
 --                             LootHistory.lua adds Toggle (the /loot window)
 --   ns.OtherAddons            the addons Gearbox works with, for the settings' Other
 --                             Addons page (Core/OtherAddons.lua)
---   ns.Chat                   chat windows, rewriting lines in them, the button column beside the
---                             chat (Core/Chat.lua)
+--   ns.Chat                   chat windows and whisper windows as they open (Core/Chat.lua)
 --   ns.QuestieDB              QuestieDB's merchants and NPC spots when it is installed, else answers nil
 --                             (Core/QuestieDB.lua)
 --   ns.Auctionator            Auctionator's auction and merchant prices, shopping lists, OnPrices;
@@ -50,12 +49,10 @@
 --   ns.SkillUp                Profession Leveling: route, prices, trip and panel; RouteWanted for
 --                             Stockpile's Leveling Route section (Modules/Professions/Leveling*.lua)
 --   ns.LevelingPlan           the route planner, pure Lua (Modules/Professions/LevelingPlan.lua)
-local ADDON, ns = ...
+local _, ns = ...
 -- When this file started loading: /fgb profile reports how long loading our files took (Data/ included).
 ns.loadStarted = debugprofilestop and debugprofilestop()
 local L = ns.L
-
-ns.ADDON = ADDON
 
 
 function ns.Title(text)

@@ -171,6 +171,17 @@ EQUIPS = {}; MOUNTED = false; tr.Rotate()
 check(WORN[13] == 1005 and WORN[14] == 11122 and #EQUIPS == 0 and next(tr.db.saved) == nil,
   "trinkets: one moved to the other slot meanwhile stays there; nothing is swapped across")
 tr.Choose(13, 1001); tr.Choose(14, 1005)
+-- The Carrot already worn in slot 1 stays there when mounting; the Rose then takes slot 2.
+tr.Choose(13, 11122); EQUIPS = {}; MOUNTED = true; tr.Rotate()
+check(WORN[13] == 11122 and WORN[14] == 1005 and #EQUIPS == 0, "trinkets: the Carrot worn in slot 1 stays there when mounting")
+MOUNTED = false; tr.Rotate()
+check(WORN[13] == 11122 and WORN[14] == 1005 and #EQUIPS == 0, "trinkets: and stays on after (the player put it there)")
+TBAG[#TBAG + 1] = 274648; MOUNTED = true; tr.Rotate()
+check(WORN[13] == 11122 and WORN[14] == 274648, "trinkets: with the Carrot in slot 1, the Rose goes in slot 2")
+MOUNTED = false; tr.Rotate()
+check(WORN[13] == 11122 and WORN[14] == 1005, "trinkets: and slot 2 gets its own back")
+for i, b in ipairs(TBAG) do if b == 274648 then table.remove(TBAG, i) break end end
+tr.Choose(13, 1001)
 -- Escape closes the menu (CloseSpecialWindows), and it is not one of the game's special frames.
 tr.OpenMenu(13)
 local menuFrame = tr.Entries[1]:GetParent()

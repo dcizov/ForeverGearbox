@@ -46,7 +46,6 @@ local TAB_ROOM = 40
 local SOFT = { 0.73, 0.67, 0.56 } -- secondary text, the craft page's tan
 local GOLD = { 1, 0.82, 0 }
 local GREEN = { 0.25, 0.75, 0.25 }
-local RED = { 1, 0.35, 0.3 }
 local WHITE = { 1, 1, 1 }
 local STAR = "|cffffd100*|r"
 local MERCHANT_ICON = 132060  -- a merchant's bag
@@ -846,18 +845,6 @@ local function tripSection(add, route)
     -- Start Trip and Shopping List are in the footer, under the list.
 end
 
--- A recipe's icon: the item it makes, as the recipe list shows it; the recipe's own icon, the spell's
--- last (a profession spell's texture is the game's generic logo on Forever).
-local function recipeIcon(id)
-    local schematic = SkillUp.Schematic and SkillUp.Schematic(id)
-    local output = schematic and schematic.outputItemID
-    local icon = Kit.IsNumber(output) and C_Item.GetItemIconByID and C_Item.GetItemIconByID(output)
-    if icon then return icon end
-    local info = SkillUp.RecipeInfo and SkillUp.RecipeInfo(id)
-    if info and info.icon then return info.icon end
-    return C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id) or nil
-end
-
 ---The panel's rows for a route, in order (the checks read them).
 function SkillUp.Rows(route)
     local rows = {}
@@ -1160,7 +1147,6 @@ end
 
 local refreshSoon = Kit.Coalesce(function() refresh() end, 0.05, module)
 SkillUp.OnRoute = function() refreshSoon() end
-function SkillUp.RefreshPanel() refresh() end
 
 function SkillUp.HidePanel()
     if panel then panel:Hide() end

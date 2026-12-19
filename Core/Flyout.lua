@@ -55,14 +55,6 @@ local function hasAtlas(name)
     return atlasName(name) ~= nil
 end
 
-local function rotate(texture, degrees)
-    if SetClampedTextureRotation then
-        SetClampedTextureRotation(texture, degrees)
-    elseif texture.SetRotation then
-        texture:SetRotation(math.rad(degrees))
-    end
-end
-
 function Flyout.Strip(parent)
     local strip = CreateFrame("Frame", nil, parent)
     strip:SetAllPoints()

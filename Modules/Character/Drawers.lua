@@ -286,7 +286,19 @@ local function decorate(button)
     button:SetScript("OnLeave", GameTooltip_Hide)
 end
 
--- Creates drawer n's box, its MAX_BUTTONS secure buttons and its named handler (out of combat).
+-- Drawer button i of `box`, made the first time a drawer needs that many (out of combat: fill).
+local function buttonAt(box, i)
+    local button = box.buttons[i]
+    if button then return button end
+    button = Flyout.Button(box, Flyout.BUTTON)
+    decorate(button)
+    SecureHandlerWrapScript(button, "OnClick", root, PRE, POST)
+    box.buttons[i] = button
+    return button
+end
+
+-- Creates drawer n's box and its named handler (out of combat). Its secure buttons come as fill
+-- needs them, so a short drawer never makes all MAX_BUTTONS.
 local function createDrawer(n)
     local box = CreateFrame("Frame", nil, root, "SecureHandlerBaseTemplate")
     box:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -295,12 +307,6 @@ local function createDrawer(n)
     box.background = Flyout.Strip(box)
     Flyout.SetDirection(box.background, DIRECTION, Flyout.BUTTON)
     box.buttons = {}
-    for i = 1, MAX_BUTTONS do
-        local button = Flyout.Button(box, Flyout.BUTTON)
-        decorate(button)
-        SecureHandlerWrapScript(button, "OnClick", root, PRE, POST)
-        box.buttons[i] = button
-    end
     box:HookScript("OnShow", function(self) updateDrawer(self) end)
     boxes[n] = box
 
@@ -327,12 +333,13 @@ end
 
 local warned = {} -- macro names already reported as too long, to avoid repeating the message
 
--- Assigns `actions` to drawer n's buttons, sets their secure attributes and grid positions, and
--- sizes the box (at least one cell so an empty drawer is still visible).
+-- Assigns `actions` to drawer n's buttons (making any it lacks), sets their secure attributes and
+-- grid positions, and sizes the box (at least one cell so an empty drawer is still visible).
 local function fill(n, actions)
     local box = boxes[n]
-    for i, button in ipairs(box.buttons) do
+    for i = 1, math.max(#actions, #box.buttons) do
         local action = actions[i]
+        local button = action and buttonAt(box, i) or box.buttons[i]
         button.action = action
         if action then
             button:ClearAllPoints()

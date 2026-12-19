@@ -20,7 +20,7 @@
 --   * Mounted (option `mount`; `mountPvP` also in battlegrounds and arenas): each slot's mount
 --     trinket goes on, and the trinket it replaced comes back on dismounting (after combat, if
 --     need be). Carrot on a Stick and The Desert Rose are found by themselves (Carrot in slot 2,
---     the Rose in slot 1); a Ctrl-click in a slot's menu makes any trinket that slot's mount trinket.
+--     the Rose in slot 1, unless already worn in the other slot, where it stays); a Ctrl-click in a slot's menu makes any trinket that slot's mount trinket.
 --   * Inside Stratholme or Scholomance (option `dawn`; "plaguelands" also in the two Plaguelands):
 --     an Argent Dawn trinket in slot `dawnSlot`, so the undead drop Scourgestones: the Rune of the
 --     Dawn for casters, else the Seal, else the Commission. The old one comes back on leaving.
@@ -192,12 +192,21 @@ end
 
 -- Places ------------------------------------------------------------------------------------------
 
--- slot -> its mount trinket, for the trinkets the player has (worn or in the bags).
+local function isMountTrinket(id)
+    return id == CARROT or id == DESERT_ROSE or id == module.db.mount13 or id == module.db.mount14
+end
+
+-- slot -> its mount trinket, for the trinkets the player has (worn or in the bags). One already
+-- worn keeps its slot: it does its job there, and moving it would swap the slots around.
 local function mountTrinkets(have)
     local out, used = {}, {}
     for _, slot in ipairs(SLOTS) do
+        local id = worn(slot)
+        if id and isMountTrinket(id) then out[slot], used[id] = id, true end
+    end
+    for _, slot in ipairs(SLOTS) do
         local own = module.db["mount" .. slot]
-        if own ~= 0 and have[own] then
+        if own ~= 0 and have[own] and not out[slot] and not used[own] then
             out[slot], used[own] = own, true
         end
     end

@@ -11,6 +11,7 @@ check(h1 and h1._attr._onclick, "handler 1 has its open snippet")
 box1 = h1._refs.box
 shown = 0; for _, b in ipairs(box1.buttons) do if b._shown ~= false and b._attr and b._attr.type then shown = shown + 1 end end
 check(shown == 4, "Aspects drawer has 4 buttons (" .. shown .. ")")
+check(#box1.buttons == 4, "only the buttons a drawer needs are made (" .. #box1.buttons .. ")")
 check(box1.buttons[1]._attr.type == "spell" and box1.buttons[1]._attr.spell == "Aspect of the Hawk", "spell button casts by name (highest rank)")
 check(box1.buttons[1]._attr.useOnKeyDown == false, "a drawer button acts on the release even with cast on key down on")
 box2 = _G.FGBDrawer2._refs.box
@@ -21,7 +22,8 @@ edits = EDITS; fire("BAG_UPDATE_DELAYED"); fire("UPDATE_MACROS"); runTimers()
 n2 = 0; for _, b in ipairs(box2.buttons) do if b._attr and b._attr.type then n2 = n2 + 1 end end
 check(n2 == 3, "Consume drawer: 2 macros + hearthstone once they exist (" .. n2 .. ")")
 check(EDITS == edits, "no macro edits when nothing changed")
-check(WRAPS == 5 * 16, "every drawer button wrapped for close-after-click")
+made = 0; for n = 1, 5 do made = made + #_G["FGBDrawer" .. n]._refs.box.buttons end
+check(made > 0 and WRAPS == made, "every drawer button wrapped for close-after-click (" .. WRAPS .. "/" .. made .. ")")
 check(box1.buttons[1]._pre:find("closeAfterClick"), "close snippet reads the option")
 -- Run the open snippet as the restricted environment would.
 root = h1._refs.root
