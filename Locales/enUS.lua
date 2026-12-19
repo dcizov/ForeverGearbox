@@ -358,6 +358,11 @@ L.THREATPLATES_OLD_DESC = "Turn it off in the AddOns list to use this one."
 L.THREATPLATES_GAMECOLORS = "The game's own threat colors are on too."
 L.THREATPLATES_GAMECOLORS_DESC = "These colors paint over the game's. To use only the game's, turn this off. To use only these, turn off Health Bar Color under Aggro Display in Options > Nameplates."
 L.THREATPLATES_TAKEN_OVER = "Copied over the settings you had before."
+L.THREATPLATES_WHY = "Your target: your threat %s, in combat %s, your pet's threat %s, targeting your pet %s; colors as %s: %s."
+L.THREATPLATES_WHY_NONE = "Target an enemy with a nameplate first."
+L.THREATPLATES_WHY_SECRET = "hidden"
+L.THREATPLATES_WHY_LAYERS = "hidden threat shown in layers"
+L.THREATPLATES_WHY_BLIZZARD = "left to the game's color"
 
 -- Threat Plates: color rows
 L.THREATPLATES_COLOR_ROW = "%s: %s"

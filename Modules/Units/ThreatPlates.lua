@@ -27,6 +27,7 @@
 -- the module stays idle.
 local _, ns = ...
 local L = ns.L
+local Kit = ns.Kit
 
 local DEFAULT_COLORS = {
     tankSecure = "8080FF", tankInsecure = "FFFF00", tankPulling = "FFA600", tankOfftank = "408CFF",
@@ -493,5 +494,35 @@ function ThreatPlates.OpenColors()
     ns.OpenSettings(module.name)
 end
 
+-- /threatplates why: what the target's color was worked out from, for when a plate shows the wrong
+-- one. Each input as read: a number, nil (not on the list / nothing) or "secret".
+local function shown(v)
+    if secret and secret(v) then return L.THREATPLATES_WHY_SECRET end
+    return tostring(v)
+end
+
+function ThreatPlates.Why()
+    local unit
+    for _, plate in ipairs(C_NamePlate.GetNamePlates and C_NamePlate.GetNamePlates() or {}) do
+        local u = plate.UnitFrame and nameplateUnit(plate.UnitFrame)
+        if u and known(UnitIsUnit(u, "target")) then unit = u end
+    end
+    if not unit then
+        ns.Say(module, L.THREATPLATES_WHY_NONE)
+        return
+    end
+    local plate = plateOf(unit)
+    local state, hidden = stateOf(plate, unit)
+    local pet = known(UnitExists("pet")) and shown(UnitThreatSituation("pet", unit)) or "-"
+    ns.Say(module, L.THREATPLATES_WHY:format(shown(UnitThreatSituation("player", unit)),
+        shown(UnitAffectingCombat(unit)), pet, shown(UnitIsUnit(unit .. "target", "pet")),
+        tanking() and L.THREATPLATES_TANK or L.THREATPLATES_DPS,
+        state and L["THREATPLATES_STATE_" .. state] or (hidden ~= nil and L.THREATPLATES_WHY_LAYERS)
+            or L.THREATPLATES_WHY_BLIZZARD))
+end
+
 SLASH_FGBTHREATPLATES1 = "/threatplates"
-SlashCmdList.FGBTHREATPLATES = function() ThreatPlates.OpenColors() end
+SlashCmdList.FGBTHREATPLATES = function(text)
+    if Kit.IsText(text) and text:lower():match("^%s*why") then return ThreatPlates.Why() end
+    ThreatPlates.OpenColors()
+end

@@ -82,6 +82,13 @@ do
   function GetNumSubgroupMembers() return 0 end
   fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
   check(shows("dpsNoaggro"), "threat plates: a mob on your pet before you hit it, the safe color")
+  local oldTargetIsUnit = UnitIsUnit
+  UnitIsUnit = function(a, b) if a == "nameplate1" and b == "target" then return true end return oldTargetIsUnit(a, b) end
+  SlashCmdList.FGBTHREATPLATES("why")
+  local said = log[#log] or ""
+  check(said:find(ns.L.THREATPLATES_WHY_SECRET, 1, true) and said:find(ns.L.THREATPLATES_STATE_dpsNoaggro, 1, true),
+    "threat plates: /threatplates why lists the inputs and the color chosen")
+  UnitIsUnit = oldTargetIsUnit
   UnitIsUnit = oldIsUnit; THREAT.pet = nil
   CompactUnitFrame_UpdateHealthColor(PLATE)
   check(not shows("dpsNoaggro"), "threat plates: nobody's on it, no safe color")

@@ -344,6 +344,11 @@ L.THREATPLATES_OLD_DESC = "Schaltet es in der AddOn-Liste aus, um diese Funktion
 L.THREATPLATES_GAMECOLORS = "Die Bedrohungsfarben des Spiels sind ebenfalls aktiv."
 L.THREATPLATES_GAMECOLORS_DESC = "Diese Farben malen über die des Spiels. Für nur die des Spiels schaltet dies aus. Für nur diese schaltet unter Optionen > Namensplaketten bei „Aggroanzeige“ die „Gesundheitsleistenfarbe“ aus."
 L.THREATPLATES_TAKEN_OVER = "Eure bisherigen Einstellungen wurden übernommen."
+L.THREATPLATES_WHY = "Euer Ziel: Eure Bedrohung %s, im Kampf %s, Bedrohung Eures Begleiters %s, greift Euren Begleiter an %s; Farben als %s: %s."
+L.THREATPLATES_WHY_NONE = "Wählt zuerst einen Gegner mit Namensplakette als Ziel."
+L.THREATPLATES_WHY_SECRET = "verborgen"
+L.THREATPLATES_WHY_LAYERS = "verborgene Bedrohung in Ebenen"
+L.THREATPLATES_WHY_BLIZZARD = "Farbe des Spiels"
 
 -- Threat Plates: Farbzeilen
 L.THREATPLATES_COLOR_ROW = "%s: %s"

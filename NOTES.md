@@ -24,6 +24,13 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: /threatplates why
+- Seen in game again: a mob on the hunter's pet mostly turns blue now, but sometimes stays red.
+  Cause not known yet. `/threatplates why` (with that mob targeted) prints what the color was
+  worked out from: your threat, its combat flag, your pet's threat, whether it targets your pet
+  (each as a value, nil or "hidden"), the role and the color chosen. Run it the next time it
+  happens; the hidden input tells which fallback is missing.
+
 ### 2026-12-19: Mana Cost Preview (new module, Units)
 - `GearboxManaCost`, off by default like Five Second Rule (mana classes only). Shades on the
   player frame's mana bar the part a spell will use: while it is cast, and (option Spells Under
