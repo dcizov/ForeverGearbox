@@ -24,6 +24,23 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: First Troubleshooting Log (warlock, level 8, 752 s): what it showed
+- Profiler (in game): RecentAverageTime 0.0026 ms in Undercity and 0.0023 in a fight; PeakTime
+  13.9 ms. The log's worst frame: Profession Leveling's panel refresh timer (LevelingPanel.lua
+  1198, 10.9 ms) and its step timer (Leveling.lua 841, 7 ms), with the profession window open.
+  Everything else under 2.6 ms peak; DoT Kill Prediction 0.85 ms at most per cast.
+- DoT Kill Prediction: 16 DoTs, all timed from casts (auras hidden 30 of 30 reads in combat);
+  hit amounts secret 66 of 66. Most DoT damage shown per mob 34-47 (Corruption 40, Immolate's
+  ticks 26) against level 6-8 mobs of far more health: the skull had nothing to show. It shows
+  only once the mob is down to what the DoTs still do.
+- All 5 outcomes were "switched": a mob that died after its DoTs ran out was never noticed (the
+  death check sat after "nothing left: return"), so targeting the next one logged "switched", and
+  DoTs still timed on a dead mob were kept out of learning as if lost from sight. The death check
+  now comes first (UnitIsDead is never secret).
+- The log's key was "Corvin-": GetRealmName is empty here. Now the name alone; the old key is
+  carried over.
+- Threat Plates: 7 targets, threat 3 (dpsAggro), as expected solo.
+
 ### 2026-12-19: Review of DoT Kill Prediction, Troubleshooting Log, Minimap Button
 - DoT Kill Prediction: a recast while auras are hidden (in combat) added a second entry beside the
   one read from its aura before combat, so the tint and skull counted that DoT twice (skull too

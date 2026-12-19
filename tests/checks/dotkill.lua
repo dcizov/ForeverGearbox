@@ -211,6 +211,24 @@ check(math.abs(DK.Left() - 30) < 1e-6, "dotkill: a channel's own aura isn't coun
 fire("UNIT_SPELLCAST_CHANNEL_STOP", "player")
 UnitChannelInfo = keepCh
 
+-- A mob that dies after its DoTs ran out is "died", not "switched" when the next one is targeted.
+enable(tm)
+TAURAS = {}; fire("PLAYER_TARGET_CHANGED")
+fire("UNIT_SPELLCAST_SENT", "player", "", "d1", 172)
+C_Secrets = { ShouldAurasBeSecret = function() return true end }
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "d1", 172)
+C_Secrets = keepS
+now = now + 13; runTimers(); fire("UNIT_AURA", "target") -- Corruption's 12 s are over
+local keepDead = UnitIsDead
+function UnitIsDead(u) return u == "target" end
+fire("UNIT_HEALTH", "target")
+UnitIsDead = keepDead
+local outs = ns.Kit.LogData().modules.GearboxDotKill.outcomes
+check(outs[#outs].how == "died", "dotkill: a death after the DoTs ran out still counts as died (" .. tostring(outs[#outs].how) .. ")")
+fire("PLAYER_TARGET_CHANGED")
+check(outs[#outs].how == "died", "dotkill: and targeting the next mob adds no 'switched'")
+disable(tm)
+
 -- Turned off for the target frame: only plates (none here).
 ns.SetOption(dk, "targetFrame", false)
 function UnitGUID(u) if u == "target" then return "Creature-1" end return oldGUID(u) end

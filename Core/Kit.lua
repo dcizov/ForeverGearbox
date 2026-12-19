@@ -289,7 +289,11 @@ function Kit.LogSwitch(on)
         if all.modules then all = {} end -- the first build's single log
         db.troubleshoot = all
         local name, realm = UnitName("player"), GetRealmName and GetRealmName()
-        local key = tostring(name or "?") .. "-" .. tostring(realm or "?")
+        local key = tostring(name or "?")
+        if type(realm) == "string" and realm ~= "" then key = key .. "-" .. realm end -- empty on Forever
+        if all[key] == nil and all[key .. "-"] ~= nil then -- the first build added "-" for an empty realm
+            all[key], all[key .. "-"] = all[key .. "-"], nil
+        end
         local mine = all[key]
         if type(mine) ~= "table" or type(mine.modules) ~= "table" then mine = { modules = {}, sessions = 0 } end
         local _, class = UnitClass("player")

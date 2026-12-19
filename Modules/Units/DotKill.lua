@@ -477,25 +477,25 @@ local testUntil
 local function update()
     if ticker then ticker:SetShown(next(tracked) ~= nil) end -- hidden: no OnUpdate while idle
     if testUntil and GetTime() < testUntil then return end -- /dotkill test is showing
-    local left = next(tracked) and damageLeft() or 0
-    if outcome and left > outcome.most then outcome.most = left end -- Troubleshooting Log
-    if left <= 0 then
-        hide(displays.frame); hide(displays.plate)
-        return
-    end
-    local health = UnitHealth("target")
-    local attackable = Kit.IsReadable(UnitCanAttack("player", "target")) and UnitCanAttack("player", "target")
-    local dead = UnitIsDead("target")
-    if Kit.IsReadable(dead) and dead then -- died: what ran counts, the rest never will
+    -- Died (UnitIsDead is never secret): what ran counts, the rest never will. Checked before
+    -- anything else, so a mob that dies after its DoTs ran out isn't "switched" from later, and
+    -- what it had running isn't kept out of learning as if lost from sight.
+    local dead = targetGUID and UnitIsDead("target")
+    dead = Kit.IsReadable(dead) and dead == true
+    if dead and (outcome or next(tracked)) then
         fightOver("died")
         local now = GetTime()
         for _, entry in pairs(tracked) do credit(entry, now) end
         wipe(tracked)
     end
-    if left <= 0 or not attackable or (Kit.IsReadable(dead) and dead) then
+    local left = next(tracked) and damageLeft() or 0
+    if outcome and left > outcome.most then outcome.most = left end -- Troubleshooting Log
+    local attackable = Kit.IsReadable(UnitCanAttack("player", "target")) and UnitCanAttack("player", "target")
+    if left <= 0 or not attackable or dead then
         hide(displays.frame); hide(displays.plate)
         return
     end
+    local health = UnitHealth("target")
     bars.frame = module.db.targetFrame and targetHealthBar() or nil
     bars.plate = module.db.plates and plateHealthBar() or nil
     for _, kind in ipairs(KINDS) do
