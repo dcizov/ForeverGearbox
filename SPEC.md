@@ -31,6 +31,7 @@ counts on alts and in the mail).
 | Interface | Cast Bar, Interrupt Alert, Execute Icon, Bigger Error Text, FPS and Latency | Simpler cast bar with ticks and the crafts left in a series; a warning when an interrupt hits nothing; your finishing blow's icon while its hit would kill the target; larger errors; framerate and latency. |
 | Items | Stockpile | Keeps reagents, food and ammo stocked at merchants; a shopping list for the auction house. |
 | Items | Loot Feed | What you loot in a short list on screen, with a session history (`/loot`). |
+| Items | Loot Method Warning | A red chat line when a group someone else leads uses free-for-all or master loot. |
 | Items | Ammo Count | Ammo count on the quiver button, a warning when low; refills through Stockpile. |
 | Items | Mailbox | All the gold from your mail in one click. |
 | Professions | Profession Leveling | The cheapest or fastest route to a skill, and a trip to the trainer, merchants and auction house with the map pin moved stop by stop. |

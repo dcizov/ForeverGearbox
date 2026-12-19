@@ -66,6 +66,7 @@ Modules\Items\StockpileWindow.lua
 Modules\Items\LootFeedRows.lua
 Modules\Items\LootFeed.lua
 Modules\Items\LootHistory.lua
+Modules\Items\LootMethod.lua
 Modules\Items\AmmoCount.lua
 Modules\Items\Mailbox.lua
 

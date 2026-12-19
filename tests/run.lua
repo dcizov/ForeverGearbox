@@ -87,7 +87,7 @@ check(#off == 0, "every module started at login" .. (#off > 0 and (" (not: " .. 
 
 -- The check files, in run order. Each runs under pcall: one that errors counts as a failure and
 -- the rest still run. Add new files here.
-local parts = { "login", "stockpile", "drawers", "replacements", "loot", "addon_takeovers", "ammo", "core", "buffs", "mail", "performance", "instances", "questlevel", "threatplates", "host", "chat", "leveling", "version", "trinkets", "spellranks", "execute", "gather", "profcooldowns" }
+local parts = { "login", "stockpile", "drawers", "replacements", "loot", "addon_takeovers", "ammo", "core", "buffs", "mail", "performance", "instances", "questlevel", "threatplates", "host", "chat", "leveling", "version", "trinkets", "spellranks", "execute", "gather", "profcooldowns", "lootmethod" }
 for _, part in ipairs(parts) do
   local ok, err = pcall(dofile, TESTS .. "checks/" .. part .. ".lua")
   check(ok, "checks/" .. part .. ".lua ran to the end" .. (ok and "" or (": " .. tostring(err))))

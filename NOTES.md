@@ -24,6 +24,18 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Loot Method Warning (new module, Items)
+- `GearboxLootMethod`, on: a red chat line (and the raid warning sound, option `sound`) when a
+  group someone else leads uses free-for-all, or master loot by someone else (option `master`).
+  Once per method; again after the method changed, a new group, or a /reload in the group.
+- Never while you lead: you chose it (this also keeps groups another addon forms for you, with
+  free-for-all set while you lead, quiet).
+- C_PartyInfo.GetLootMethod (method, partyID, raidID; Enum.LootMethod Freeforall 0,
+  Masterlooter 2); events GROUP_JOINED, GROUP_ROSTER_UPDATE, PARTY_LOOT_METHOD_CHANGED coalesced
+  0.5 s, GROUP_LEFT.
+- Not verified in game: that the method is readable right after joining (a later roster update
+  covers it otherwise). New file in the .toc: full client restart.
+
 ### 2026-12-19: Profession Cooldowns (new module, Professions)
 - `GearboxProfCooldowns`, on: at login one chat line with every tracked cooldown ready now (this
   character and, option `others`, the others of the account); while playing, a line (and the ready
