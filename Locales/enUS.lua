@@ -97,6 +97,9 @@ L.CASTBAR_TIMER_OUTLINE = "Outlined Timer"
 L.CASTBAR_TIMER_OUTLINE_DESC = "Outline the cast timer so it's easy to read on any background."
 L.CASTBAR_TIMER_INSIDE = "Timer Inside the Bar"
 L.CASTBAR_TIMER_INSIDE_DESC = "Show the cast time inside the right end of the bar instead of beside it."
+L.CASTBAR_CRAFTS_LEFT = "Crafts Left"
+L.CASTBAR_CRAFTS_LEFT_DESC = "While you craft several in a row, show above the bar how many are left and how long they'll take."
+L.CASTBAR_CRAFTS_LEFT_FORMAT = "%d left · %d:%02d"
 
 -- Five Second Rule
 L.FIVESEC_TITLE = "Five Second Rule"

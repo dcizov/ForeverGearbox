@@ -11,10 +11,16 @@
 --                 cast bar's own stage divider (ui-castingbar-empower-pip)
 --   timerOutline  cast timer (CastTimeText) outlined, at its own size (GameFontHighlightLarge)
 --   timerInside   cast timer moved inside the bar's right edge, in small type (at most 10)
+--   craftsLeft    while crafting several in a row, "12 left · 0:36" above the bar (our own frame):
+--                 C_TradeSkillUI.GetRemainingRecasts() counts the crafts after the one being cast,
+--                 as Blizzard's crafting page reads it (Remaining + 1 is the batch,
+--                 Blizzard_Professions/Blizzard_ProfessionsCrafting.lua, forever branch); the time is
+--                 the rest of this cast plus that many casts of the same length
 -- (There was a "as wide as the Cooldown Manager" width option: resizing this Edit Mode frame
 -- risks tainting Edit Mode, so it went on 2026-12-17.)
 --
--- Hooks the bar's OnShow and SetLook; listens to the player's UNIT_SPELLCAST_CHANNEL_* events.
+-- Hooks the bar's OnShow and SetLook; listens to the player's UNIT_SPELLCAST_CHANNEL_* events, and
+-- for craftsLeft UNIT_SPELLCAST_START/INTERRUPTED/FAILED and UPDATE_TRADESKILL_CAST_STOPPED.
 -- Blizzard's own values are captured before the first change
 -- (save) and put back by OnDisable, so turning the module off restores the stock bar without a
 -- reload.
@@ -28,6 +34,7 @@ local module = ns.Register("ExtrasCastBar", L.CASTBAR_DESC, {
     ticks = true,
     timerOutline = true,
     timerInside = true,
+    craftsLeft = true,
 })
 if not module then
     return
@@ -43,6 +50,7 @@ module.options = {
       section = L.CASTBAR_TIMER },
     { key = "timerInside", name = L.CASTBAR_TIMER_INSIDE, description = L.CASTBAR_TIMER_INSIDE_DESC,
       section = L.CASTBAR_TIMER },
+    { key = "craftsLeft", name = L.CASTBAR_CRAFTS_LEFT, description = L.CASTBAR_CRAFTS_LEFT_DESC },
 }
 
 function module:IsAvailable()
@@ -169,6 +177,81 @@ local function showTicks()
     end
 end
 
+-- Crafts left ---------------------------------------------------------------------------------------
+
+local craftLine -- our own frame above the bar, created on first use
+local craft = { spell = nil, left = 0, endsAt = 0 } -- the series being crafted
+
+-- Crafts queued after the one being cast; 0 when unknown.
+local function recasts()
+    local get = C_TradeSkillUI and C_TradeSkillUI.GetRemainingRecasts
+    if type(get) ~= "function" then return 0 end
+    local ok, n = pcall(get)
+    return ok and Kit.IsNumber(n) and n > 0 and n or 0
+end
+
+local function craftText()
+    local seconds = math.max(0, math.floor(craft.endsAt - GetTime() + 0.5))
+    return L.CASTBAR_CRAFTS_LEFT_FORMAT:format(craft.left, math.floor(seconds / 60), seconds % 60)
+end
+
+local function placeCraftLine()
+    craftLine:ClearAllPoints()
+    if module.db.simplify and bar.Text then
+        craftLine:SetPoint("BOTTOM", bar.Text, "TOP", 0, 1) -- the name sits just above the bar
+    else
+        craftLine:SetPoint("BOTTOM", bar, "TOP", 0, 4)
+    end
+end
+
+local function hideCrafts()
+    if craftLine then craftLine:Hide() end
+end
+
+local function endSeries()
+    craft.spell = nil
+    hideCrafts()
+end
+
+local function showCrafts()
+    if not craftLine then
+        craftLine = CreateFrame("Frame", nil, bar) -- hides with the bar between two crafts
+        craftLine:SetSize(200, 14)
+        craftLine.text = craftLine:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        craftLine.text:SetPoint("CENTER")
+        local wait = 0
+        craftLine:SetScript("OnUpdate", function(self, elapsed)
+            wait = wait - elapsed
+            if wait > 0 then return end
+            wait = 0.2
+            self.text:SetText(craftText())
+        end)
+    end
+    placeCraftLine()
+    craftLine.text:SetText(craftText())
+    craftLine:Show()
+end
+ns.CastBarCrafts = { Text = craftText, State = craft } -- for the checks
+
+-- A cast began: part of a series when crafts are queued after it, or when it's the last one of
+-- the series shown so far (nothing queued any more, the same spell, one left before).
+local function onCastStart()
+    if not module.db.craftsLeft then return end
+    local name, _, _, startMS, endMS = UnitCastingInfo("player")
+    if not (Kit.IsText(name, true) and Kit.IsNumber(startMS) and Kit.IsNumber(endMS) and endMS > startMS) then
+        endSeries()
+        return
+    end
+    local after = recasts()
+    if after == 0 and not (craft.spell == name and craft.left == 2) then
+        endSeries()
+        return
+    end
+    craft.spell, craft.left = name, after + 1
+    craft.endsAt = endMS / 1000 + after * (endMS - startMS) / 1000
+    showCrafts()
+end
+
 -- Applies the module's look. Called again after anything of Blizzard's that redraws the bar
 -- (OnShow, SetLook) and after combat.
 local function applyLook()
@@ -212,6 +295,7 @@ end
 -- Puts back everything save() captured.
 local function restore()
     hideTicks()
+    endSeries()
     if not saved then return end
     if bar.Text and saved.text then
         setFont(bar.Text, saved.text.font)
@@ -236,6 +320,12 @@ module.OnEnable = function(self)
     self:OnUnit("UNIT_SPELLCAST_CHANNEL_START", { "player" }, showTicks)
     self:OnUnit("UNIT_SPELLCAST_CHANNEL_UPDATE", { "player" }, showTicks)
     self:OnUnit("UNIT_SPELLCAST_CHANNEL_STOP", { "player" }, hideTicks)
+    self:OnUnit("UNIT_SPELLCAST_START", { "player" }, onCastStart)
+    self:OnUnit("UNIT_SPELLCAST_INTERRUPTED", { "player" }, endSeries)
+    self:OnUnit("UNIT_SPELLCAST_FAILED", { "player" }, endSeries)
+    if Kit.HasEvent("UPDATE_TRADESKILL_CAST_STOPPED") then
+        self:On("UPDATE_TRADESKILL_CAST_STOPPED", endSeries)
+    end
     applyLook()
 end
 
@@ -245,5 +335,6 @@ module.OnOptionChanged = function()
     if module.enabled then
         applyLook()
         showTicks()
+        if not module.db.craftsLeft then endSeries() elseif craftLine and craftLine:IsShown() then placeCraftLine() end
     end
 end

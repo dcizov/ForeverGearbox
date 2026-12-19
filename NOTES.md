@@ -24,6 +24,17 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Cast Bar: Crafts Left
+- New option Crafts Left (on by default): while crafting several in a row, "12 left · 0:36"
+  above the cast bar (above the spell name with Simple Style), counting down each craft. Our own
+  frame, a child of the bar, so it hides with it between crafts.
+- Count: C_TradeSkillUI.GetRemainingRecasts() + 1, as Blizzard's crafting page reads it (forever
+  branch, Blizzard_ProfessionsCrafting.lua). Time: the rest of this cast plus that many casts of
+  the same length. The last craft of a series still shows "1 left"; a single craft shows nothing.
+  Interrupted, failed or UPDATE_TRADESKILL_CAST_STOPPED ends it.
+- Not verified in game: whether GetRemainingRecasts already excludes the current craft at
+  UNIT_SPELLCAST_START (if the count reads one too high in game, drop the + 1).
+
 ### 2026-12-19: Threat Plates: a mob on your pet is blue before your first hit
 - Seen in game: a mob fighting the hunter's pet kept Blizzard's red until the player attacked it.
   Before your first hit you aren't on its threat list, and the pet's threat situation was not
