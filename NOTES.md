@@ -24,6 +24,24 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-19: Profession Leveling's cost wording
+- Seen in game: Cheapest "Spend 193g, After selling 18g" beside Fastest "Spend 185g, After
+  selling 67g" was confusing: Cheapest paid more and the money back read as "-174g". Figures
+  unchanged; header now "Up front" / "In the end"; tooltip "What the route costs", "Paid up
+  front", "Merchants pay you back +174g" (green), "In the end", and a note that Cheapest plans
+  for the least gold in the end, so it can pay more up front than Fastest.
+- Header on two lines (each its own FontString: one string with a line break shows only its
+  first): "Up front 193g" above (gold label), "In the end 18g" below in small type (tan label,
+  figure green when it earns); one figure, unlabelled, stays centred in the row. The hover area
+  covers both.
+- Cheapest and Fastest compared: the route job also plans the other mode (fresh, never a kept
+  plan; planning takes about twice as long, still sliced), and each result keeps its stops
+  (merchants it buys from plus recipes it learns, as the planner scores them). A row above Next
+  says what the other plan would change ("Fastest: 2 fewer crafts, 3 fewer stops, 49g more in the
+  end. Click to switch."; on Fastest the gold leads); "plans the same route" when nothing differs;
+  nothing while a material has no price. Crafts alone would undersell Fastest: in game it saved 2
+  of 76 crafts for 49g, so its gain is mostly stops. Not seen in game yet.
+
 ### 2026-12-19: ForeverGearbox 0.4.0
 - Released: everything since 0.3.0 (2026-12-18). Needs a full game restart (new files: DoT Kill
   Prediction, its durations, Troubleshooting Log, Minimap Button, Execute Icon, Gathering Skill,

@@ -766,15 +766,29 @@ end
 
 -- Plans afresh, and over the kept route's recipes when one is saved for this line and target and it
 -- still gets as far. Returns the result, what planning again would save, and whether it was kept.
+-- The other mode's plan, made fresh (never a kept one), so the panel can say what choosing it would
+-- change: crafts, stops and gold in the end. Run in the same job, sliced like the route itself.
+local function planOther(input, fastest)
+    local other = {}
+    for k, v in pairs(input) do other[k] = v end
+    other.tripWorth = fastest and FAST_STOP or 0
+    other.craftWorth = fastest and FAST_CRAFT or 0
+    other.learnWorth = fastest and FAST_STOP or 0
+    local result = ns.LevelingPlan.Run(other)
+    return result and { mode = fastest and "fastest" or "cheapest", result = result } or nil
+end
+
 local function planRoute(list, makers, line, skill, most, target, yield)
+    local fastest = SkillUp.Fastest()
     local input = {
         from = skill, to = target, recipes = withoutLeftOut(list, line), makers = makers,
         ranks = SkillUp.Ranks(line, most, target), cap = most, market = market(),
         bonus = SkillUp.Bonus(), check = yield, skillBonus = SkillUp.SkillBonus(line), sure = SURE,
-        tripWorth = SkillUp.Fastest() and FAST_STOP or 0, craftWorth = SkillUp.Fastest() and FAST_CRAFT or 0,
-        learnWorth = SkillUp.Fastest() and FAST_STOP or 0,
+        tripWorth = fastest and FAST_STOP or 0, craftWorth = fastest and FAST_CRAFT or 0,
+        learnWorth = fastest and FAST_STOP or 0,
     }
     local fresh = ns.LevelingPlan.Run(input)
+    local other = planOther(input, not fastest)
     local kept = module.db.keptRoutes[line]
     if kept and kept.target == target and type(kept.ids) == "table" then
         local allowed, subset = {}, {}
@@ -784,7 +798,7 @@ local function planRoute(list, makers, line, skill, most, target, yield)
         local again = ns.LevelingPlan.Run(input)
         if again and fresh and again.reached >= fresh.reached then
             local saving = not (again.unpriced or fresh.unpriced) and again.total - fresh.total or nil
-            return again, saving and saving >= 1 and saving or nil, true
+            return again, saving and saving >= 1 and saving or nil, true, other
         end
     end
     if fresh and #fresh.steps > 0 then
@@ -794,7 +808,7 @@ local function planRoute(list, makers, line, skill, most, target, yield)
         end
         module.db.keptRoutes[line] = { target = target, ids = ids }
     end
-    return fresh, nil, false
+    return fresh, nil, false, other
 end
 
 -- What the route buys, for Stockpile at a merchant and the auction check with the window closed: kept
@@ -857,7 +871,7 @@ local function work()
         local target = SkillUp.Target(line, skill, most)
         local route = { line = line, skill = skill, most = most, target = target }
         if target > skill then
-            route.result, route.saving, route.kept = planRoute(list, makers, line, skill, most, target, yield)
+            route.result, route.saving, route.kept, route.other = planRoute(list, makers, line, skill, most, target, yield)
         end
         SkillUp.route = route
         saveNeed(line, route.result)

@@ -42,6 +42,7 @@ local WIDTH = 384
 -- its top: Blizzard_ProfessionsCrafting.xml), so the two windows' lists start level side by side.
 local HEAD = 52
 local HEAD_ROW = -46 -- its one row, in the middle: the menu, what you spend and where you end up
+local LINE_GAP = 7  -- the two money lines sit this far above and below the row's middle
 local FOOT, NO_FOOT = 38, 4 -- where the list ends: above the footer's buttons, or near the bottom without them
 -- Footer buttons: 22 high, centered in the strip under the list; their outer edges on the list
 -- pane's (13 in from the left, 8 from the right).
@@ -65,7 +66,7 @@ local HEIGHT = { header = 28, step = 36, next = 40, material = 24, line = 20, re
 local SLOT_FRAMES = { [1] = "Professions-Slot-Frame", [2] = "Professions-Slot-Frame-Green",
     [3] = "Professions-Slot-Frame-Blue", [4] = "Professions-Slot-Frame-Epic", [5] = "Professions-Slot-Frame-Legendary" }
 
-local panel, tab, scrollBox, dataProvider, targetMenu, totalText
+local panel, tab, scrollBox, dataProvider, targetMenu, totalText, netText
 local checkButton, sendButton, emptyText, setFooter
 local attached = false
 
@@ -86,6 +87,41 @@ function SkillUp.Coins(copper)
     return negative and ("-" .. text) or text
 end
 local coins = SkillUp.Coins
+
+local function modeLabel(mode)
+    return mode == "fastest" and L.SKILLUP_MODE_FASTEST or L.SKILLUP_MODE_CHEAPEST
+end
+
+local function change(n, fewerOne, fewerMany, moreOne, moreMany)
+    if n == 0 then return nil end
+    local a = math.abs(n)
+    if n < 0 then return a == 1 and fewerOne or fewerMany:format(a) end
+    return a == 1 and moreOne or moreMany:format(a)
+end
+
+---What the other plan (Cheapest or Fastest) would change, as "Fastest: 2 fewer crafts, 3 fewer stops,
+---49g more in the end." Nil while either has an unpriced material or they reach different skills.
+function SkillUp.CompareText(route)
+    local r, other = route and route.result, route and route.other
+    local o = other and other.result
+    if not (r and o) or r.unpriced or o.unpriced or r.reached ~= o.reached then return nil end
+    local name = modeLabel(other.mode)
+    local parts = {}
+    local dGold = math.floor((o.total or 0) - (r.total or 0) + 0.5)
+    local gold = math.abs(dGold) >= 100 and (dGold < 0 and L.SKILLUP_GOLD_LESS or L.SKILLUP_GOLD_MORE):format(coins(math.abs(dGold))) or nil
+    local crafts = change((o.crafts or 0) - (r.crafts or 0), L.SKILLUP_FEWER_CRAFT, L.SKILLUP_FEWER_CRAFTS, L.SKILLUP_MORE_CRAFT, L.SKILLUP_MORE_CRAFTS)
+    local stops = change((o.stops or 0) - (r.stops or 0), L.SKILLUP_FEWER_STOP, L.SKILLUP_FEWER_STOPS, L.SKILLUP_MORE_STOP, L.SKILLUP_MORE_STOPS)
+    -- Fastest's gain first (crafts, stops), then the gold; for Cheapest the gold leads.
+    if other.mode == "fastest" then
+        parts = { crafts, stops, gold }
+    else
+        parts = { gold, crafts, stops }
+    end
+    local list = {}
+    for i = 1, 3 do if parts[i] then list[#list + 1] = parts[i] end end
+    if #list == 0 then return L.SKILLUP_COMPARE_SAME:format(name), true end
+    return L.SKILLUP_COMPARE:format(name, table.concat(list, ", ")), false
+end
 
 local function ago(seenAt)
     local seconds = time() - seenAt
@@ -906,6 +942,14 @@ function SkillUp.Rows(route)
             color = GREEN, click = function() SkillUp.PlanAgain(line) end,
             tip = function(self) simpleTip(self, L.SKILLUP_PLAN_AGAIN, L.SKILLUP_PLAN_AGAIN_TIP) end })
     end
+    -- What the other plan would change; a click switches to it.
+    local compare, same = SkillUp.CompareText(route)
+    if compare and not route.planning then
+        local mode = route.other.mode
+        add({ kind = "note", text = same and compare or (compare .. " " .. L.SKILLUP_COMPARE_CLICK),
+            click = not same and function() SkillUp.SetMode(mode) end or nil,
+            tip = function(self) simpleTip(self, modeLabel(mode), L.SKILLUP_COMPARE_TIP) end })
+    end
     local skipped = #SkillUp.LeftOut(route.line)
     local later = 0
     for i = 2, #steps do later = later + (steps[i].kind == "craft" and steps[i].crafts or 0) end
@@ -1044,15 +1088,15 @@ local function hex(c)
     return ("|cff%02x%02x%02x"):format(c[1] * 255, c[2] * 255, c[3] * 255)
 end
 
--- The header's money, both figures labelled where something is sold back, on one line in small
--- type beside the menu ("Spend 196g  After selling 24g"; two lines didn't fit the row, and a
--- non-wrapping string shows only its first); labels gold, the after-selling figure green when it
--- earns. Otherwise the one figure, unlabelled: what you spend.
+-- The header's money: what you pay up front ("Up front 196g", gold label) and, where something is
+-- sold back, under it in smaller type what the route costs in the end ("In the end 24g", tan
+-- label; the figure green when it earns). Each its own string: one string with a line break
+-- shows only its first line. Otherwise the one figure, unlabelled: what you spend.
 function SkillUp.HeaderText(result)
     local total, color = SkillUp.TotalText(result)
-    if not result or result.unpriced or (result.back or 0) <= 0 then return hex(color) .. total .. "|r" end
-    return ("%s%s|r %s  %s%s|r %s%s|r"):format(hex(GOLD), L.SKILLUP_HEAD_SPEND, SkillUp.SpendText(result),
-        hex(GOLD), L.SKILLUP_HEAD_NET, hex(color), total)
+    if not result or result.unpriced or (result.back or 0) <= 0 then return hex(color) .. total .. "|r", nil end
+    return ("%s%s|r %s"):format(hex(GOLD), L.SKILLUP_HEAD_SPEND, SkillUp.SpendText(result)),
+        ("%s%s|r %s%s|r"):format(hex(SOFT), L.SKILLUP_HEAD_NET, hex(color), total)
 end
 
 -- When the auction prices the route buys at were seen: the oldest, or nil when it buys nothing there.
@@ -1071,9 +1115,6 @@ local function pricesSeen(result)
     return oldest
 end
 
-local function modeLabel(mode)
-    return mode == "fastest" and L.SKILLUP_MODE_FASTEST or L.SKILLUP_MODE_CHEAPEST
-end
 
 -- What a list of rows shows, as text: two lists with the same key look the same.
 function SkillUp.RowsKey(rows)
@@ -1133,11 +1174,15 @@ local function refresh()
         targetMenu:SetDefaultText(L.SKILLUP_TO:format(route.target) .. " · " .. modeLabel(module.db.mode))
     end
     if targetMenu.GenerateMenu then targetMenu:GenerateMenu() end
-    local head = SkillUp.HeaderText(result)
-    -- Two figures: small type, so they fit beside the menu; one: the list's size.
-    totalText:SetFontObject(head:find(L.SKILLUP_HEAD_NET, 1, true) and "GameFontHighlightSmall" or "GameFontHighlight")
+    local head, net = SkillUp.HeaderText(result)
+    -- Two figures: up front above, in the end below and smaller; one: centred in the row.
     totalText:SetText(head)
     totalText:SetTextColor(1, 1, 1)
+    totalText:ClearAllPoints()
+    totalText:SetPoint("RIGHT", panel, "TOPRIGHT", -15, net and HEAD_ROW + LINE_GAP or HEAD_ROW)
+    totalText:SetPoint("LEFT", targetMenu, "RIGHT", 8, 0) -- never under the menu
+    netText:SetText(net or "")
+    netText:SetShown(net ~= nil)
     totalText.result = result
     totalText.seen = pricesSeen(result)
     -- After it, where you end up once you sell what you make, by colour.
@@ -1370,17 +1415,22 @@ function SkillUp.Attach()
     end
     targetMenu:HookScript("OnEnter", function(self) simpleTip(self, L.SKILLUP_MODE, L.SKILLUP_MODE_DESC) end)
     targetMenu:HookScript("OnLeave", GameTooltip_Hide)
-    -- Across from the menu: what you spend and, labelled, what the route costs once you sell what
-    -- you make, on one line in small type ("+82s" green when it earns). Its tooltip has the parts.
+    -- Across from the menu: what you pay up front and, under it in smaller type, what the route
+    -- costs in the end ("+82s" green when it earns). Their tooltip has the parts.
     totalText = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     totalText:SetPoint("RIGHT", panel, "TOPRIGHT", -15, HEAD_ROW)
     totalText:SetPoint("LEFT", targetMenu, "RIGHT", 8, 0) -- never under the menu
     totalText:SetJustifyH("RIGHT")
     totalText:SetWordWrap(false)
-    local totalHit = CreateFrame("Frame", nil, panel)
-    totalHit:SetHeight(22)
-    totalHit:SetPoint("LEFT", totalText, "LEFT", -2, 0)
-    totalHit:SetPoint("RIGHT", panel, "TOPRIGHT", -13, HEAD_ROW)
+    netText = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    netText:SetPoint("RIGHT", panel, "TOPRIGHT", -15, HEAD_ROW - LINE_GAP)
+    netText:SetPoint("LEFT", targetMenu, "RIGHT", 8, 0)
+    netText:SetJustifyH("RIGHT")
+    netText:SetWordWrap(false)
+    netText:Hide()
+    local totalHit = CreateFrame("Frame", nil, panel) -- the whole space right of the menu, both lines
+    totalHit:SetPoint("TOPLEFT", targetMenu, "TOPRIGHT", 4, 4)
+    totalHit:SetPoint("BOTTOMRIGHT", panel, "TOPRIGHT", -13, HEAD_ROW - 14)
     totalHit:EnableMouse(true)
     totalHit:SetScript("OnEnter", function(self)
         local r = totalText.result
@@ -1392,7 +1442,7 @@ function SkillUp.Attach()
         if r.fees > 0 then GameTooltip:AddDoubleLine(L.SKILLUP_TIP_FEES, coins(r.fees), 1, 0.82, 0, 1, 1, 1) end
         if sold then
             GameTooltip:AddDoubleLine(L.SKILLUP_TIP_UP_FRONT, SkillUp.SpendText(r), 1, 0.82, 0, 1, 1, 1)
-            GameTooltip:AddDoubleLine(L.SKILLUP_TIP_BACK, "-" .. coins(r.back), 1, 0.82, 0, 1, 1, 1)
+            GameTooltip:AddDoubleLine(L.SKILLUP_TIP_BACK, "+" .. coins(r.back), 1, 0.82, 0, GREEN[1], GREEN[2], GREEN[3])
             local net, c = SkillUp.TotalText(r)
             GameTooltip:AddDoubleLine(L.SKILLUP_TIP_NET, net, 1, 0.82, 0, c[1], c[2], c[3])
             GameTooltip:AddLine(L.SKILLUP_NET_TIP, SOFT[1], SOFT[2], SOFT[3], true)

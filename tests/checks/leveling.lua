@@ -188,11 +188,14 @@ check(t1 == "+" .. SkillUp.Coins(25300) and c1[2] > c1[1]
   and SkillUp.TotalText({ total = 0, spend = 0, back = 0, fees = 0, unpriced = true }) == L.SKILLUP_TOTAL_UNKNOWN
   and SkillUp.SpendText({ spend = 1960000, fees = 0 }) == SkillUp.Coins(1960000),
   "panel: the cost after selling (196g spent, 172g back: 24g), or the spend where nothing is sold back")
-local head = SkillUp.HeaderText({ total = 240000, spend = 1960000, back = 1720000, fees = 0 })
+local head1, head2 = SkillUp.HeaderText({ total = 240000, spend = 1960000, back = 1720000, fees = 0 })
+local head = head1 .. "\n" .. head2
+check(head1:find(L.SKILLUP_HEAD_SPEND, 1, true) and not head1:find(L.SKILLUP_HEAD_NET, 1, true)
+  and head2:find(L.SKILLUP_HEAD_NET, 1, true), "panel: up front on the first line, in the end on its own second line")
 check(head:find(L.SKILLUP_HEAD_SPEND, 1, true) and head:find(SkillUp.Coins(1960000), 1, true)
   and head:find(L.SKILLUP_HEAD_NET, 1, true) and head:find(SkillUp.Coins(240000), 1, true)
-  and not SkillUp.HeaderText({ total = 5000, spend = 4000, back = 0, fees = 1000 }):find(L.SKILLUP_HEAD_NET, 1, true),
-  "panel: header shows Spend and After selling, labelled; only the spend when nothing is sold back")
+  and select(2, SkillUp.HeaderText({ total = 5000, spend = 4000, back = 0, fees = 1000 })) == nil,
+  "panel: header shows Up front and In the end, labelled; only the spend when nothing is sold back")
 local earns, earnsColor = SkillUp.StepFigure({ kind = "craft", recipe = craftA, from = 1, to = 30, crafts = 29, cost = -2803, back = 5000 })
 check(earns == "", "panel: a step that pays for itself shows no figure (the header's total says it)")
 local title, sub = SkillUp.StepText({ kind = "craft", recipe = craftA, from = 212, to = 240, crafts = 28, back = 10 })
@@ -301,6 +304,27 @@ while not SkillUp.readDone and not SkillUp.readFailed and frames < 200 do runTim
 check(#errors == 0 and SkillUp.readDone and frames >= 1, "route job: runs over several frames without an error (" .. frames .. " frames)" .. (errors[1] and (": " .. errors[1]) or ""))
 check(SkillUp.route and SkillUp.route.line == 129 and SkillUp.route.result and SkillUp.route.result.steps[1]
   and SkillUp.route.result.steps[1].recipe.name == "Linen Bandage", "route job: plans the open profession")
+check(SkillUp.route.other and SkillUp.route.other.mode ~= (SkillUp.module.db.mode or "cheapest")
+  and SkillUp.route.other.result and SkillUp.route.result.stops ~= nil,
+  "route job: also plans the other mode, and each route counts its stops")
+do
+  local cheap = { total = 180000, crafts = 76, stops = 7, reached = 300 }
+  local fast = { total = 670000, crafts = 74, stops = 4, reached = 300 }
+  local onCheap = SkillUp.CompareText({ result = cheap, other = { mode = "fastest", result = fast } })
+  local onFast = SkillUp.CompareText({ result = fast, other = { mode = "cheapest", result = cheap } })
+  check(onCheap and onCheap:find(L.SKILLUP_FEWER_CRAFTS:format(2), 1, true) and onCheap:find(L.SKILLUP_FEWER_STOPS:format(3), 1, true)
+    and onCheap:find(L.SKILLUP_GOLD_MORE:format(SkillUp.Coins(490000)), 1, true) and onCheap:find(L.SKILLUP_MODE_FASTEST, 1, true),
+    "compare: on Cheapest, what Fastest saves in crafts and stops and costs in gold")
+  check(onFast and onFast:find(L.SKILLUP_GOLD_LESS:format(SkillUp.Coins(490000)), 1, true) and onFast:find(L.SKILLUP_MORE_STOPS:format(3), 1, true)
+    and onFast:find(L.SKILLUP_MORE_CRAFTS:format(2), 1, true) and onFast:find(L.SKILLUP_MODE_CHEAPEST, 1, true),
+    "compare: on Fastest, what Cheapest saves in gold and costs in crafts and stops")
+  local _, same = SkillUp.CompareText({ result = cheap, other = { mode = "fastest", result = cheap } })
+  check(same == true, "compare: the same route says so")
+  check(SkillUp.CompareText({ result = cheap, other = { mode = "fastest", result = { total = 1, crafts = 1, stops = 1, reached = 300, unpriced = true } } }) == nil
+    and SkillUp.CompareText({ result = cheap }) == nil, "compare: nothing while a material has no price or there is no other plan")
+  check(SkillUp.CompareText({ result = { total = 0, crafts = 2, stops = 1, reached = 300 }, other = { mode = "fastest", result = { total = 0, crafts = 1, stops = 0, reached = 300 } } })
+    :find(L.SKILLUP_FEWER_CRAFT, 1, true), "compare: one craft in the singular")
+end
 -- Re-planning only when something the route reads changed: the recipe read is kept, list updates, other items in the bags,
 -- other skills and other auction searches plan nothing; crafting plans once it has paused.
 local reads, runs = 0, 0

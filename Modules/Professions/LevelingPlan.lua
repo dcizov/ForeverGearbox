@@ -46,7 +46,8 @@
 --             { kind = "make", recipe, crafts, item, at } (a material made for the step after it)
 --   shopping  { { itemID, need, have, missing, alts, cost, source, short, craft = { recipe, crafts } } }
 --   total, spend, back, fees  copper; reached (the skill the route ends at); stuck (true when it ends
---   before `to`); unpriced (a material has no price); crafts (all crafts)
+--   before `to`); unpriced (a material has no price); crafts (all crafts); trips (merchants it buys
+--   from), learns (recipes it learns), stops (the two together)
 -- }
 local _, ns = ...
 
@@ -435,6 +436,8 @@ function Plan.Run(input)
         local score = result.total + trips * (input.tripWorth or 0) - result.reached * 1e9
             + result.crafts * (input.craftWorth or 0) + learns * (input.learnWorth or 0)
             + (result.unpriced and 1e8 or 0)
+        result.trips, result.learns = trips, learns
+        result.stops = trips + learns -- merchants to buy from and recipes to go and learn
         if best and score >= bestScore - 0.5 then break end
         best, bestScore = result, score
         -- Next round: what this route used counts as learned and visited, and each material is
