@@ -225,6 +225,79 @@ check(WORN[14] == 1005, "trinkets: no automatic swap if the torch buff cannot be
 C_UnitAuras.GetPlayerAuraBySpellID = function() error("aura unavailable") end; tr.Rotate()
 check(WORN[14] == 1005, "trinkets: no automatic swap if the torch buff lookup fails")
 C_UnitAuras.GetPlayerAuraBySpellID = auraLookup; MOUNTED = false
+
+-- Optional priorities: equal tiers keep a ready trinket; a higher tier preempts after its effect.
+check(not tr.defaults.priorityMode and tr.defaults.rotationDelay == 0
+  and tr.perCharacter.priorities13 and tr.perCharacter.priorities14,
+  "trinkets: priority mode and delay default off; priorities are per character")
+tr.db.priorityMode = true; tr.db.rotation = true; tr.db.dawn = "off"
+tr.db.list13 = { 1001, 1002, 1004 }; tr.db.list14 = {}
+tr.db.priorities13 = { [1001] = 1, [1002] = 1, [1004] = 2 }
+tr.db.priorities14 = {}; wipe(tr.db.saved)
+WORN[13], WORN[14] = 1004, 1005; TBAG = { 1001, 1002, 1003 }; CD = { [1001] = 45, [1002] = 100 }; PAURAS = {}
+EQUIPS = {}; tr.Rotate()
+check(WORN[13] == 1004 and #EQUIPS == 0, "trinkets: a lower priority stays while higher ones are cooling down")
+runUntil(now + 14); CD[1001] = 30; runUntil(now + 2)
+check(WORN[13] == 1001, "trinkets: a ready higher priority replaces an unused lower one on the timer")
+tr.Rotate(); check(WORN[13] == 1001, "trinkets: equal priorities keep the ready one worn")
+
+WORN[13], TBAG = 1004, { 1001, 1002, 1003 }; CD = {}; PAURAS[504] = true
+tr.Rotate(); check(WORN[13] == 1004, "trinkets: priority preemption waits for an active effect")
+PAURAS[504] = nil; fire("UNIT_AURA", "player"); runUntil(now + 0.5)
+check(WORN[13] == 1001, "trinkets: priority preemption resumes when the effect ends")
+
+WORN[13], TBAG = 1004, { 1001, 1002, 1003 }; CD = { [1004] = 100 }
+tr.db.priorities13 = { [1001] = 2, [1002] = 2, [1004] = 2 }
+tr.Rotate(); check(WORN[13] == 1001, "trinkets: equal-priority alternatives are chosen in list order when spent")
+CD = { [1001] = 20, [1002] = 5 }; tr.Rotate()
+check(WORN[13] == 1001, "trinkets: equal priorities stay with the worn one even at different short cooldowns")
+WORN[13], TBAG = 1004, { 1001, 1002, 1003 }; CD = {}
+tr.db.priorities13 = { [1001] = 2, [1002] = 1, [1004] = 3 }
+tr.Rotate(); check(WORN[13] == 1002, "trinkets: the highest priority wins even when later on the list")
+WORN[13], TBAG = 1004, { 1001, 1002, 1003 }
+local available = { [1001] = true, [1002] = true }
+check(tr.Pick(13, available, { [1002] = true }) == 1001,
+  "trinkets: priority selection skips a trinket taken by the other slot")
+WORN[13], TBAG = 1004, { 1001, 1002, 1003 }; CD = {}; tr.db.list13 = { 1001, 1002 }
+tr.Rotate(); check(WORN[13] == 1004, "trinkets: an unlisted ready trinket stays even in priority mode")
+
+-- The current slot is included in priority mode so its priority can be edited without unequipping it.
+tr.db.list13 = { 1004, 1001 }; tr.db.priorities13 = {}
+tr.OpenMenu(13)
+local ownEntry
+for _, e in ipairs(tr.Entries) do if e._shown and e.itemID == 1004 then ownEntry = e; break end end
+check(ownEntry ~= nil and ownEntry.rank._text == "1", "trinkets: the worn trinket appears with its priority")
+if ownEntry then ownEntry._scripts.OnClick(ownEntry, "RightButton") end
+check(tr.db.priorities13[1004] == 2 and ownEntry.rank._text == "2", "trinkets: right-click changes a listed priority")
+if ownEntry then ALT = true; ownEntry._scripts.OnClick(ownEntry, "LeftButton"); ALT = false end
+check(tr.db.priorities13[1004] == nil and #tr.db.list13 == 1, "trinkets: removing a list entry forgets its priority")
+tr.db.priorities14[1003] = 3
+for _, a in ipairs(tr.actions) do a.fn() end
+check(next(tr.db.priorities13) == nil and next(tr.db.priorities14) == nil,
+  "trinkets: clearing rotation lists clears priorities too")
+
+-- Delay starts at combat end, restarts after another fight, and never holds place or manual swaps.
+tr.db.priorityMode = false; tr.db.rotationDelay = 5; tr.db.list13 = { 1001 }; tr.db.dawn = "off"
+WORN[13], WORN[14] = 1004, 1005; TBAG = { 1001, 1002, 11122 }; CD = { [1004] = 100 }
+wipe(tr.db.saved); EQUIPS = {}; MOUNTED = false
+COMBAT = true; fire("PLAYER_REGEN_DISABLED"); tr.Rotate()
+COMBAT = false; fire("PLAYER_REGEN_ENABLED"); runUntil(now + 0.5)
+check(WORN[13] == 1004, "trinkets: rotation waits after combat")
+MOUNTED = true; fire("PLAYER_MOUNT_DISPLAY_CHANGED"); runUntil(now + 0.5)
+check(WORN[14] == 11122 and WORN[13] == 1004, "trinkets: the mount swap ignores the rotation delay")
+MOUNTED = false; fire("PLAYER_MOUNT_DISPLAY_CHANGED"); runUntil(now + 0.5)
+check(WORN[14] == 1005 and WORN[13] == 1004, "trinkets: dismount restoration ignores the delay")
+tr.Choose(14, 1002)
+check(WORN[14] == 1002, "trinkets: manual choices ignore the rotation delay")
+COMBAT = true; fire("PLAYER_REGEN_DISABLED"); runUntil(now + 5)
+check(WORN[13] == 1004, "trinkets: a new fight cancels the previous wait")
+COMBAT = false; fire("PLAYER_REGEN_ENABLED"); runUntil(now + 4.5)
+check(WORN[13] == 1004, "trinkets: the delay restarts at the latest combat end")
+fire("BAG_UPDATE_COOLDOWN"); runUntil(now + 0.3); fire("PLAYER_EQUIPMENT_CHANGED"); runUntil(now + 0.1)
+check(WORN[13] == 1004, "trinkets: other events do not bypass the delay")
+runUntil(now + 1)
+check(WORN[13] == 1001, "trinkets: other events do not extend the delay past its deadline")
+tr.db.rotationDelay = 0; tr.db.priorityMode = false; tr.db.dawn = "dungeons"
 -- The bar sits bare; the menu is the flyout's strip, opening upward from the slot.
 -- Edit Mode: the bar follows its box while it is dragged, not only when the drag ends.
 do

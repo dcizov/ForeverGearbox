@@ -36,6 +36,24 @@ counts on alts and in the mail).
 | Professions | Profession Leveling | The cheapest or fastest route to a skill, and a trip to the trainer, merchants and auction house with the map pin moved stop by stop. |
 | Professions | Reagent Counts, Gathering Skill, Profession Cooldowns | How many of each reagent you have, in recipe tooltips; the Herbalism or Mining a node needs, under its name; a chat line when a transmute, Mooncloth or the Salt Shaker is ready again, on any of your characters (`/cooldowns`). |
 
+## Trinket rotation options
+
+- The existing ordered rotation remains the default. An optional priority mode assigns each listed
+  trinket a priority per slot (1 highest, 5 lowest; new entries start at 1). Equal priorities keep
+  the ready trinket already worn; a ready higher-priority one replaces it, after any detected
+  active effect ends. A trinket with at most 30 seconds remaining counts as ready.
+- An optional delay, initially zero, holds only rotation for the chosen time after combat ends.
+  Re-entering combat restarts the wait after the next combat; manual picks and place swaps are not
+  delayed. No delay is inferred from combat that ended before login or reload.
+- Keep both slots' existing lists and settings. In priority mode, right-click a listed flyout
+  entry to cycle its displayed priority; the worn trinket is also offered for list editing. The
+  existing Alt-click list and Ctrl-click mount actions stay. Settings and hints
+  use the English and German catalogs. No protected operations in combat; preserve torch safety.
+- Controller acceptance: settings use the native menu; the flyout's pointer actions and priority
+  indicator must be reachable and understandable using a controller cursor if supported. Native
+  directional focus and controller-cursor operation on Forever remain unverified and require an
+  in-game test; do not alter bindings or claim controller support from mouse-only testing.
+
 ## UI outline
 - **Settings:** Blizzard's Options window (Esc > Options > AddOns > ForeverGearbox, `/fgb`). A short
   first page (what it is, chat commands), a page per group, and an Other Addons page last.

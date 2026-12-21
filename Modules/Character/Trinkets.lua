@@ -15,6 +15,10 @@
 --   * the worn trinket is on the list and has no Use: a ready one above it takes its place;
 --   * anything else stays: a ready Use trinket until it is used, a trinket put on by hand that is not
 --     on the list and has no Use until the player swaps it.
+-- Optional priority mode groups listed trinkets into five per-slot priorities (1 is highest).
+-- A ready higher priority replaces a lower one after its active effect ends; equal priorities keep
+-- the ready one worn. Right-click a listed trinket in the menu to cycle its priority.
+-- An optional post-combat delay holds rotation only, not the player's picks or place swaps.
 --
 -- Places come first, each owning its slot while it applies (the rotation leaves that slot alone):
 --   * Mounted (option `mount`; `mountPvP` also in battlegrounds and arenas): each slot's mount
@@ -38,12 +42,12 @@
 --
 -- Events: BAG_UPDATE_COOLDOWN, BAG_UPDATE_DELAYED, PLAYER_EQUIPMENT_CHANGED, UNIT_AURA, the
 -- player's UNIT_SPELLCAST_STOP / _SUCCEEDED / _CHANNEL_STOP, PLAYER_REGEN_ENABLED,
--- PLAYER_MOUNT_DISPLAY_CHANGED, ZONE_CHANGED_NEW_AREA, PLAYER_ENTERING_WORLD, PLAYER_ALIVE,
+-- PLAYER_REGEN_DISABLED, PLAYER_MOUNT_DISPLAY_CHANGED, ZONE_CHANGED_NEW_AREA, PLAYER_ENTERING_WORLD, PLAYER_ALIVE,
 -- PLAYER_UNGHOST, coalesced to 0.2 s; a timer for when the next trinket gets ready, and a look again
 -- after 1 s while something out of combat is in the way; GLOBAL_MOUSE_DOWN and Escape
 -- (CloseSpecialWindows, hooked) close the menu.
--- Settings: rotation, hover, mount, mountPvP, dawn, dawnSlot, chat, x, y, scale; per
--- character: list13, list14, mount13, mount14, saved.
+-- Settings: rotation, priorityMode, rotationDelay, hover, mount, mountPvP, dawn, dawnSlot, chat,
+-- x, y, scale; per character: list13, list14, priorities13, priorities14, mount13, mount14, saved.
 local _, ns = ...
 local L = ns.L
 local Kit = ns.Kit
@@ -52,6 +56,8 @@ local Flyout = ns.Flyout
 local module = ns.Register("GearboxTrinkets", L.TRINKETS_DESC, {
     enabled = false,
     rotation = true,
+    priorityMode = false,
+    rotationDelay = 0,
     hover = false,
     mount = true,
     mountPvP = true,
@@ -60,6 +66,8 @@ local module = ns.Register("GearboxTrinkets", L.TRINKETS_DESC, {
     chat = true,
     list13 = {}, -- item IDs, in priority order (per character)
     list14 = {},
+    priorities13 = {}, -- item ID -> priority (per character; missing means 1)
+    priorities14 = {},
     mount13 = 0, -- the slot's own mount trinket, 0 = found by itself (per character)
     mount14 = 0,
     saved = {}, -- "mount13" etc. -> the item ID a place replaced (per character)
@@ -71,10 +79,14 @@ if not module then return end
 
 module.title = L.TRINKETS_TITLE
 module.category = "character"
-module.perCharacter = { list13 = true, list14 = true, mount13 = true, mount14 = true, saved = true }
+module.perCharacter = { list13 = true, list14 = true, priorities13 = true, priorities14 = true,
+    mount13 = true, mount14 = true, saved = true }
 
 module.options = {
     { key = "rotation", name = L.TRINKETS_ROTATION, description = L.TRINKETS_ROTATION_DESC },
+        { key = "priorityMode", name = L.TRINKETS_PRIORITY, description = L.TRINKETS_PRIORITY_DESC, requires = "rotation" },
+        { key = "rotationDelay", name = L.TRINKETS_DELAY, description = L.TRINKETS_DELAY_DESC,
+            requires = "rotation", min = 0, max = 60, step = 1, format = L.SECONDS, zero = L.SLIDER_OFF },
     { key = "mount", name = L.TRINKETS_MOUNT, description = L.TRINKETS_MOUNT_DESC },
     { key = "mountPvP", name = L.TRINKETS_MOUNT_PVP, description = L.TRINKETS_MOUNT_PVP_DESC, requires = "mount" },
     { key = "dawn", name = L.TRINKETS_DAWN, description = L.TRINKETS_DAWN_DESC, choices = {
@@ -90,6 +102,7 @@ module.options = {
 local SLOTS = { 13, 14 } -- INVSLOT_TRINKET1, INVSLOT_TRINKET2
 local OTHER = { [13] = 14, [14] = 13 }
 local READY_WITHIN = 30 -- seconds: equipping starts a cooldown this long anyway
+local MAX_PRIORITY = 5
 local SIZE = Flyout.BUTTON -- the bar's buttons
 local BAR_GAP = 2 -- between them, the action bars' default padding
 local MENU = Flyout.BUTTON -- the menu's buttons, as big as the bar's
@@ -184,6 +197,16 @@ local function listOf(slot)
     return module.db["list" .. slot]
 end
 
+local function prioritiesOf(slot)
+    return module.db["priorities" .. slot]
+end
+
+local function priorityOf(slot, id)
+    local value = prioritiesOf(slot)[id]
+    if type(value) ~= "number" or value < 1 or value > MAX_PRIORITY or value % 1 ~= 0 then return 1 end
+    return value
+end
+
 local function position(list, id)
     for i, v in ipairs(list) do
         if v == id then return i end
@@ -253,6 +276,8 @@ end
 
 local refresh -- below: redraws the bar and an open menu
 local recheck = Kit.Timer(module) -- when the next trinket gets ready, or something stops being in the way
+local delayCheck = Kit.Timer(module) -- rotation's post-combat delay, independent of other checks
+local combatEndedAt -- GetTime when combat last ended while this module was enabled
 local tick -- below: rotate and redraw
 
 local function equip(slot, id)
@@ -276,7 +301,40 @@ end
 
 -- What the rotation puts in `slot` now, or nil and the seconds until it might. Never one in
 -- `taken` (worn, going on elsewhere, or held by a place).
+local function pickPriority(slot, bags, taken)
+    local list, current = listOf(slot), worn(slot)
+    if #list == 0 then return nil end
+    local pos = current and position(list, current)
+    local limit
+    if current then
+        local use = hasUse(current)
+        local left = use and remaining(current)
+        if use and (not left or effectUp(current)) then return nil end
+        local spent = use and left > READY_WITHIN
+        if not spent then
+            if not pos then return nil end -- a ready, hand-worn trinket is still the player's
+            limit = priorityOf(slot, current) -- only a strictly higher priority may replace it
+        end
+    end
+    local best, bestPriority, wait
+    for _, id in ipairs(list) do
+        if id ~= current and bags[id] and not taken[id] then
+            local priority = priorityOf(slot, id)
+            if not limit or priority < limit then
+                local left = remaining(id)
+                if left and left <= READY_WITHIN then
+                    if not bestPriority or priority < bestPriority then best, bestPriority = id, priority end
+                elseif left then
+                    wait = math.min(wait or math.huge, left - READY_WITHIN)
+                end
+            end
+        end
+    end
+    return best, wait
+end
+
 local function pick(slot, bags, taken)
+    if module.db.priorityMode then return pickPriority(slot, bags, taken) end
     local list = listOf(slot)
     if #list == 0 then return nil end
     local wornID = worn(slot)
@@ -411,7 +469,13 @@ local function rotate()
     end
     if dawnID then taken[dawnID] = true end
 
-    if module.db.rotation then
+    local delay = combatEndedAt and math.max(0, module.db.rotationDelay - (GetTime() - combatEndedAt)) or 0
+    if module.db.rotation and delay > 0 then
+        delayCheck:Start(delay, tick)
+    else
+        delayCheck:Cancel()
+    end
+    if module.db.rotation and delay <= 0 then
         for _, slot in ipairs(SLOTS) do
             if not held[slot] then
                 local id, wait = pick(slot, bags, taken)
@@ -554,11 +618,23 @@ local function toggleList(slot, id)
     local pos = position(list, id)
     if pos then
         table.remove(list, pos)
+        prioritiesOf(slot)[id] = nil
         module:Print(L.TRINKETS_REMOVED:format(nameOf(id), L.TRINKETS_SLOT:format(slot - 12)))
     else
         list[#list + 1] = id
-        module:Print(L.TRINKETS_ADDED:format(nameOf(id), #list, L.TRINKETS_SLOT:format(slot - 12)))
+        if module.db.priorityMode then
+            module:Print(L.TRINKETS_PRIORITY_ADDED:format(nameOf(id), L.TRINKETS_SLOT:format(slot - 12)))
+        else
+            module:Print(L.TRINKETS_ADDED:format(nameOf(id), #list, L.TRINKETS_SLOT:format(slot - 12)))
+        end
     end
+end
+
+local function cyclePriority(slot, id)
+    if not position(listOf(slot), id) then return end
+    local value = priorityOf(slot, id) % MAX_PRIORITY + 1
+    prioritiesOf(slot)[id] = value
+    module:Print(L.TRINKETS_PRIORITY_SET:format(nameOf(id), value, L.TRINKETS_SLOT:format(slot - 12)))
 end
 
 local function entry(i)
@@ -567,15 +643,17 @@ local function entry(i)
     button = CreateFrame("CheckButton", nil, menu, "ActionButtonTemplate")
     button:SetSize(MENU, MENU)
     button:SetFrameLevel(menu:GetFrameLevel() + 2)
-    button:RegisterForClicks("LeftButtonUp")
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button.rank = button:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
     button.rank:SetPoint("TOPLEFT", 3, -3)
     button.mount = button:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
     button.mount:SetPoint("BOTTOMRIGHT", -3, 3)
-    button:SetScript("OnClick", function(self)
+    button:SetScript("OnClick", function(self, mouse)
         self:SetChecked(false)
         local slot = menu.slot
-        if IsAltKeyDown() then
+        if mouse == "RightButton" then
+            if module.db.priorityMode then cyclePriority(slot, self.itemID); tickSoon(); refresh() end
+        elseif IsAltKeyDown() then
             toggleList(slot, self.itemID)
             tickSoon()
             refresh()
@@ -593,6 +671,9 @@ local function entry(i)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetItemByID(self.itemID)
         ns.Hint(GameTooltip, L.TRINKETS_HINT_ENTRY)
+        if module.db.priorityMode and position(listOf(menu.slot), self.itemID) then
+            ns.Hint(GameTooltip, L.TRINKETS_HINT_PRIORITY)
+        end
         ns.Hint(GameTooltip, L.TRINKETS_HINT_MOUNT)
         GameTooltip:Show()
     end)
@@ -614,12 +695,15 @@ local function choices(slot)
     local present = {}
     for _, id in ipairs(bags) do present[id] = true end
     local other = worn(OTHER[slot])
+    local own = module.db.priorityMode and worn(slot)
     if other then present[other] = true end
+    if own then present[own] = true end
     for _, id in ipairs(listOf(slot)) do
         if present[id] then add(id) end
     end
     for _, id in ipairs(bags) do add(id) end
     add(other)
+    add(own)
     return out
 end
 
@@ -648,7 +732,7 @@ local function drawMenu()
         button.icon:SetTexture(C_Item.GetItemIconByID(id))
         setCooldown(button.cooldown, id)
         local pos = position(rotation, id)
-        button.rank:SetText(pos and tostring(pos) or "")
+        button.rank:SetText(pos and tostring(module.db.priorityMode and priorityOf(slot, id) or pos) or "")
         button.mount:SetText(mountID == id and L.TRINKETS_MOUNT_MARK or "")
         button:SetChecked(queued[slot] == id)
         button:Show()
@@ -710,6 +794,8 @@ module.actions = {
       fn = function()
           wipe(listOf(13))
           wipe(listOf(14))
+          wipe(prioritiesOf(13))
+          wipe(prioritiesOf(14))
           module:Print(L.TRINKETS_CLEARED)
           refresh()
       end },
@@ -723,6 +809,7 @@ module.Entries = entries
 module.Buttons = buttons
 
 module.OnEnable = function(self)
+    combatEndedAt = nil -- never infer a combat ending before this enable/reload
     Kit.AfterCombat(function()
         if not module.enabled then return end
         if not bar then createBar() end
@@ -732,10 +819,18 @@ module.OnEnable = function(self)
         refresh()
     end)
     for _, event in ipairs({ "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED",
-        "PLAYER_REGEN_ENABLED", "PLAYER_MOUNT_DISPLAY_CHANGED", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD",
+        "PLAYER_MOUNT_DISPLAY_CHANGED", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD",
         "PLAYER_ALIVE", "PLAYER_UNGHOST" }) do
         if Kit.HasEvent(event) then self:On(event, tickSoon) end
     end
+    self:On("PLAYER_REGEN_DISABLED", function()
+        combatEndedAt = nil
+        delayCheck:Cancel()
+    end)
+    self:On("PLAYER_REGEN_ENABLED", function()
+        combatEndedAt = GetTime()
+        tickSoon()
+    end)
     self:OnUnit("UNIT_AURA", { "player" }, tickSoon)
     for _, event in ipairs({ "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_CHANNEL_STOP" }) do
         if Kit.HasEvent(event) then self:OnUnit(event, { "player" }, tickSoon) end
@@ -754,6 +849,7 @@ end
 
 module.OnDisable = function()
     wipe(queued)
+    combatEndedAt = nil
     closeMenu()
     Kit.AfterCombat(function()
         if bar and not module.enabled then bar:Hide() end

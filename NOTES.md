@@ -24,6 +24,23 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-21: Optional trinket priorities and rotation delay
+
+- The existing rotation remains the default. An optional mode assigns priority 1–5 per trinket
+  and slot: a ready higher priority replaces a lower one after a detected effect ends; equal
+  priorities keep a ready worn trinket. A listed flyout entry's right click cycles its priority;
+  the worn trinket is listed too. Existing rotation lists stay intact, and new priorities start at 1.
+- An optional 0–60 second delay after combat affects rotation only, not place swaps or manual
+  choices. The wait restarts after another fight; the default is 0. Existing torch and combat
+  safeguards stay. Offline checks pass.
+- Seen in game: after Chained Essence of Eranikus was used, the rotation equipped Jewel of the
+  Guard Captain; the player reports this happened only after the poison cloud disappeared. This
+  observation does not establish how the effect was detected. Returning to higher priority and
+  the post-combat delay still need separate in-game tests.
+- Controller: native settings are retained; flyout pointer actions and controller-cursor access
+  need in-game checking. Directional navigation has not been verified. English and German text
+  added; neither localized layout nor the German wording has been reviewed in game.
+
 ### 2026-12-21: Trinkets and the Night Watchman's Torch
 
 - Seen in game: swapping a trinket removes the torch and its buff. The torch is a visual effect,
