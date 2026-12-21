@@ -24,6 +24,15 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-21: Trinkets and the Night Watchman's Torch
+
+- Seen in game: swapping a trinket removes the torch and its buff. The torch is a visual effect,
+  not a weapon: the main hand still reports J'Alai Flayer (279887), which was wrongly recorded as
+  the torch and blocked automatic swaps even with no torch active. Its buff is spell 1309410.
+- Automatic swaps now wait while that buff is active or cannot be checked; manual picks still work.
+  UNIT_AURA triggers another check when the buff ends. The player reports the change seems to work
+  in game; torch protection and swapping after the buff ends have not been separately confirmed.
+
 ### 2026-12-19: Profession Leveling tab switching, from the log
 - Seen in game (Troubleshooting Log, 348 s, 17 profession tab switches): planning 249 slices,
   924 ms in all, slices up to 32 ms (35 over 5 ms) against the 3 ms budget; the debounced re-plan

@@ -29,7 +29,7 @@
 -- replaced one comes back only from the bags: moved to the other slot meanwhile, it stays there.
 --
 -- No automatic swap (rotation, places) while dead, casting, targeting a spell, holding something
--- on the cursor, or holding a Night Watchman's Torch: changing gear puts the torch out. The
+-- on the cursor, or under the Night Watchman's Torch buff: changing gear puts the torch out. The
 -- player's own picks still go on then.
 --
 -- The bar is placed in Edit Mode (Kit.EditMode moves a plain anchor; the secure bar follows out of
@@ -95,7 +95,7 @@ local BAR_GAP = 2 -- between them, the action bars' default padding
 local MENU = Flyout.BUTTON -- the menu's buttons, as big as the bar's
 
 -- Item IDs. Carrot on a Stick and The Desert Rose (Forever: mount speed in desert zones) as
--- Forever's dungeon data lists them. All five, and the torch below, are in the client's Item table
+-- Forever's dungeon data lists them. All five are in the client's Item table
 -- (build 1.60.1.71542) as trinkets; ItemSparse, which holds names, lacks many of them, so a name
 -- may come late from the server.
 local CARROT, DESERT_ROSE = 11122, 274648
@@ -105,8 +105,8 @@ local DAWN = { [COMMISSION] = true, [SEAL] = true, [RUNE] = true }
 local CASTERS = { MAGE = true, WARLOCK = true, PRIEST = true }
 local DAWN_INSTANCES = { [289] = true, [329] = true } -- Scholomance, Stratholme (GetInstanceInfo)
 local PLAGUELANDS = { [1422] = true, [1423] = true } -- Western, Eastern (uiMapID)
--- Night Watchman's Torch, held in a hand (item ID read in game, 2026-12-18).
-local TORCH_IDS = { [279887] = true }
+-- Night Watchman's Torch buff (spell ID read in game). The torch does not replace a worn weapon.
+local TORCH_AURA = 1309410
 
 local bar, buttons = nil, {} -- slot -> secure button
 local menu, entries = nil, {}
@@ -166,11 +166,11 @@ local function bagTrinkets()
 end
 
 local function holdingTorch()
-    for _, slot in ipairs({ 16, 17 }) do
-        local id = worn(slot)
-        if id and TORCH_IDS[id] then return true end
-    end
-    return false
+    local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+    if not get then return true end -- don't risk the torch if its buff can't be checked
+    local ok, aura = pcall(get, TORCH_AURA)
+    if not ok or not Kit.IsReadable(aura) then return true end
+    return aura ~= nil
 end
 
 -- Something the game would refuse a swap for, or that a swap would spoil.
@@ -721,7 +721,6 @@ module.Choose = choose
 module.OpenMenu = function(slot) if buttons[slot] then openMenu(buttons[slot], true) end end
 module.Entries = entries
 module.Buttons = buttons
-module.TORCH_IDS = TORCH_IDS
 
 module.OnEnable = function(self)
     Kit.AfterCombat(function()

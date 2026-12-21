@@ -204,13 +204,27 @@ check(WORN[14] == 1005, "trinkets: the old trinket comes back on leaving")
 tr.db.dawn = "off"; INSTANCE = { true, "party", 329 }; tr.Rotate()
 check(WORN[14] == 1005, "trinkets: not with the option off")
 INSTANCE = inst; tr.db.dawn = "dungeons"
--- The torch: no automatic swaps while it is held; the player's own still go on.
+-- The axe was mistaken for a torch: it must not block swapping when the buff is absent.
 WORN[16] = 279887
 MOUNTED = true; tr.Rotate()
-check(WORN[14] == 1005, "trinkets: nothing swaps by itself while the torch is held")
+check(WORN[14] == 11122, "trinkets: J'Alai Flayer does not block mount swaps")
+MOUNTED = false; tr.Rotate()
+check(WORN[14] == 1005, "trinkets: the original trinket comes back with the axe equipped")
+-- The torch is a buff, not a worn item: automatic swaps wait, manual picks still go on.
+PAURAS[1309410] = true; MOUNTED = true; tr.Rotate()
+check(WORN[14] == 1005, "trinkets: the torch buff blocks automatic swaps")
 tr.Choose(13, 1002)
 check(WORN[13] == 1002, "trinkets: a pick of yours still goes on")
-MOUNTED = false; WORN[16] = nil
+PAURAS[1309410] = nil; fire("UNIT_AURA", "player"); runUntil(now + 0.5)
+check(WORN[14] == 11122, "trinkets: mount swap resumes after the torch buff ends")
+MOUNTED = false; tr.Rotate(); WORN[16] = nil
+-- Fail safely if the aura API is unavailable or refuses the lookup.
+local auraLookup = C_UnitAuras.GetPlayerAuraBySpellID
+C_UnitAuras.GetPlayerAuraBySpellID = nil; MOUNTED = true; tr.Rotate()
+check(WORN[14] == 1005, "trinkets: no automatic swap if the torch buff cannot be checked")
+C_UnitAuras.GetPlayerAuraBySpellID = function() error("aura unavailable") end; tr.Rotate()
+check(WORN[14] == 1005, "trinkets: no automatic swap if the torch buff lookup fails")
+C_UnitAuras.GetPlayerAuraBySpellID = auraLookup; MOUNTED = false
 -- The bar sits bare; the menu is the flyout's strip, opening upward from the slot.
 -- Edit Mode: the bar follows its box while it is dragged, not only when the drag ends.
 do
