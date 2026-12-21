@@ -670,8 +670,13 @@ local function entry(i)
         if GameTooltip:IsForbidden() then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetItemByID(self.itemID)
+        local pos = position(listOf(menu.slot), self.itemID)
+        if pos then
+            local label = module.db.priorityMode and L.TRINKETS_PRIORITY_VALUE or L.TRINKETS_ROTATION_VALUE
+            GameTooltip:AddLine(label:format(module.db.priorityMode and priorityOf(menu.slot, self.itemID) or pos), 1, 1, 1, true)
+        end
         ns.Hint(GameTooltip, L.TRINKETS_HINT_ENTRY)
-        if module.db.priorityMode and position(listOf(menu.slot), self.itemID) then
+        if module.db.priorityMode and pos then
             ns.Hint(GameTooltip, L.TRINKETS_HINT_PRIORITY)
         end
         ns.Hint(GameTooltip, L.TRINKETS_HINT_MOUNT)
@@ -732,7 +737,8 @@ local function drawMenu()
         button.icon:SetTexture(C_Item.GetItemIconByID(id))
         setCooldown(button.cooldown, id)
         local pos = position(rotation, id)
-        button.rank:SetText(pos and tostring(module.db.priorityMode and priorityOf(slot, id) or pos) or "")
+        local mark = module.db.priorityMode and L.TRINKETS_PRIORITY_MARK or L.TRINKETS_ROTATION_MARK
+        button.rank:SetText(pos and mark:format(module.db.priorityMode and priorityOf(slot, id) or pos) or "")
         button.mount:SetText(mountID == id and L.TRINKETS_MOUNT_MARK or "")
         button:SetChecked(queued[slot] == id)
         button:Show()

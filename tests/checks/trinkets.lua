@@ -44,8 +44,13 @@ check(tr.Buttons[14]:GetAttribute("type2") == nil and tr.Buttons[14]:GetAttribut
 tr.db.list13 = { 1004 }
 tr.OpenMenu(13)
 local E = tr.Entries
-check(E[1].itemID == 1004 and E[2].itemID == 1002 and E[3].itemID == 1003 and E[4].itemID == 1005 and E[1].rank._text == "1",
+check(E[1].itemID == 1004 and E[2].itemID == 1002 and E[3].itemID == 1003 and E[4].itemID == 1005 and E[1].rank._text == "R1" and E[2].rank._text == "",
   "trinkets: the menu lists the rotation first, then the bags and the other slot")
+local tooltipLines, oldAddLine = {}, GameTooltip.AddLine
+GameTooltip.AddLine = function(_, text) tooltipLines[#tooltipLines + 1] = text end
+E[1]._scripts.OnEnter(E[1])
+check(tooltipLines[1] == "Rotation order: 1", "trinkets: the tooltip explains the rotation mark")
+GameTooltip.AddLine = oldAddLine
 ALT = true; E[2]._scripts.OnClick(E[2]); ALT = false
 check(#tr.db.list13 == 2 and tr.db.list13[2] == 1002, "trinkets: Alt-click adds to the rotation")
 tr.OpenMenu(13); ALT = true; E[1]._scripts.OnClick(E[1]); ALT = false
@@ -266,11 +271,23 @@ tr.db.list13 = { 1004, 1001 }; tr.db.priorities13 = {}
 tr.OpenMenu(13)
 local ownEntry
 for _, e in ipairs(tr.Entries) do if e._shown and e.itemID == 1004 then ownEntry = e; break end end
-check(ownEntry ~= nil and ownEntry.rank._text == "1", "trinkets: the worn trinket appears with its priority")
+check(ownEntry ~= nil and ownEntry.rank._text == "P1", "trinkets: the worn trinket appears with its priority")
+tooltipLines = {}; oldAddLine = GameTooltip.AddLine
+GameTooltip.AddLine = function(_, text) tooltipLines[#tooltipLines + 1] = text end
+ownEntry._scripts.OnEnter(ownEntry)
+check(tooltipLines[1] == "Priority: 1", "trinkets: the tooltip explains the priority mark")
+GameTooltip.AddLine = oldAddLine
 if ownEntry then ownEntry._scripts.OnClick(ownEntry, "RightButton") end
-check(tr.db.priorities13[1004] == 2 and ownEntry.rank._text == "2", "trinkets: right-click changes a listed priority")
+check(tr.db.priorities13[1004] == 2 and ownEntry.rank._text == "P2", "trinkets: right-click changes a listed priority")
 if ownEntry then ALT = true; ownEntry._scripts.OnClick(ownEntry, "LeftButton"); ALT = false end
-check(tr.db.priorities13[1004] == nil and #tr.db.list13 == 1, "trinkets: removing a list entry forgets its priority")
+ownEntry = nil
+for _, e in ipairs(tr.Entries) do if e._shown and e.itemID == 1004 then ownEntry = e; break end end
+check(tr.db.priorities13[1004] == nil and #tr.db.list13 == 1 and ownEntry and ownEntry.rank._text == "",
+  "trinkets: removing a list entry forgets its priority and mark")
+tr.db.priorityMode = false; tr.OpenMenu(13)
+check(tr.Entries[1].itemID == 1001 and tr.Entries[1].rank._text == "R1", "trinkets: switching modes shows the rotation mark")
+tr.db.priorityMode = true; tr.OpenMenu(13)
+check(tr.Entries[1].itemID == 1001 and tr.Entries[1].rank._text == "P1", "trinkets: switching back shows the priority mark")
 tr.db.priorities14[1003] = 3
 for _, a in ipairs(tr.actions) do a.fn() end
 check(next(tr.db.priorities13) == nil and next(tr.db.priorities14) == nil,

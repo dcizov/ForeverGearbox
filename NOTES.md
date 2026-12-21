@@ -24,6 +24,14 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-21: Distinguishable trinket numbers
+
+- The trinket menu now prefixes rotation-order numbers with R and priority numbers with P
+  (V for German Vorrang); hovering a listed item names its number. The same list and controls
+  remain, with only the active mode's number shown. The markers are passive and add no focus
+  stops; controller-cursor access, directional navigation, and readability in both languages
+  still need checking in Forever. The player chose a manual in-game check; not yet seen in game.
+
 ### 2026-12-21: Optional trinket priorities and rotation delay
 
 - The existing rotation remains the default. An optional mode assigns priority 1–5 per trinket
