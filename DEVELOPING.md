@@ -12,30 +12,74 @@ and change log. This file explains how the code is built and how to work on it.
 
 | Path | What it holds |
 |------|---------------|
-| `ForeverGearbox.toc` | Load order: `Locales/`, `Core/`, `Modules/<group>/`, then `Core/Settings.lua`, `Core/SettingsPages.lua` |
+| `ForeverGearbox.toc` | Load order: `Locales/`, `Core/` (with `Core/Integrations/`), `Modules/<category>/`, then `Core/Settings/` |
 | `Locales/enUS.lua`, `deDE.lua` | Every visible text, by key, read as `ns.L.KEY`. English is complete; German overrides it |
 | `Core/Core.lua` | The shared namespace `ns`. Its header lists every field files share |
-| `Core/Kit.lua` | `ns.Kit`: value checks, timers, Coalesce, AfterCombat, option helpers, item tooltip lines |
+| `Core/Kit.lua` | `ns.Kit`: value checks, error reporting (Call, Report), timers, Coalesce, Debounce, AfterCombat, option helpers, item tooltip lines |
+| `Core/Diagnostics.lua` | `ns.Kit` too: `/fgb profile`'s timing (Timed, Perf*) and its report (`ns.Profile`), the Troubleshooting Log (Log*), startup costs |
 | `Core/Host.lua` | Modules: `ns.Register`, `module.db`, events and hooks, turning on and off, takeover |
 | `Core/Mover.lua` | `Kit.EditMode`: our own boxes in Blizzard's Edit Mode to move and scale a module's frame |
 | `Core/ItemMarks.lua` | `Kit.NewItemMarks`: icons on bag and merchant buttons (Stockpile) |
 | `Core/Version.lua` | Tells players with ForeverGearbox each other's version; says when a newer one is out |
-| `Core/Settings.lua` | What the settings pages list, worked out from what modules declare (no frames) |
-| `Core/SettingsPages.lua` | Gearbox's pages in Blizzard's Options (Settings API); `/fgb`, `/gearbox`; `/fgb profile` (timing, Kit.Timed) |
 | `Core/Flyout.lua` | Shared flyout: a line of small action buttons on Blizzard's flyout strip (drawers, Pet Food, Trinkets menu) |
 | `Core/Chat.lua` | What the chat modules share (`ns.Chat`) |
-| `Modules/<group>/*.lua` | One module per file. Paired files say how they split the work in their header |
+| `Core/Integrations/` | What other addons know, read only, nil without them: `Auctionator.lua` (`ns.Auctionator`), `QuestieDB.lua` (`ns.QuestieDB`), `MapPin.lua` (`ns.MapPin`, the game's pin arrow addons show) |
+| `Core/Settings/Settings.lua` | What the settings pages list, worked out from what modules declare (no frames) |
+| `Core/Settings/SettingsPages.lua` | Gearbox's pages in Blizzard's Options (Settings API); `/fgb`, `/gearbox` (`/fgb profile` hands over to `ns.Profile`) |
+| `Core/Settings/OtherAddons.lua`, `SettingsText.xml` | The Other Addons page (the one place other addons are named); the text row template |
+| `Modules/<category>/*.lua` | One module per file, in the folder of its settings page (`module.category`): Character, Chat, Combat, Groups, Interface, Items, Professions. Paired files say how they split the work in their header |
+| `Data/` | Generated tables (`tools/gen_*.py`); never edited by hand |
 | `tests/` | Offline test suite (see below) |
 
 Files share only what `Core/Core.lua` lists on `ns`. Everything else stays `local` to its file.
 
+Module names (saved-data keys) and their files:
+
+| Module | File |
+|--------|------|
+| `ExtrasBuffReminder` | `Modules/Character/BuffReminder.lua` |
+| `ExtrasPetFood` | `Modules/Character/PetFood.lua` |
+| `QuestLevelWatch` | `Modules/Character/QuestLevelWatch.lua` |
+| `GearboxSpellRanks` | `Modules/Character/SpellRanks.lua` |
+| `GearboxTrinkets` | `Modules/Character/Trinkets.lua` |
+| `ChatFade` | `Modules/Chat/ChatFade.lua` |
+| `ChatInput` | `Modules/Chat/ChatInput.lua` |
+| `ExtrasLeaveChannel` | `Modules/Chat/LeaveChannel.lua` |
+| `GearboxDotKill` | `Modules/Combat/DotKill.lua` |
+| `GearboxExecute` | `Modules/Combat/ExecuteIcon.lua` |
+| `ExtrasFiveSecondRule` | `Modules/Combat/FiveSecondRule.lua` |
+| `ExtrasInterruptAlert` | `Modules/Combat/InterruptAlert.lua` |
+| `GearboxManaCost` | `Modules/Combat/ManaCost.lua` |
+| `ExtrasThreatPlates` | `Modules/Combat/ThreatPlates.lua` |
+| `ExtrasAutoNeed` | `Modules/Groups/AutoNeed.lua` |
+| `ExtrasInstanceLimit` | `Modules/Groups/InstanceLimit.lua` |
+| `GearboxLootMethod` | `Modules/Groups/LootMethod.lua` |
+| `ExtrasButtonBag` | `Modules/Interface/ButtonBag.lua` |
+| `ExtrasCastBar` | `Modules/Interface/CastBar.lua` |
+| `ExtrasDrawers` | `Modules/Interface/Drawers.lua` |
+| `ExtrasErrorText` | `Modules/Interface/ErrorText.lua` |
+| `GearboxMinimapButton` | `Modules/Interface/MinimapButton.lua` |
+| `ExtrasPerformance` | `Modules/Interface/Performance.lua` |
+| `GearboxTroubleshoot` | `Modules/Interface/Troubleshoot.lua` |
+| `ExtrasAmmoCount` | `Modules/Items/AmmoCount.lua` |
+| `ExtrasFastLoot` | `Modules/Items/FastLoot.lua` |
+| `ExtrasLootLog` | `Modules/Items/LootFeed.lua` |
+| `ExtrasMailbox` | `Modules/Items/Mailbox.lua` |
+| `ExtrasStockpile` | `Modules/Items/Stockpile.lua` |
+| `GearboxGatherSkill` | `Modules/Professions/GatherSkill.lua` |
+| `ExtrasSkillUp` | `Modules/Professions/Leveling.lua` |
+| `GearboxProfCooldowns` | `Modules/Professions/ProfCooldowns.lua` |
+| `ExtrasReagentCount` | `Modules/Professions/ReagentCount.lua` |
+
 ## Modules
 
-- `ns.Register(name, description, defaults)` returns the module (never nil; module files still
-  check, harmlessly). `enabled` defaults to false unless `defaults` says otherwise. Names are saved
+- `ns.Register(name, description, defaults)` returns the module, never nil (a bad or reused name
+  is an error), so module files don't check it. `enabled` defaults to false unless `defaults` says otherwise. Names are saved
   data keys: never rename one (`ExtrasLootLog` is Loot Feed), or players lose their settings.
+  A new module's name starts with `Gearbox`; the `Extras` ones and the few without a prefix are
+  older and keep their names (the table above says which file is which).
 - Fields: `title`, `category` (the window's group: character, chat, combat, groups, interface,
-  items, professions; not tied to the file's folder),
+  items, professions; the file lives in the folder of that name),
   `options`, `actions`, `colorRows`, `notice`, `perCharacter`, and the callbacks `OnEnable`,
   `OnDisable`, `OnOptionChanged(self, key, value)`, `IsAvailable`. Set them while the file loads:
   the settings pages are built at ADDON_LOADED.
@@ -47,19 +91,20 @@ Files share only what `Core/Core.lua` lists on `ns`. Everything else stays `loca
 - Color rows: `colorRows = { { key, name, default, get, set }, ... }` with colors as "RRGGBB";
   each becomes Blizzard's color swatch row under Enable (Threat Plates has the example).
   Mark as advanced what most players never change: exact sizes, sides, per-alert tuning. A module's
-  options are listed only while the module is on. `section` and `editMode` are not drawn yet.
-- `module.db` holds the settings, reading the default for anything unsaved. It accepts only keys
-  named in `defaults`, with each value of the default's type, so a typo errors at once.
+  options are listed only while the module is on. `section` is not drawn yet.
+- `module.db` holds the settings, reading the default for anything unsaved. Writing accepts only
+  keys named in `defaults`, with each value of the default's type, so a typo errors at once;
+  reading a key that is not a default gives nil (module:Print asks for `chat` that way).
 - `module:On(event, fn)`, `OnUnit(event, units, fn)`, `Hook(...)`, `HookScript(frame, script, fn)`,
   `OnItemInfo(fn)`: handlers run only while the module is on. Register them in `OnEnable`; Host
   drops them when it turns off. `module:Print(text)` follows the module's Chat Messages option.
-- Make Kit timers, item marks and map layers while the file loads, not in `OnEnable`.
+- Make Kit timers and item marks while the file loads, not in `OnEnable`.
 - A module is on when the player wants it, its job isn't left to another addon (`ns.TakenOver`), and
   `IsAvailable` doesn't say false. Host marks it off before calling `OnDisable`.
 
 ## Adding a module
 
-1. Read `SPEC.md`: is it in scope? Then create `Modules/<group>/MyThing.lua`, starting from a small
+1. Read `SPEC.md`: is it in scope? Then create `Modules/<Category>/MyThing.lua` (the folder of its `category`), starting from a small
    module such as `Modules/Interface/ErrorText.lua`:
 
    ```lua
@@ -68,7 +113,6 @@ Files share only what `Core/Core.lua` lists on `ns`. Everything else stays `loca
    local L = ns.L
 
    local module = ns.Register("GearboxMyThing", L.MYTHING_DESC, { enabled = true, size = 12 })
-   if not module then return end
 
    module.title = L.MYTHING_TITLE
    module.category = "interface"
@@ -86,9 +130,9 @@ Files share only what `Core/Core.lua` lists on `ns`. Everything else stays `loca
    end
    ```
 
-2. Add the file to `ForeverGearbox.toc` under its group (before `Core/Settings.lua`).
+2. Add the file to `ForeverGearbox.toc` under its group (before `Core/Settings/Settings.lua`).
 3. Add every text key to `Locales/enUS.lua` and `Locales/deDE.lua` (the tests check both have it).
-4. Add checks to a file in `tests/checks/`, or make a new one and list it in `tests/run.lua`.
+4. Add checks to a file in `tests/checks/<page>/` (the module's settings page; `core/` for Core), or make a new one and list it in `tests/run.lua`.
 5. Run the tests, then try it in game. `/reload` picks up Lua changes. A new file needs a full
    restart of the client.
 
@@ -122,8 +166,10 @@ luajit tests/run.lua
   checks need, so extend it when a new module calls something it lacks.
 - `tests/stubs/host.lua` fakes the Settings API and records what modules
   hand the Kit (Edit Mode frames, item marks, map layers, tooltip functions) for the checks.
-- `tests/checks/*.lua` hold the checks. Each line prints PASS or FAIL. The last line says
-  `ALL PASSED` or `SOME FAILED`, and the exit code is 1 on failure.
+- `tests/helpers.lua` holds what the check files share (`option`, `noticeShown`, `runUntil`, `deepcopy`).
+- `tests/checks/<page>/*.lua` hold the checks, by settings page (`core/` for Core). Each line prints
+  PASS or FAIL. The last line says `ALL PASSED` or `SOME FAILED`, and the exit code is 1 on failure.
+  `luajit tests/run.lua --only name,name` runs just those files (after `login`); each runs on its own.
 
 The tests prove logic, not looks. Anything visual, such as anchors, art and fonts, still needs a
 look in game.

@@ -1,4 +1,4 @@
--- Kit.NewItemMarks(test, module, look): a small icon on item buttons whose item passes
+-- Kit.NewItemMarks(module, test, look): a small icon on item buttons whose item passes
 -- test(link, place). Places: "bags" (Blizzard's bag windows) and "merchant" (the merchant's items).
 -- `look` is { atlas } or { texture }, with an optional color { r, g, b }, `crop` (trim an
 -- Interface\Icons picture's border), `gray` (desaturated) and `corner` ("TOPLEFT", the default, or
@@ -77,9 +77,9 @@ local function hookMerchant()
     end)
 end
 
-function Kit.NewItemMarks(test, module, look)
-    assert(type(test) == "function" and type(module) == "table" and type(look) == "table",
-        "Kit.NewItemMarks(test, module, look)")
+function Kit.NewItemMarks(module, test, look)
+    assert(type(module) == "table" and type(test) == "function" and type(look) == "table",
+        "Kit.NewItemMarks(module, test, look)")
     local overlays = setmetatable({}, { __mode = "k" }) -- button -> our frame
     local set = { test = test, active = false }
 
@@ -137,7 +137,7 @@ function Kit.NewItemMarks(test, module, look)
     end
 
     -- A merchant's links arrive after its items load; look again once they have.
-    local refreshSoon = Kit.Coalesce(refresh, 0.5, module)
+    local refreshSoon = Kit.Coalesce(module, 0.5, refresh)
 
     sets[#sets + 1] = set
     ns.OnModuleStop(module, function()

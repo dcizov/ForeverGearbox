@@ -16,9 +16,7 @@
 -- AUCTION_HOUSE_THROTTLED_SYSTEM_READY, COMMODITY_SEARCH_RESULTS_RECEIVED.
 local _, ns = ...
 local SkillUp = ns.SkillUp
-if not SkillUp then
-    return
-end
+assert(SkillUp, "LevelingAuction.lua loads after Leveling.lua (ForeverGearbox.toc)")
 
 local Kit = ns.Kit
 local L = ns.L
@@ -32,7 +30,8 @@ local FRESH = 15 * 60  -- auto-check skips items whose listings are younger than
 -- the button shows; browse: item to open in the Buy tab once its check is answered.
 local Check = { queue = {}, done = 0, total = 0 }
 SkillUp.Check = Check
-local current, browse, waitTimer, retryTimer
+local current, browse
+local waitTimer, retryTimer, sentTimer = Kit.Timer(module), Kit.Timer(module), Kit.Timer(module)
 
 -- Pure logic -------------------------------------------------------------------------------------
 
@@ -79,13 +78,13 @@ local function send(itemID)
 end
 
 local function cancelTimers()
-    if waitTimer then waitTimer:Cancel(); waitTimer = nil end
-    if retryTimer then retryTimer:Cancel(); retryTimer = nil end
+    waitTimer:Cancel()
+    retryTimer:Cancel()
 end
 
 -- The route redraws to show progress and the new prices.
 local function changed()
-    if SkillUp.OnRoute then SkillUp.OnRoute() end
+    SkillUp.OnRoute()
 end
 
 -- The queue --------------------------------------------------------------------------------------
@@ -110,13 +109,13 @@ end
 -- Sends the next search, or waits for the answer out, the throttle, or Blizzard's item lists to
 -- close (no event for that, hence the RETRY timer). An empty queue ends the run.
 function sendNext()
-    if retryTimer then retryTimer:Cancel(); retryTimer = nil end
+    retryTimer:Cancel()
     if current then return end
     local itemID = Check.queue[1]
     if not itemID then
         Check.done, Check.total = 0, 0
         changed()
-        if SkillUp.CheckEnded then SkillUp.CheckEnded() end -- plan once with all the new prices
+        SkillUp.CheckEnded() -- plan once with all the new prices
         return
     end
     if not houseOpen() then
@@ -124,12 +123,12 @@ function sendNext()
         return
     end
     if listingsShown() or not C_AuctionHouse.IsThrottledMessageSystemReady() then
-        retryTimer = C_Timer.NewTimer(RETRY, sendNext)
+        retryTimer:Start(RETRY, sendNext)
         return
     end
     table.remove(Check.queue, 1)
     current = itemID
-    waitTimer = C_Timer.NewTimer(WAIT, function()
+    waitTimer:Start(WAIT, function()
         if current == itemID then finish() end
     end)
     send(itemID)
@@ -191,7 +190,7 @@ function Check.Stop()
     cancelTimers()
     Check.done, Check.total = 0, 0
     changed()
-    if SkillUp.CheckEnded then SkillUp.CheckEnded() end
+    SkillUp.CheckEnded()
 end
 
 -- Events -----------------------------------------------------------------------------------------
@@ -253,7 +252,7 @@ function SkillUp.ListToSend(route)
             if row.source == "merchant" then
                 merchant = merchant + 1
             else
-                local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(row.itemID)
+                local name = C_Item.GetItemNameByID(row.itemID)
                 if Kit.IsText(name, true) then items[#items + 1] = { name, row.missing } else unnamed = unnamed + 1 end
             end
         end
@@ -270,6 +269,6 @@ function SkillUp.SendList(route)
     ns.Say(module, L.SKILLUP_SENT_SAY:format(sent, list.name))
     SkillUp.sent = { text = L.SKILLUP_SENT:format(sent), untilTime = GetTime() + SENT_SHOWN }
     changed()
-    C_Timer.After(SENT_SHOWN + 0.1, changed)
+    sentTimer:Start(SENT_SHOWN + 0.1, changed)
     return sent
 end

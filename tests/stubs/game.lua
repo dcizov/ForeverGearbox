@@ -50,7 +50,7 @@ do
 end
 
 
-now, timers = 0, {}
+now, timers = 10000, {} -- GetTime() counts from the computer's start: never near 0 in game
 function GetTime() return now end
 C_Timer = { After = function(s, fn) timers[#timers+1] = { t = now + s, fn = fn } end,
   NewTimer = function(s, fn) local h = { t = now + s, fn = fn }; function h:Cancel() self.cancelled = true end
@@ -85,7 +85,8 @@ function GetMoneyString(c) return c .. "c" end
 MONEY = 1000000
 function GetMoney() return MONEY end
 BAGS = { [3030] = 340 }
-C_Item = { GetItemCount = function(id) return BAGS[id] or 0 end, GetItemIconByID = function() return 2 end,
+BANKED = {} -- itemID -> count in the bank, counted by GetItemCount's includeBank
+C_Item = { GetItemCount = function(id, includeBank) return (BAGS[id] or 0) + (includeBank and BANKED[id] or 0) end, GetItemIconByID = function() return 2 end,
   GetItemInfo = function(id) if id == 3030 then return "Razor Arrow", "|Hitem:3030|h", 1, nil, nil, nil, nil, 1000, nil, 132382 end end,
   GetItemInfoInstant = function(id) return id, nil, nil, nil, 132382 end }
 function C_AddOns_IsLoaded(n) return LOADED[n] end
@@ -123,6 +124,12 @@ SPELLNAMES = { [14319] = "Aspect of the Hawk", [5118] = "Aspect of the Cheetah",
 C_Spell = { GetSpellName = function(id) return SPELLNAMES[id] or ("Spell" .. id) end, GetSpellTexture = function() return 1 end,
   GetSpellCooldown = function() return { startTime = 0, duration = 0, isEnabled = true } end, IsSpellUsable = function() return true end }
 C_SpellBook = { IsSpellKnown = function(id) return KNOWN[id] or false end }
+-- A spellbook of one skill line holding BOOK's spells ({ id, name, sub = rank text }); empty at login.
+BOOK = {}
+C_SpellBook.GetNumSpellBookSkillLines = function() return 1 end
+C_SpellBook.GetSpellBookSkillLineInfo = function() return { itemIndexOffset = 0, numSpellBookItems = #BOOK } end
+C_SpellBook.GetSpellBookItemInfo = function(i)
+  local b = BOOK[i]; if b then return { itemType = 1, spellID = b.id, name = b.name, subName = b.sub, isPassive = false } end end
 function IsPlayerSpell(id) return KNOWN[id] or false end
 C_Container = { GetItemCooldown = function() return 0, 0, 1 end }
 function GetCVarBool() return true end
@@ -162,6 +169,7 @@ function mock(name)
       end
     elseif k == "SetAlphaFromBoolean" then f = function(s, v, yes, no) s._alpha = v and (yes or 1) or (no or 0) end
     elseif k == "GetText" then f = function(s) return s._text end
+    elseif k == "GetStringWidth" then f = function(s) return #tostring(s._text or "") * 6 end
     elseif k == "GetName" then f = function(s) return s._name end
     elseif k == "HasFocus" then f = function() return false end
     elseif k == "GetNumber" then f = function() return 0 end
@@ -227,13 +235,15 @@ end
 -- Every frame goes into FRAMES (run.lua's gameEvent walks it) and named ones become globals. A few
 -- templates get the child regions modules expect; other templates add nothing.
 FRAMES = {}
-function CreateFrame(kind, name, parent, template) local f = mock(name); f._parent = parent; FRAMES[#FRAMES+1] = f; if template == "ButtonFrameTemplate" or template == "ButtonFrameTemplateNoPortrait" then f.Inset = mock() end
+function CreateFrame(kind, name, parent, template) local f = mock(name); f._parent = parent; FRAMES[#FRAMES+1] = f; if template == "ButtonFrameTemplate" then f.Inset = mock() end
   f._template = template
   if type(template) == "string" and template:find("ActionButtonTemplate") then f.icon, f.cooldown, f.Count = mock(), mock(), mock() end
   if template == "LargeSideTabButtonTemplate" then -- Forever's side tab: its icon, checked look, click handler
     f.Icon = mock(); f.SetChecked = function(s, v) s._checked = v end
     f.SetCustomOnMouseUpHandler = function(s, fn) s._mouseUp = fn end
   end
+  if template == "InputBoxInstructionsTemplate" then f.Instructions = mock() end -- its hint text
+  if template == "TooltipBackdropTemplate" then f.NineSlice = mock() end
   if kind == "ItemButton" then f.icon, f.Count = mock(), mock(); f.SetItemButtonQuality = function(s, q, link) s._quality, s._qlink = q, link end end
   if name then _G[name] = f end; return f end
 UIParent, GameTooltip = mock(), mock()
@@ -309,11 +319,13 @@ C_Item.GetItemInfoInstant = function(x) local id = type(x) == "number" and x or 
 C_Item.GetItemSpell = function(id) if id == 44 then return "Learn", 3275 end end
 C_Item.GetItemNameByID = function(id) return ({ [2589] = "Linen Cloth", [44] = "Pattern" })[id] end
 oldCount = C_Item.GetItemCount
-C_Item.GetItemCount = function(id, ...) return oldCount(id) end
+C_Item.GetItemCount = function(id, ...) return oldCount(id, ...) end
+-- Forever: ReagentsFromBankAllowed() is false, so crafting counts the bags only.
+ItemUtil = { GetCraftingReagentCount = function(id) return C_Item.GetItemCount(id, false, false, false, false) end }
 BAGS[2589] = 7
 C_TradeSkillUI = { GetRecipeSchematic = function(spell) if spell == 3275 then return { recipeID = 1, outputItemID = 1251,
   reagentSlotSchematics = { { required = true, quantityRequired = 2, reagents = { { itemID = 2589 } } } } } end end }
-C_CurrencyInfo = { GetCurrencyInfo = function() end }
+C_CurrencyInfo = { GetCurrencyInfo = function() end, GetCurrencyLink = function() return nil end }
 -- Soft target.
 SOFT = { name = "Copper Vein", guid = "GameObject-0-1-2-3-1731-00000" }
 oldName, oldGUID = UnitName, UnitGUID
@@ -433,7 +445,9 @@ function UnitInVehicle() return false end
 function IsMounted() return MOUNTED end
 function IsInGroup() return INGROUP end
 AURAS = {}
-C_UnitAuras = { GetAuraDataByIndex = function(_, i) return AURAS[i] end }
+C_UnitAuras = { GetAuraDataByIndex = function(_, i) return AURAS[i] end, GetBuffDataByIndex = function() end }
+function GetNumTotemSlots() return 0 end
+function GetTotemInfo() end
 WEAPONBUFF = {}
 function GetWeaponEnchantInfo() local m, o = WEAPONBUFF[16], WEAPONBUFF[17]
   return m ~= nil, m, 0, 0, o ~= nil, o, 0, 0 end
@@ -724,6 +738,20 @@ C_QuestLog.RemoveQuestWatch = function(id)
   local i = watchIndex(id); if not i then return false end
   table.remove(WATCHES, i); return true
 end
+-- No atlas is known unless a check says so (C_Texture.GetAtlasInfo answers nil for a missing one).
+C_Texture = { GetAtlasInfo = function() return nil end }
+-- Where you are and the map pin: unknown, and no pin, unless a check sets them.
+C_Map = {
+  GetBestMapForUnit = function() return nil end, GetPlayerMapPosition = function() return nil end,
+  GetMapInfo = function() return nil end, GetWorldPosFromMapPos = function() return nil end,
+  GetMapPosFromWorldPos = function() return nil end, CanSetUserWaypointOnMap = function() return false end,
+  SetUserWaypoint = function() end, ClearUserWaypoint = function() end,
+  HasUserWaypoint = function() return false end, GetUserWaypoint = function() return nil end,
+}
+C_MountJournal = { GetMountFromItem = function() return nil end, GetMountInfoByID = function() return nil end }
+C_TooltipInfo.GetHyperlink = function() return nil end
+C_Spell.IsSpellDataCached = function() return true end
+C_Item.IsItemDataCachedByID = function() return true end
 C_SuperTrack = C_SuperTrack or {}
 C_SuperTrack.GetSuperTrackedQuestID = function() return SUPERTRACK end
 C_SuperTrack.IsSuperTrackingAnything = function() return SUPERTRACK ~= nil end
@@ -777,6 +805,9 @@ C_AuctionHouse = {
   SendSearchQuery = function() end,
   GetNumCommoditySearchResults = function() return 1 end,
   GetCommoditySearchResultInfo = function(id) return { unitPrice = AH_PRICES[id], quantity = 5, numOwnerItems = 0 } end,
+  GetNumItemSearchResults = function() return 0 end,
+  GetItemSearchResultInfo = function() return nil end,
+  HasSearchResults = function() return false end, -- a search still loading unless a check says so
 }
 AH_PRICES = {}
 

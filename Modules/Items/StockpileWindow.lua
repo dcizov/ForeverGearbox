@@ -18,14 +18,11 @@
 -- Nothing of the route is bought without a click.
 --
 -- Updates are driven by Stockpile.Watch notifications (see the onChange table near the end); the
--- list refresh is coalesced to 0.2 s. If Stockpile.lua returned early (module not registered),
--- ns.Stockpile is nil and this file does nothing.
+-- list refresh is coalesced to 0.2 s. Loads after Stockpile.lua, which makes ns.Stockpile.
 local _, ns = ...
 local L = ns.L
 local Stockpile = ns.Stockpile
-if not Stockpile then
-    return
-end
+assert(Stockpile, "StockpileWindow.lua loads after Stockpile.lua (ForeverGearbox.toc)")
 local module = Stockpile.module
 
 local ICON = "Interface\\Icons\\INV_Misc_Bag_10_Black"
@@ -40,6 +37,8 @@ local ROW_STRIPE = "UI-Character-Info-Line-Bounce2"
 local frame, dataProvider, scrollBox, addBox, buyButton, shopButton, copyButton, costText, emptyText -- created by create()
 local docked = false  -- window is anchored to MerchantFrame (opened from the vendor)
 local merchantButton -- the side tab on MerchantFrame; made on the first vendor visit
+-- The window's actions, defined further down; the buttons made in create() call them.
+local buyNowAndReport, shopAndReport, toggleWindow, openOptions, markTab
 local merchantIDs = {} -- item IDs the open vendor sells, for the "sold here" hint; see readMerchant
 
 local function tooltip(owner, title, line)
@@ -77,9 +76,10 @@ local function readMerchant()
     end
 end
 
--- What Profession Leveling's route still has to buy (itemID -> count), or nil.
+-- What Profession Leveling's route still has to buy (itemID -> count), or nil. Read when the window
+-- draws: Leveling.lua loads after this file.
 local function routeWanted()
-    return ns.SkillUp and ns.SkillUp.RouteWanted and ns.SkillUp.RouteWanted() or nil
+    return ns.SkillUp.RouteWanted()
 end
 
 -- Rows -------------------------------------------------------------------------------------------
@@ -112,16 +112,8 @@ local function buildRow(row)
         elseif ns.Kit.AuctionHouseOpen() then ns.Kit.SearchAuctionHouse(row.itemID) end
     end)
 
-    -- The client's red-X reset button (UIResetButtonTemplate, hidden by default); the loot-roll
-    -- pass button's art where the template is missing.
-    local ok, remove = pcall(CreateFrame, "Button", nil, row, "UIResetButtonTemplate")
-    if ok and remove then
-        row.remove = remove
-    else
-        row.remove = CreateFrame("Button", nil, row)
-        row.remove:SetNormalTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
-        row.remove:SetHighlightTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Highlight", "ADD")
-    end
+    -- The client's red-X reset button (UIResetButtonTemplate, hidden by default).
+    row.remove = CreateFrame("Button", nil, row, "UIResetButtonTemplate")
     row.remove:SetSize(18, 18)
     row.remove:SetPoint("TOPRIGHT", -6, -5)
     row.remove:Show()
@@ -363,7 +355,7 @@ end
 
 -- Bag and merchant events arrive in bursts; coalesce them into one refresh per 0.2 s. Cancelled
 -- automatically while the module is disabled.
-local refreshSoon = ns.Kit.Coalesce(refresh, 0.2, module)
+local refreshSoon = ns.Kit.Coalesce(module, 0.2, refresh)
 
 -- Window -----------------------------------------------------------------------------------------
 
@@ -472,26 +464,18 @@ local function create()
 
     -- Add box above the list: item ID, link, or cached item name. Hint text shows while empty.
     -- InputBoxInstructionsTemplate shows and hides its Instructions text itself.
-    local ok, box = pcall(CreateFrame, "EditBox", nil, frame, "InputBoxInstructionsTemplate")
-    addBox = ok and box or CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+    addBox = CreateFrame("EditBox", nil, frame, "InputBoxInstructionsTemplate")
     -- In the strip between the title bar and the list (the template's attic, -24 to -60), clear of
     -- the portrait; InputBoxTemplate's left edge art reaches 5 px past the anchor.
     addBox:SetHeight(22)
     addBox:SetPoint("TOPLEFT", 70, -31)
     addBox:SetAutoFocus(false)
     addBox:SetMaxLetters(100)
-    if ok and type(addBox.Instructions) == "table" then
-        -- The template leaves room for a search icon this box doesn't have.
-        addBox.Instructions:ClearAllPoints()
-        addBox.Instructions:SetPoint("TOPLEFT", 0, 0)
-        addBox.Instructions:SetPoint("BOTTOMRIGHT", -4, 0)
-        addBox.Instructions:SetText(L.STOCKPILE_ADD_HINT)
-    else
-        addBox.hint = addBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        addBox.hint:SetPoint("LEFT", 2, 0)
-        addBox.hint:SetText(L.STOCKPILE_ADD_HINT)
-        addBox:SetScript("OnTextChanged", function(self) self.hint:SetShown(self:GetText() == "") end)
-    end
+    -- The template leaves room for a search icon this box doesn't have.
+    addBox.Instructions:ClearAllPoints()
+    addBox.Instructions:SetPoint("TOPLEFT", 0, 0)
+    addBox.Instructions:SetPoint("BOTTOMRIGHT", -4, 0)
+    addBox.Instructions:SetText(L.STOCKPILE_ADD_HINT)
     local function add()
         local text = addBox:GetText()
         if text ~= "" then
@@ -558,7 +542,7 @@ local function create()
     buyButton:SetSize(100, 22)
     buyButton:SetPoint("BOTTOMRIGHT", -(FOOTER_PAD + 2), (FOOTER - 22) / 2 + 1)
     buyButton:SetText(L.STOCKPILE_BUY_NOW)
-    buyButton:SetScript("OnClick", function() Stockpile.BuyNowAndReport() end)
+    buyButton:SetScript("OnClick", function() buyNowAndReport() end)
     buyButton:SetMotionScriptsWhileDisabled(true)
     buyButton:SetScript("OnEnter", function(self)
         if not self:IsEnabled() and self.why then tooltip(self, L.STOCKPILE_BUY_NOW, self.why) end
@@ -569,7 +553,7 @@ local function create()
     shopButton:SetSize(110, 22)
     shopButton:SetPoint("BOTTOMRIGHT", -(FOOTER_PAD + 2), (FOOTER - 22) / 2 + 1)
     shopButton:SetText(L.STOCKPILE_SHOPPING_LIST)
-    shopButton:SetScript("OnClick", function() Stockpile.ShopAndReport() end)
+    shopButton:SetScript("OnClick", function() shopAndReport() end)
     shopButton:SetMotionScriptsWhileDisabled(true)
     shopButton:SetScript("OnEnter", function(self)
         tooltip(self, L.STOCKPILE_SHOPPING_LIST, self.why or L.STOCKPILE_SHOPPING_LIST_DESC)
@@ -599,26 +583,25 @@ local function create()
     frame:HookScript("OnHide", function()
         if not docked then PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE) end
     end)
-    -- Keep the merchant tab's selected look in sync with the window. MarkTab is defined below, so
-    -- it is looked up at call time.
-    frame:HookScript("OnShow", function() if Stockpile.MarkTab then Stockpile.MarkTab() end end)
-    frame:HookScript("OnHide", function() if Stockpile.MarkTab then Stockpile.MarkTab() end end)
+    -- Keep the merchant tab's selected look in sync with the window.
+    frame:HookScript("OnShow", function() markTab() end)
+    frame:HookScript("OnHide", function() markTab() end)
 end
 
 -- Buy Now for user-initiated paths (button, slash command, module action): prints why it didn't
 -- start. Auto-buy calls Stockpile.BuyNow directly and stays silent.
-function Stockpile.BuyNowAndReport()
+function buyNowAndReport()
     local _, reason = Stockpile.BuyNow()
     Stockpile.SayReason(reason)
 end
 
-function Stockpile.ShopAndReport()
+function shopAndReport()
     local _, reason = Stockpile.Shop()
     Stockpile.SayReason(reason)
 end
 
 -- Toggles the window, docked to the vendor if one is open, else at its saved free position.
-function Stockpile.ToggleWindow()
+function toggleWindow()
     if not Stockpile.Ready() then
         Stockpile.SayReason("STOCKPILE_MODULE_OFF")
         return
@@ -637,7 +620,7 @@ function Stockpile.ToggleWindow()
     frame:Show()
 end
 
-function Stockpile.OpenOptions()
+function openOptions()
     -- Blizzard's Options window (HIGH) opens above ours, which stays as it is.
     ns.OpenSettings(module.name)
 end
@@ -649,14 +632,12 @@ end
 -- Make Room tab finds its own free place along the same edge. The template's mixin does the art,
 -- press and checked look (SetChecked); our click goes through its SetCustomOnMouseUpHandler.
 -- Clicking toggles our window docked beside the vendor; the tab shows checked while it is.
--- Without the template: a plain button with the bag icon.
-local function markTab()
+function markTab()
     if not merchantButton then return end
     local open = frame and frame:IsShown() and docked or false
-    if merchantButton.SetChecked then merchantButton:SetChecked(open) end
+    merchantButton:SetChecked(open)
 end
 
-Stockpile.MarkTab = markTab
 
 local function toggleDocked()
     if frame and frame:IsShown() and docked then
@@ -671,32 +652,22 @@ end
 
 local function showMerchantButton()
     if not merchantButton then
-        local ok, tab = pcall(CreateFrame, "Frame", nil, MerchantFrame, "LargeSideTabButtonTemplate")
-        if ok and tab and type(tab.Icon) == "table" then
-            merchantButton = tab
-            tab.Icon:SetTexture(ICON)
-            if tab.SetFillToInterior then tab:SetFillToInterior(true, 40) end
-            tab.tooltipText = L.STOCKPILE_TITLE
-            -- The template's OnEnter shows tooltipText; this adds the line under it.
-            function tab.GetTooltipTextSetupFunction()
-                return function(tip)
-                    tip:SetText(L.STOCKPILE_TITLE)
-                    tip:AddLine(L.STOCKPILE_MERCHANT_BUTTON_DESC, 1, 1, 1, true)
-                    return true
-                end
+        local tab = CreateFrame("Frame", nil, MerchantFrame, "LargeSideTabButtonTemplate")
+        merchantButton = tab
+        tab.Icon:SetTexture(ICON)
+        tab:SetFillToInterior(true, 40)
+        tab.tooltipText = L.STOCKPILE_TITLE
+        -- The template's OnEnter shows tooltipText; this adds the line under it.
+        function tab.GetTooltipTextSetupFunction()
+            return function(tip)
+                tip:SetText(L.STOCKPILE_TITLE)
+                tip:AddLine(L.STOCKPILE_MERCHANT_BUTTON_DESC, 1, 1, 1, true)
+                return true
             end
-            tab:SetCustomOnMouseUpHandler(function(_, button, upInside)
-                if button == "LeftButton" and upInside ~= false then toggleDocked() end
-            end)
-        else
-            merchantButton = CreateFrame("Button", nil, MerchantFrame)
-            merchantButton:SetSize(36, 36)
-            merchantButton:SetNormalTexture(ICON)
-            merchantButton:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-            merchantButton:SetScript("OnClick", toggleDocked)
-            merchantButton:SetScript("OnEnter", function(self) tooltip(self, L.STOCKPILE_TITLE, L.STOCKPILE_MERCHANT_BUTTON_DESC) end)
-            merchantButton:SetScript("OnLeave", GameTooltip_Hide)
         end
+        tab:SetCustomOnMouseUpHandler(function(_, button, upInside)
+            if button == "LeftButton" and upInside ~= false then toggleDocked() end
+        end)
         merchantButton:SetPoint("TOPLEFT", MerchantFrame, "TOPRIGHT", 0, -30)
     end
     merchantButton:Show()
@@ -725,7 +696,7 @@ local function onDisabled()
 end
 
 -- Dispatch for Stockpile.Watch. Every CHANGE value must have an entry here, or the watcher errors
--- (reported by notify's pcall).
+-- (reported by Kit.Call in Stockpile's notify).
 local CHANGE = Stockpile.CHANGE
 local onChange = {
     [CHANGE.STATE] = refreshSoon,
@@ -742,11 +713,11 @@ Stockpile.Watch(function(change) onChange[change]() end)
 
 module.actions = {
     { name = L.STOCKPILE_LIST_ACTION, button = L.STOCKPILE_OPEN, description = L.STOCKPILE_LIST_ACTION_DESC,
-        fn = Stockpile.ToggleWindow },
+        fn = toggleWindow },
     { name = L.STOCKPILE_BUY_ACTION, button = L.STOCKPILE_BUY, description = L.STOCKPILE_BUY_ACTION_DESC,
-        fn = Stockpile.BuyNowAndReport },
+        fn = buyNowAndReport },
     { name = L.STOCKPILE_SHOPPING_LIST, button = L.STOCKPILE_SHOPPING_LIST, description = L.STOCKPILE_SHOPPING_LIST_DESC,
-        fn = function() Stockpile.ShopAndReport() end },
+        fn = function() shopAndReport() end },
 }
 
 SLASH_FGBSTOCKPILE1 = "/stockpile"
@@ -754,13 +725,13 @@ SLASH_FGBSTOCKPILE2 = "/sp"
 SlashCmdList.FGBSTOCKPILE = function(msg)
     msg = strtrim(msg or ""):lower()
     if msg == "buy" then
-        Stockpile.BuyNowAndReport()
+        buyNowAndReport()
     elseif msg == "shop" or msg == "list" then
-        Stockpile.ShopAndReport()
+        shopAndReport()
     elseif msg == "options" or msg == "config" then
-        Stockpile.OpenOptions()
+        openOptions()
     else
-        Stockpile.ToggleWindow()
+        toggleWindow()
     end
 end
 
@@ -768,7 +739,7 @@ end
 -- window, right-click opens the options.
 ns.SetCompartment({
     click = function(button)
-        if button == "RightButton" then Stockpile.OpenOptions() else Stockpile.ToggleWindow() end
+        if button == "RightButton" then openOptions() else toggleWindow() end
     end,
     tooltip = function(tooltip)
         tooltip:AddLine(L.STOCKPILE_TITLE)

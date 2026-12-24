@@ -34,9 +34,6 @@ local module = ns.Register("ExtrasPerformance", L.PERF_DESC, {
     y = 360,
     scale = 120,
 })
-if not module then
-    return
-end
 
 module.title = L.PERF_TITLE
 module.category = "interface"
@@ -131,7 +128,7 @@ local function line()
 end
 
 -- Whether the `show` setting wants the box visible right now.
-local function wanted(worst)
+local function boxWanted(worst)
     if editing then return true end
     local show = module.db.show
     if show == "combat" then return fighting end
@@ -168,7 +165,7 @@ local function update()
     local text, worst = line()
     frame.text:SetText(text or "")
     fit()
-    frame:SetShown(text ~= nil and wanted(worst))
+    frame:SetShown(text ~= nil and boxWanted(worst))
 end
 
 -- Self-rescheduling update loop; restarting it (OnOptionChanged) picks up a new `every`.
@@ -198,15 +195,12 @@ local function onLeave() fade() end
 local function onEnter() fade() end
 
 local function create()
-    -- Blizzard's tooltip box. pcall because a client without the template errors in CreateFrame;
-    -- there the text goes without a box.
-    local ok, box = pcall(CreateFrame, "Button", nil, UIParent, "TooltipBackdropTemplate")
-    if not (ok and box) then box = CreateFrame("Button", nil, UIParent) end
-    frame = box
+    -- Blizzard's tooltip box (Blizzard_SharedXML/SharedTooltipTemplates.xml).
+    frame = CreateFrame("Button", nil, UIParent, "TooltipBackdropTemplate")
     -- Every region created so far belongs to the box, so this list is what `background` toggles.
     -- The text is created later, in a child frame, and is never in it.
     frame.art = { frame:GetRegions() }
-    if type(frame.NineSlice) == "table" then frame.art[#frame.art + 1] = frame.NineSlice end
+    frame.art[#frame.art + 1] = frame.NineSlice
     frame:SetSize(130, 30)
     frame:SetFrameStrata("MEDIUM")
     frame:SetClampedToScreen(true)

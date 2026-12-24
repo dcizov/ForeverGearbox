@@ -7,45 +7,29 @@
 -- change); shown and hidden with the module.
 local _, ns = ...
 local L = ns.L
+local Kit = ns.Kit
 
 local module = ns.Register("GearboxMinimapButton", L.MINIMAPBTN_DESC, {
     enabled = true,
     angle = 200,
 })
-if not module then return end
 module.title = L.MINIMAPBTN_TITLE
 module.category = "interface"
 
 local button
 
-local function square()
-    return GetMinimapShape and GetMinimapShape() == "SQUARE"
-end
-
 local function place()
-    local angle = math.rad(module.db.angle)
-    local radius = Minimap:GetWidth() / 2 + 5
-    local x, y = math.cos(angle), math.sin(angle)
-    if square() then
-        x = math.max(-1, math.min(1, x * 1.4142))
-        y = math.max(-1, math.min(1, y * 1.4142))
-    end
-    button:ClearAllPoints()
-    button:SetPoint("CENTER", Minimap, "CENTER", x * radius, y * radius)
+    Kit.PlaceOnMinimapEdge(button, module.db.angle)
 end
 
--- While dragging: the angle from the minimap's centre to the cursor (screen pixels over its scale).
 local function dragUpdate()
-    local mx, my = Minimap:GetCenter()
-    local cx, cy = GetCursorPosition()
-    local scale = Minimap:GetEffectiveScale()
-    module.db.angle = math.floor(math.deg(math.atan2(cy / scale - my, cx / scale - mx)) % 360 + 0.5)
+    module.db.angle = Kit.MinimapCursorAngle()
     place()
 end
 
 local function onClick(_, which)
     if which == "RightButton" then
-        if ns.LootHistory and ns.LootHistory.Toggle then ns.LootHistory.Toggle() end
+        ns.LootHistory.Toggle()
     else
         ns.OpenSettings()
     end
@@ -111,4 +95,4 @@ module.OnDisable = function()
     end
 end
 
-ns.MinimapButton = { Click = onClick, Button = function() return button end } -- for the checks
+ns.Test.MinimapButton = { Click = onClick, Button = function() return button end }

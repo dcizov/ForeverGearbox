@@ -25,9 +25,6 @@ local module = ns.Register("GearboxProfCooldowns", L.PROFCD_DESC, {
     sound = true,
     chars = {}, -- GUID -> { name, realm, ready = { key -> server time it is ready } }
 })
-if not module then
-    return
-end
 
 module.title = L.PROFCD_TITLE
 module.category = "professions"
@@ -204,12 +201,14 @@ module.actions = {
 SLASH_FGBPROFCD1 = "/cooldowns"
 SlashCmdList.FGBPROFCD = function() list() end
 
-ns.ProfCooldowns = { Scan = scan, Summary = summary, List = list } -- for the checks
+ns.Test.ProfCooldowns = { Scan = scan, Summary = summary, List = list }
+
+-- Made once, here: Host cancels them whenever the module turns off.
+alarm = Kit.Timer(module)
+local login = Kit.Timer(module)
+scanSoon = Kit.Coalesce(module, 1, scan)
 
 module.OnEnable = function(self)
-    alarm = Kit.Timer(self)
-    local login = Kit.Timer(self)
-    scanSoon = Kit.Coalesce(scan, 1, self)
     prepare()
     login:Start(LOGIN_WAIT, summary)
     self:On("SPELL_UPDATE_COOLDOWN", scanSoon)

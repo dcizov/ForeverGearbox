@@ -36,14 +36,11 @@ local module = ns.Register("ExtrasStockpile", L.STOCKPILE_DESC, {
     defaultTarget = 20,
     openWithMerchant = true,
     tooltip = true,
-    merchant = true, -- vendor check marks; Kit.NewItemMarks reads this exact key name
+    merchant = true, -- vendor check marks on listed items
     chat = true,
     lists = {},
     window = {},
 })
-if not module then
-    return
-end
 
 local Kit = ns.Kit
 local Stockpile = { module = module }
@@ -79,7 +76,7 @@ module.options = {
 
 -- Change notifications -------------------------------------------------------------------------
 -- Stockpile.Watch(fn) registers fn(change), called with one of CHANGE's values. notify() rejects
--- unknown names so a typo errors at the call site. Each listener runs under pcall; an error is sent
+-- unknown names so a typo errors at the call site. Each listener runs under Kit.Call; an error is sent
 -- to the error handler and the remaining listeners still run.
 
 local CHANGE = {
@@ -102,10 +99,7 @@ local function notify(change)
     if CHANGE[change] ~= change then
         error(("unknown Stockpile change %q"):format(tostring(change)), 2)
     end
-    for _, fn in ipairs(watchers) do
-        local ok, err = pcall(fn, change)
-        if not ok then geterrorhandler()(err) end
-    end
+    for _, fn in ipairs(watchers) do Kit.Call(fn, change) end
 end
 
 -- Items ------------------------------------------------------------------------------------------
@@ -471,7 +465,7 @@ function Stockpile.BuyNow(wanted)
             local ok, err = pcall(fn)
             if not ok then
                 if buying then finish() end
-                geterrorhandler()(err)
+                Kit.Report(err)
             end
         end
     end
@@ -554,10 +548,11 @@ local function targetFor(itemID)
     return itemID and Stockpile.Items()[itemID] or nil
 end
 
--- Check mark on vendor item buttons for listed items; only the "merchant" place is used.
-marks = Kit.NewItemMarks(function(link, place)
-    return place == "merchant" and targetFor(tonumber(link:match("item:(%d+)"))) ~= nil
-end, module, { texture = "Interface\\RaidFrame\\ReadyCheck-Ready" })
+-- Check mark on vendor item buttons for listed items, while the "merchant" option is on; only the
+-- "merchant" place is used. OnOptionChanged refreshes, so turning it off clears the marks at once.
+marks = Kit.NewItemMarks(module, function(link, place)
+    return place == "merchant" and module.db.merchant and targetFor(tonumber(link:match("item:(%d+)"))) ~= nil
+end, { texture = "Interface\\RaidFrame\\ReadyCheck-Ready" })
 
 -- "Stockpile: have/target" on listed items' tooltips, green when stocked, orange when short.
 local function addTooltipLine(tooltip, data)

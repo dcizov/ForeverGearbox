@@ -25,7 +25,7 @@ Run from this folder. A git repository (main branch), shared on GitHub.
 luajit tests/run.lua
 ```
 
-Offline test suite (~530 checks) on the addon's own Core; nothing else needs to be installed. Last
+Offline test suite (~1000 checks) on the addon's own Core; nothing else needs to be installed. Last
 line is `ALL PASSED` / `SOME FAILED`; exit code 1 on failure.
 
 ```bash
@@ -34,9 +34,14 @@ find Core Modules Locales tests -name '*.lua' -exec luajit -b {} /dev/null \;
 
 Syntax check of every Lua file.
 
-There is no per-test filter. Check files run in the order listed at the bottom of `tests/run.lua`
-and **share global state** (module handles, the fake clock, stub tables), so a single file usually
-can't run alone; to focus, temporarily shorten that list, keeping `login` first.
+```bash
+luajit tests/run.lua --only leveling,mover
+```
+
+Just those check files (file names in `tests/checks/<page>/`, no `.lua`), after `login` and any file they build
+on (`NEEDS` in `tests/run.lua`). Check files run in the order listed at the bottom of `tests/run.lua`
+and **share global state** (module handles, the fake clock, stub tables, `tests/helpers.lua`); each
+sets up what it relies on, so each also runs on its own.
 
 Generated data: `Data/RecipeSources.lua`, `Data/VendorPrices.lua` and `Data/AuctionHouses.lua`
 (Profession Leveling), made by `tools/gen_recipe_sources.py` and `tools/gen_vendor_prices.py` from the
@@ -47,19 +52,19 @@ In game: `/reload` picks up Lua edits; a new file in the `.toc` needs a full cli
 
 ## Architecture
 
-- **Load order** (`ForeverGearbox.toc`): `Locales/` → `Core/` → `Modules/<group>/` →
-  `Core/Settings.lua` → `Core/SettingsPages.lua` (last, so every module has registered). Module order only matters where one
-  file uses another's `ns` field (e.g. Stockpile → StockpileWindow → AmmoCount, LootFeedRows → LootFeed → LootHistory, Leveling → LevelingPlan/Trip/Auction/Panel). The test runner
+- **Load order** (`ForeverGearbox.toc`): `Locales/` → `Core/` → `Modules/<category>/` →
+  `Core/Settings/Settings.lua` → `Core/Settings/SettingsPages.lua` (last, so every module has registered). Module order only matters where one
+  file uses another's `ns` field (e.g. Stockpile → StockpileWindow → AmmoCount, BuffReminder → BuffReminderButtons, LootFeedRows → LootFeed → LootHistory, Leveling → LevelingPrices → LevelingRecipes → LevelingPlan → LevelingJob → LevelingTrip/Auction → LevelingText → LevelingRows → LevelingPanel). The test runner
   loads files by parsing the `.toc`, so a file missing from it is missing from the tests too.
 - **Host** (`Core/Host.lua`): `ns.Register(id, desc, defaults)` makes a module; `module.db` is a
-  strict proxy (only keys in `defaults`, the default's type). Set `options`, `notice`, `actions`, `colorRows`
+  proxy: writes are strict (only keys in `defaults`, the default's type), reading an unknown key gives nil. Set `options`, `notice`, `actions`, `colorRows`
   while the file loads. Register events/hooks in `OnEnable` via
   `module:On/OnUnit/Hook/HookScript/OnItemInfo`; Host drops them, Kit timers and Kit leftovers on
   disable, and `OnDisable` must restore everything else the module changed. Modules start at
   PLAYER_LOGIN; on/off goes through `ns.SetEnabled`, option changes through `ns.SetOption`.
-- **Kit** (`Core/Kit.lua`, `Mover.lua`, `ItemMarks.lua`): shared helpers modules use as `ns.Kit`
+- **Kit** (`Core/Kit.lua`, `Diagnostics.lua`, `Mover.lua`, `ItemMarks.lua`): shared helpers modules use as `ns.Kit`
   (timers, Coalesce, AfterCombat, Edit Mode boxes, bag/merchant marks).
-- **Other addons' data**: `ns.Auctionator` (Core/Auctionator.lua: auction and merchant prices, shopping lists),
+- **Other addons' data**: `ns.Auctionator` (Core/Integrations/Auctionator.lua: auction and merchant prices, shopping lists),
   `ns.QuestieDB` (merchants and NPC spots), `ns.MapPin` (the game's pin, which arrow addons show). Read only,
   each answers nil without its addon; any module may use them.
 - **Module IDs are saved-data keys**: never rename one (e.g. Loot Feed is still `ExtrasLootLog`), or
@@ -68,8 +73,8 @@ In game: `/reload` picks up Lua edits; a new file in the `.toc` needs a full cli
   (`perCharacter` keys); the rest of `ForeverGearboxDB` (`ns.DB()`) is non-setting state (imports
   done, Button Bag order, …).
 - **Settings UI**: Blizzard's own Options window (Esc > Options > AddOns > ForeverGearbox), built
-  from module declarations with Blizzard's Settings API. `Core/Settings.lua` is the model (groups by
-  `category`, rows, shown/usable rules; no frames), `Core/SettingsPages.lua` registers a page per
+  from module declarations with Blizzard's Settings API. `Core/Settings/Settings.lua` is the model (groups by
+  `category`, rows, shown/usable rules; no frames), `Core/Settings/SettingsPages.lua` registers a page per
   group under a first canvas page of ours (intro, Other Addons): proxy settings through the model, options under what they require,
   advanced ones behind Show Advanced Options, changes in combat applied after it. `/fgb`, `/gearbox`.
 - **Waiting for other addons**: a module that would clash with an installed addon doing the same job
@@ -77,7 +82,7 @@ In game: `/reload` picks up Lua edits; a new file in the `.toc` needs a full cli
   notice) and `ns.ImportOnce` (take over its settings once per account).
 - **No credits**: code, comments, texts and docs never say a feature, layout or idea came from
   another addon.
-- **Other addons are named in one place**: the Other Addons page (`Core/OtherAddons.lua`). Nowhere
+- **Other addons are named in one place**: the Other Addons page (`Core/Settings/OtherAddons.lua`). Nowhere
   else in visible text. A notice about another addon exists only when the module waits for it (a
   replaced addon); plain "X does this too" warnings are never shown in game: tell the developer in
   conversation instead. Such a notice carries `addon` (folder) and `waits`; the module's

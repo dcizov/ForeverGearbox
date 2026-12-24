@@ -12,7 +12,6 @@ local module = ns.Register("ChatFade", L.CHATFADE_DESC, {
     enabled = true,
     seconds = 5,
 })
-if not module then return end
 
 module.title = L.CHATFADE_TITLE
 module.category = "chat"

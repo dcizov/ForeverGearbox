@@ -20,7 +20,6 @@ local module = ns.Register("GearboxSpellRanks", L.SPELLRANKS_DESC, {
     enabled = false, -- it changes the action bars: only once the player asks for it
     chat = true,
 })
-if not module then return end
 
 module.title = L.SPELLRANKS_TITLE
 module.category = "character"
@@ -85,7 +84,7 @@ local function update()
     end
 end
 
-local updateSoon = Kit.Coalesce(update, 0.3, module)
+local updateSoon = Kit.Coalesce(module, 0.3, update)
 
 module.Update = update -- for the checks
 

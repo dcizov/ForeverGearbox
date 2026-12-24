@@ -42,9 +42,6 @@ local module = ns.Register("ExtrasAmmoCount", L.AMMO_DESC, {
     y = 250,
     scale = 100,
 })
-if not module then
-    return
-end
 
 module.title = L.AMMO_TITLE
 module.category = "items"
@@ -225,7 +222,7 @@ local function quiverSpace(itemID)
     space.capacity = space.held + space.room
     return space
 end
-ns.AmmoCount = { Space = quiverSpace }
+ns.Test.AmmoCount = { Space = quiverSpace } -- for the checks
 
 local replaced -- ns.Replaces handle, assigned after importQuiverCount and update exist
 
@@ -265,7 +262,7 @@ local function merchantSlot(itemID)
     for index = 1, (GetMerchantNumItems and GetMerchantNumItems() or 0) do
         local id = GetMerchantItemID and GetMerchantItemID(index)
         if id == itemID then
-            local info = C_MerchantFrame and C_MerchantFrame.GetItemInfo(index)
+            local info = C_MerchantFrame.GetItemInfo(index)
             if info and info.isPurchasable ~= false and not info.hasExtendedCost then
                 return index, math.max(info.stackCount or 1, 1), info.price or 0
             end
@@ -283,7 +280,7 @@ local function buyAmmo(tries)
     local amount = wantedAmmo(itemID, bundle)
     if amount <= 0 then return end
     local Stockpile = ns.Stockpile
-    if Stockpile and Stockpile.Ready() then
+    if Stockpile.Ready() then
         local ok, reason = Stockpile.BuyNow({ [itemID] = amount })
         if not ok and reason == "STOCKPILE_BUSY" and (tries or 0) < 10 then
             buyTimer:Start(1, function() buyAmmo((tries or 0) + 1) end)
@@ -301,8 +298,8 @@ local function buyAmmo(tries)
     end
     if amount > 0 then module:Print(L.AMMO_BOUGHT:format(amount)) end
 end
-ns.AmmoCount.Buy = buyAmmo
-ns.AmmoCount.Wanted = wantedAmmo
+ns.Test.AmmoCount.Buy = buyAmmo
+ns.Test.AmmoCount.Wanted = wantedAmmo
 
 update = function()
     clearLabels()
@@ -347,7 +344,7 @@ update = function()
     end
 end
 
-local updateSoon = Kit.Coalesce(update, 0.1, module)
+local updateSoon = Kit.Coalesce(module, 0.1, update)
 
 replaced = ns.Replaces(module, {
     addon = "QuiverCount", import = importQuiverCount, notice = { L.AMMO_OLD, L.AMMO_OLD_DESC },

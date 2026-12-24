@@ -24,9 +24,6 @@ local Kit = ns.Kit
 local module = ns.Register("GearboxGatherSkill", L.GATHER_DESC, {
     enabled = true,
 })
-if not module then
-    return
-end
 
 module.title = L.GATHER_TITLE
 module.category = "professions"
@@ -76,8 +73,7 @@ end
 
 -- Your skill in a gathering profession (bonus included), or nil without it.
 local function skillIn(line)
-    local t = C_TradeSkillUI
-    local info = t and t.GetProfessionInfoBySkillLineID and t.GetProfessionInfoBySkillLineID(line)
+    local info = C_TradeSkillUI.GetProfessionInfoBySkillLineID(line)
     if type(info) ~= "table" or not Kit.IsNumber(info.skillLevel) or info.skillLevel <= 0 then return nil end
     return info.skillLevel + (Kit.IsNumber(info.skillModifier) and info.skillModifier or 0)
 end
@@ -126,8 +122,7 @@ local function onError(_, _, message)
     if not (skill and level) then return end
     local line
     for id, name in pairs(NAMES) do
-        local t = C_TradeSkillUI
-        local info = t and t.GetProfessionInfoBySkillLineID and t.GetProfessionInfoBySkillLineID(id)
+        local info = C_TradeSkillUI.GetProfessionInfoBySkillLineID(id)
         local gameName = type(info) == "table" and Kit.IsText(info.professionName, true) and info.professionName
         if skill == name or skill == gameName then line = id end
     end
@@ -136,7 +131,7 @@ local function onError(_, _, message)
     Kit.Log(module, "learned", { node = lastNode, skill = line, level = level }) -- Troubleshooting Log
     lastNode = nil
 end
-ns.GatherSkill = { Tooltip = onObjectTooltip, Node = nodeOf, Error = onError } -- for the checks
+ns.Test.GatherSkill = { Tooltip = onObjectTooltip, Node = nodeOf, Error = onError }
 
 module.OnEnable = function(self)
     if Enum.TooltipDataType and Enum.TooltipDataType.Object then

@@ -17,7 +17,7 @@ local Version = { told = false, sentTo = {}, groupAt = -math.huge }
 ns.Version = Version
 
 function Version.Mine()
-    local v = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version")
+    local v = C_AddOns.GetAddOnMetadata(ADDON, "Version")
     return type(v) == "string" and v or "0"
 end
 
@@ -37,7 +37,6 @@ function Version.Newer(a, b)
 end
 
 local function send(chatType, target)
-    if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
     pcall(C_ChatInfo.SendAddonMessage, PREFIX, "v1:" .. Version.Mine(), chatType, target)
 end
 
@@ -82,9 +81,7 @@ local frame = CreateFrame("Frame")
 frame:RegisterEvent("PLAYER_LOGIN")
 frame:SetScript("OnEvent", function(self, event, ...)
     if event == "PLAYER_LOGIN" then
-        if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
-            C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
-        end
+        C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
         self:RegisterEvent("CHAT_MSG_ADDON")
         self:RegisterEvent("GROUP_ROSTER_UPDATE")
         self:RegisterEvent("CHAT_MSG_WHISPER")

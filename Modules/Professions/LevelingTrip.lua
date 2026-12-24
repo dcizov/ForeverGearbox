@@ -24,18 +24,19 @@
 --            auction house the trip goes to anyway); on a tie the one next to such a stop, then the
 --            nearest
 --   auction  what the route buys at the auction house (materials, plans on sale there)
---   mail     what already waits in your mail
+--   bank     what already lies in your bank (no pin: any banker)
+--   mail     what already waits in your mail (no pin: any mailbox)
 -- in nearest-neighbour order from where you stand. Following (SkillUp.FollowStop): the pin is on one
 -- stop; when that place's window closes with its part done (bags hold what it was for; at a trainer,
 -- the window closing is enough), the next stop not done gets the pin and a chat line says so.
 --
--- The pin: ns.MapPin.Set, the game's own map pin, tracked (Core/MapPin.lua), moved up to the zone's
+-- The pin: ns.MapPin.Set, the game's own map pin, tracked (Core/Integrations/MapPin.lua), moved up to the zone's
 -- map and kept while the stop is followed (put back once when another addon clears it early, tracked
 -- again when it loses the arrow). Arrow and compass addons show that same pin. No markers are drawn
 -- on Blizzard's map.
 local _, ns = ...
 local SkillUp = ns.SkillUp
-if not SkillUp then return end
+assert(SkillUp, "LevelingTrip.lua loads after Leveling.lua (ForeverGearbox.toc)")
 
 local Kit = ns.Kit
 local L = ns.L
@@ -89,9 +90,7 @@ local function npc(npcID)
 end
 
 -- For the checks: forget what was read.
-function SkillUp.ForgetPlaces()
-    sellers, npcs = {}, {}
-end
+ns.Test.LevelingTrip = { ForgetPlaces = function() sellers, npcs = {}, {} end }
 
 local function metSelling(itemID)
     for _, shop in pairs(module.db.shops) do
@@ -109,7 +108,7 @@ end
 ---The client's price for an item a merchant is known to sell (Data/VendorPrices.lua), before
 ---anyone has seen it at one.
 function SkillUp.ListPrice(itemID)
-    local price = ns.VendorPrices and ns.VendorPrices[itemID]
+    local price = ns.VendorPrices[itemID]
     if Kit.IsNumber(price) and price > 0 and SkillUp.KnownSeller(itemID) then return price end
     return nil
 end
@@ -117,20 +116,19 @@ end
 -- Distances ---------------------------------------------------------------------------------------
 
 local function world(mapID, x, y)
-    if not (C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
+    if not CreateVector2D then return nil end
     local ok, continent, pos = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(x, y))
     if ok and continent and pos and Kit.IsNumber(pos.x) and Kit.IsNumber(pos.y) then return continent, pos.x, pos.y end
 end
-SkillUp.World = world
 
 local function here()
-    local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
-    local pos = mapID and C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(mapID, "player")
+    local mapID = C_Map.GetBestMapForUnit("player")
+    local pos = mapID and C_Map.GetPlayerMapPosition(mapID, "player")
     if pos and Kit.IsNumber(pos.x) and Kit.IsNumber(pos.y) then return mapID, pos.x, pos.y end
 end
 
 local function mapName(mapID)
-    local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
+    local info = C_Map.GetMapInfo(mapID)
     return info and info.name or nil
 end
 
@@ -294,7 +292,7 @@ end
 function SkillUp.NearestAuction()
     local best = nearestOf(module.db.auctionSpots)
     local side = SIDES[UnitFactionGroup and UnitFactionGroup("player") or ""]
-    for _, h in ipairs(ns.AuctionHouses or {}) do
+    for _, h in ipairs(ns.AuctionHouses) do
         if h[4] == "" or h[4] == side then
             local p = place(mapName(h[1]) or L.SKILLUP_STOP_ANY_AUCTION, h[1], h[2], h[3], nil)
             -- (a spot you met there is the same house: it wins when it's as near)
@@ -333,12 +331,27 @@ function SkillUp.Elsewhere(itemID)
     return { mail = mail, alts = alts }
 end
 
+---How many of an item, or of any of its alternatives, wait in your own mail (0 without Syndicator).
+function SkillUp.InMail(itemID, alts)
+    local total = 0
+    for _, id in ipairs(alts and #alts > 0 and alts or { itemID }) do
+        local elsewhere = SkillUp.Elsewhere(id)
+        if elsewhere then total = total + elsewhere.mail end
+    end
+    return total
+end
+
 -- The trip ----------------------------------------------------------------------------------------
 
 -- A thing to get at a stop: { itemID, count, want (to hold), alts, cost, recipe?, rank?, row? }.
+-- The bought part counts as got only once the banked and mailed parts are in the bags too (the bank
+-- and mailbox come first).
 local function need(row)
-    return { itemID = row.itemID, count = row.missing, want = row.have + row.missing, alts = row.alts,
-        cost = row.cost, row = row }
+    return { itemID = row.itemID, count = row.missing,
+        want = row.have + (row.bank or 0) + (row.mail or 0) + row.missing, alts = row.alts, cost = row.cost, row = row }
+end
+local function fetch(row, n)
+    return { itemID = row.itemID, count = n, want = row.have + n, alts = row.alts, cost = 0, row = row }
 end
 
 local function done(stop)
@@ -357,7 +370,6 @@ local function between(a, b)
     local c, x, y = world(a.mapID, a.x, a.y)
     return yardsFrom(c, x, y, b)
 end
-SkillUp.Between = between
 
 -- Whether a merchant stands next to one of the places the trip goes to anyway.
 local function onTheWay(m, anchors)
@@ -450,14 +462,13 @@ function SkillUp.Trip(route)
     local result = route and route.result
     if not result then return nil end
     if route.trip then return route.trip end
-    local trainer, merchantThings, auction, mail, unknown = {}, {}, {}, {}, {}
+    local trainer, merchantThings, auction, bank, mail, unknown = {}, {}, {}, {}, {}, {}
     for _, row in ipairs(result.shopping) do
-        if not row.craft then
+        if (row.bank or 0) > 0 then bank[#bank + 1] = fetch(row, row.bank) end
+        if (row.mail or 0) > 0 then mail[#mail + 1] = fetch(row, row.mail) end
+        if not row.craft and row.missing > 0 then
             local thing = need(row)
-            local elsewhere = SkillUp.Elsewhere(row.itemID)
-            if elsewhere and elsewhere.mail >= row.missing then
-                mail[#mail + 1] = thing
-            elseif row.source == "merchant" then
+            if row.source == "merchant" then
                 merchantThings[#merchantThings + 1] = thing
             elseif row.source == "auction" or row.source == "listings" then
                 auction[#auction + 1] = thing
@@ -508,6 +519,7 @@ function SkillUp.Trip(route)
     for _, stop in ipairs(fixed) do stops[#stops + 1] = stop end
     stops = order(stops)
     if #mail > 0 then table.insert(stops, 1, { kind = "mail", things = mail }) end
+    if #bank > 0 then table.insert(stops, 1, { kind = "bank", things = bank }) end
     for _, stop in ipairs(stops) do
         local cost = 0
         for _, thing in ipairs(stop.things) do cost = cost + (thing.cost or 0) end
@@ -541,7 +553,7 @@ function SkillUp.FollowStop(stop)
     if ok and PlaySound and SOUNDKIT and SOUNDKIT.UI_MAP_WAYPOINT_SUPER_TRACK_ON then
         PlaySound(SOUNDKIT.UI_MAP_WAYPOINT_SUPER_TRACK_ON)
     end
-    if SkillUp.OnRoute then SkillUp.OnRoute() end
+    SkillUp.OnRoute()
     return ok
 end
 
@@ -588,8 +600,8 @@ local function closed(kind)
     if not (stop and stop.place) then return end
     if stop.kind ~= kind or (stop.place.npcID and id and stop.place.npcID ~= id and kind ~= "trainer") then return end
     if kind == "trainer" then stop.trained = true end
-    C_Timer.After(ADVANCE_DELAY, function()
-        if following ~= stop or not module.enabled or not done(stop) then return end
+    Kit.After(module, ADVANCE_DELAY, function()
+        if following ~= stop or not done(stop) then return end
         -- The route may have been planned again since (a new route object): its trip, built if need be.
         local trip = SkillUp.route and SkillUp.Trip(SkillUp.route)
         local nextStop = SkillUp.NextStop(trip, stop)
@@ -597,7 +609,7 @@ local function closed(kind)
             following = nil
             ns.MapPin.Release()
             module:Print(L.SKILLUP_TRIP_DONE)
-            if SkillUp.OnRoute then SkillUp.OnRoute() end
+            SkillUp.OnRoute()
             return
         end
         if SkillUp.FollowStop(nextStop) then

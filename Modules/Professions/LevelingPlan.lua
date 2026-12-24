@@ -1,8 +1,8 @@
 -- Profession Leveling, the planner (ns.LevelingPlan). Pure Lua: no game calls, so the checks run it
--- as it ships. Leveling.lua builds its input from the game (recipes, prices, what the bags hold) and
+-- as it ships. LevelingJob.lua builds its input from the game (recipes, prices, what the bags hold) and
 -- LevelingPanel.lua shows its answer.
 --
--- The route is a dynamic programme over skill points. For each point s and each recipe r usable at
+-- The route is a dynamic program over skill points. For each point s and each recipe r usable at
 -- s, cur[r] is the least it costs to reach s + 1 with r as the last recipe used:
 --   cur[r] = min(cur[r] (keep making r), best (any recipe so far) + setup(r)) + net(r) * crafts(r, s)
 -- crafts(r, s) = 1 / (chance * points) is the expected number of crafts for that point; net(r) is
@@ -29,7 +29,9 @@
 --   ranks                optional { { cap, learn, cost } } past the current cap, in order
 --   cap                  optional: the most skill the current rank allows
 --   market               { Unit(itemID) -> price, source;  Cost(itemID, n) -> total, source, short;
---                          Have(itemID, alts) -> count;  Seller(itemID) -> merchant key or nil }
+--                          Have(itemID, alts) -> count;  Seller(itemID) -> merchant key or nil;
+--                          optional Bank(itemID, alts), Mail(itemID, alts) -> count in your own bank
+--                          (beyond Have) or mail: owned, fetched there, never bought }
 --   tripWorth            copper a merchant the route doesn't visit yet counts for (0: none)
 --   craftWorth           copper each craft counts for besides its materials (Fastest; 0: none). It
 --                        also makes buying a material win over crafting it
@@ -45,7 +47,10 @@
 --   steps     in order: { kind = "craft", recipe, from, to, crafts, spend, back, cost },
 --             { kind = "learn", recipe, cost, at }, { kind = "rank", rank, cost, at },
 --             { kind = "make", recipe, crafts, item, at } (a material made for the step after it)
---   shopping  { { itemID, need, have, missing, alts, cost, source, short, craft = { recipe, crafts } } }
+--   shopping  { { itemID, need, have, bank, mail, missing, alts, cost, source, short, craft = { recipe, crafts } } }
+--             have: what crafting may use (Forever: the bags); bank, mail: to take from the bank, then
+--             the mail; missing: to buy or make. A row is there when any of bank, mail and missing is
+--             above 0; cost is 0 when missing is 0.
 --   total, spend, back, fees  copper; reached (the skill the route ends at); stuck (true when it ends
 --   before `to`); unpriced (a material has no price); crafts (all crafts); trips (merchants it buys
 --   from), learns (recipes it learns), stops (the two together)
@@ -130,7 +135,7 @@ local function sellersOf(input, r)
     return out
 end
 
--- The programme --------------------------------------------------------------------------------------
+-- The program ----------------------------------------------------------------------------------------
 
 -- The skill caps along the way: capAt[s] the cap in force at s, and the rank learned at s.
 local function caps(input)
@@ -149,7 +154,7 @@ local function caps(input)
 end
 
 -- One round: the recipe for every point, as { [s] = recipe }, and the skill it ends at.
-local function programme(input, live, prices, known, visited)
+local function solveRoute(input, live, prices, known, visited)
     local check = input.check or nothing
     local net, setup = {}, {}
     for i, r in ipairs(live) do
@@ -266,13 +271,23 @@ local function shopping(input, list, prices)
         local r = step.kind == "craft" and step.recipe
         if r and r.output then made[r.output] = (made[r.output] or 0) + step.crafts * (r.made or 1) end
     end
-    local haveOf, toMake, making = {}, {}, {}
+    local haveOf, bankOf, mailOf, toMake, making = {}, {}, {}, {}, {}
     local need, order, alts, makeCrafts
     local function have(id)
         if haveOf[id] == nil then haveOf[id] = market.Have(id, alts[id]) or 0 end
         return haveOf[id]
     end
-    local function missing(id) return math.max(0, need[id] - have(id) - (made[id] or 0)) end
+    local function inBank(id)
+        if bankOf[id] == nil then bankOf[id] = market.Bank and market.Bank(id, alts[id]) or 0 end
+        return bankOf[id]
+    end
+    local function inMail(id)
+        if mailOf[id] == nil then mailOf[id] = market.Mail and market.Mail(id, alts[id]) or 0 end
+        return mailOf[id]
+    end
+    -- Still to get, and of that what the bank and mail hold: the rest is bought or made.
+    local function gap(id) return math.max(0, need[id] - have(id) - (made[id] or 0)) end
+    local function missing(id) return math.max(0, gap(id) - inBank(id) - inMail(id)) end
     local function add(reagent, n)
         local id = reagent[1]
         if not need[id] then order[#order + 1] = id; need[id] = 0 end
@@ -326,13 +341,17 @@ local function shopping(input, list, prices)
     end
     local rows = {}
     for _, id in ipairs(order) do
-        local short = missing(id)
-        if short > 0 then
-            local row = { itemID = id, need = need[id], have = have(id), missing = short, alts = alts[id] }
-            if making[id] then
+        local short, owed = missing(id), gap(id)
+        if owed > 0 then
+            local banked = math.min(owed, inBank(id))
+            local row = { itemID = id, need = need[id], have = have(id), bank = banked,
+                mail = owed - short - banked, missing = short, alts = alts[id] }
+            if making[id] and short > 0 then
                 row.craft = { recipe = makers[id], crafts = makeCrafts[id] }
-            else
+            elseif short > 0 then
                 row.cost, row.source, row.short = market.Cost(id, short)
+            else
+                row.cost = 0 -- all of it waits in the bank or mail
             end
             rows[#rows + 1] = row
             check()
@@ -432,7 +451,7 @@ function Plan.Run(input)
     local phase = input.phase or nothing
     for _ = 1, ROUNDS do
         phase("choose")
-        local route, reached = programme(input, live, prices, known, visited)
+        local route, reached = solveRoute(input, live, prices, known, visited)
         phase("value")
         local result = value(input, route, reached, {})
         check()
@@ -471,7 +490,9 @@ function Plan.Run(input)
             end
         end
         for id, n in pairs(need) do
-            local have = input.market.Have(id, alts[id]) or 0
+            local have = (input.market.Have(id, alts[id]) or 0)
+                + (input.market.Bank and input.market.Bank(id, alts[id]) or 0)
+                + (input.market.Mail and input.market.Mail(id, alts[id]) or 0)
             local buy = math.max(0, n - have)
             -- What can't be priced stays unpriced (it used to become free here, and the next round
             -- then favoured recipes whose materials have no price).

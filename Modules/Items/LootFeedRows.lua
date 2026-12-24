@@ -16,8 +16,8 @@
 -- "compact": one short line per row (COMPACT measures): the name, and right after it the entry's
 -- `short` text ("17x", what you have now) instead of the line under it.
 -- Also reads: lines, background, fontSize, duration, growUp, tooltips, dismiss (right-click
--- removes a row), x, y, scale. Left-click on a row opens Loot History (ns.LootHistory.Toggle, when
--- it is there): rows take the mouse out of combat for it, and their tooltip says so.
+-- removes a row), x, y, scale. Left-click on a row opens Loot History (ns.LootHistory.Toggle, while
+-- CanToggle says its window is there): rows take the mouse out of combat for it, and their tooltip says so.
 --
 -- Entry fields accepted by feed.Add:
 --   kind      "item", "money", "currency" or "rep"
@@ -278,7 +278,7 @@ function Rows.New(module)
     -- Hover only reaches rows that take the mouse (feed.Interactive). Hovering pins the row: expiry
     -- pauses (tick skips hovered rows) and leaving grants at least one more second.
     local function historyThere()
-        return ns.LootHistory and ns.LootHistory.Toggle ~= nil
+        return ns.LootHistory.CanToggle()
     end
 
     local function onEnter(row)
@@ -454,7 +454,7 @@ function Rows.New(module)
     -- so the camera can be turned over the feed.
     function feed.Interactive(row)
         if InCombatLockdown() then return false end
-        return row.link ~= nil or module.db.dismiss == true or (ns.LootHistory and ns.LootHistory.Toggle ~= nil)
+        return row.link ~= nil or module.db.dismiss == true or historyThere()
     end
 
     -- Adds an entry, or merges it into a live row with the same key (count summed, expiry reset,
@@ -520,7 +520,7 @@ function Rows.New(module)
         -- Real item IDs (epic, common, common) so each icon style shows a quality border; the
         -- fallbacks cover items not yet in the client cache.
         local function example(key, id, fallbackName, fallbackQuality, count, owned)
-            local quality = C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
+            local quality = C_Item.GetItemQualityByID(id)
             if type(quality) ~= "number" then quality = fallbackQuality end
             feed.Add({ preview = true, kind = "item", key = key, count = count, quality = quality,
                 name = C_Item.GetItemNameByID(id) or fallbackName, icon = C_Item.GetItemIconByID(id),

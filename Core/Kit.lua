@@ -4,14 +4,17 @@
 --   Kit.IsReadable(v), IsText(v, nonEmpty), IsNumber(v)   secret-value checks
 --   Kit.HasEvent(event)                                    whether this client has the event
 --   Kit.SpellbookRanks()                                   name -> { id, rank }: best known rank of each spell
---   Kit.MeterTotals(), Kit.BlendRatio(...)                 the fight's damage per spell; learned ratios
+--   Kit.MeterTotals(), Kit.BlendRatio(store, key, r, n, b) the fight's damage per spell; learned ratios
 --   Kit.AfterCombat(fn)                                    now, or once combat ends
 --   Kit.Timer(module)                                      a restartable one-shot timer
---   Kit.Coalesce(fn, delay, module)                        a call that runs once per burst
---   Kit.IsKeyDown(key)                                     "shift", "ctrl", "alt" or "none"
---   Kit.Timed, PerfStart/Stop/On, NoteStartup, Startup     /fgb profile's timing
---   Kit.Log(module, list, entry), LogCount, Logging        the Troubleshooting Log (player's choice)
---   Kit.Options.Chat(desc), Options.Key(key, name, desc)   options every module builds alike
+--   Kit.After(module, seconds, fn)                         a one-shot call; several may wait at once
+--   Kit.Coalesce(module, delay, fn)                        a call that runs once per burst
+--   Kit.Debounce(module, delay, maxWait, fn)               a call that runs once a burst is quiet
+--   Kit.HasManaBar()                                       whether the player's class has a mana bar
+--   Kit.MinimapIsSquare, PlaceOnMinimapEdge, MinimapCursorAngle   our buttons on the minimap edge
+--   Kit.Call(fn, ...), Kit.Report(err)                     run a callback; report an error
+--   Kit.Timed, Perf*, Log*, Startup, Site                   Diagnostics.lua: /fgb profile, Troubleshooting Log
+--   Kit.Options.Chat(desc)                                 the Chat Messages option every module builds alike
 --   Kit.Colors                                             the text colors every module uses
 --   Kit.ItemTooltip.AddInfo/ItemID/Start                    lines on item tooltips (one block)
 --   Kit.EditMode, Kit.NewItemMarks                          Mover.lua, ItemMarks.lua
@@ -25,10 +28,15 @@ ns.Kit = Kit
 -- Forever hides some values from addons (secret values). Arithmetic or comparison on one is an
 -- error, so anything read from the game in combat is checked first.
 
+---@param value any
+---@return boolean
 function Kit.IsReadable(value)
     return not (issecretvalue and issecretvalue(value))
 end
 
+---@param value any
+---@param nonEmpty? boolean
+---@return boolean
 function Kit.IsText(value, nonEmpty)
     if issecretvalue and issecretvalue(value) or type(value) ~= "string" then
         return false
@@ -36,30 +44,21 @@ function Kit.IsText(value, nonEmpty)
     return not nonEmpty or value ~= ""
 end
 
--- A unit's name as the game shows it. On Forever, UnitName's second value is the character's
--- surname, which Blizzard joins to the first name with CHARACTERNAME_SURNAME_SEPARATOR
--- (NameUtil.FormatUnitNameForDisplay, Blizzard_FrameXMLUtil/Camelot/NameUtil.lua, forever branch).
--- Our own join, so no Blizzard code runs from ours. nil when the name is secret or unknown.
-function Kit.UnitFullName(unit)
-    local name, surname = UnitName(unit)
-    if not Kit.IsText(name, true) then return nil end
-    if Kit.IsText(surname, true) then
-        local consts = Constants and Constants.CharacterNameSeparatorConsts
-        local sep = consts and consts.CHARACTERNAME_SURNAME_SEPARATOR
-        return name .. (Kit.IsText(sep) and sep or " ") .. surname
-    end
-    return name
-end
-
+---@param value any
+---@return boolean
 function Kit.IsNumber(value)
     return not (issecretvalue and issecretvalue(value)) and type(value) == "number"
 end
 
 -- Registering an event the client doesn't have is an error; Forever is still changing.
+-- A client without C_EventUtils.IsEventValid can't tell, so every event counts as there.
+---@param event any
+---@return boolean
 function Kit.HasEvent(event)
-    local utils = C_EventUtils
     if type(event) ~= "string" then return false end
-    return not (utils and utils.IsEventValid) or utils.IsEventValid(event) and true or false
+    local utils = C_EventUtils
+    if not (utils and utils.IsEventValid) then return true end
+    return utils.IsEventValid(event) and true or false
 end
 
 -- Damage meter ----------------------------------------------------------------------------------
@@ -67,6 +66,7 @@ end
 -- are secret during combat (GetCombatSessionSourceFromType: SecretWhenInCombat), so read after it.
 
 ---The player's damage per spell ID in the fight that just ended, or nil while the meter isn't ready.
+---@return table<integer, number>|nil
 function Kit.MeterTotals()
     local meter = C_DamageMeter
     local types = Enum.DamageMeterSessionType and Enum.DamageMeterType
@@ -84,11 +84,18 @@ function Kit.MeterTotals()
 end
 
 ---Blends a measured ratio into `store[key]` ({ ratio, weight }), weighted by `count` against what was
----learned before (whose weight stops counting at `cap`). Ratios outside [min, max] are ignored.
-function Kit.BlendRatio(store, key, r, count, min, max, cap)
-    if not (Kit.IsNumber(r) and r >= min and r <= max and count > 0) then return false end
+---learned before. `bounds` is { min =, max =, cap = }: ratios outside [min, max] are ignored, and
+---what was learned before weighs at most `cap`.
+---@param store table
+---@param key any
+---@param r number
+---@param count number
+---@param bounds { min: number, max: number, cap: number }
+---@return boolean blended
+function Kit.BlendRatio(store, key, r, count, bounds)
+    if not (Kit.IsNumber(r) and r >= bounds.min and r <= bounds.max and count > 0) then return false end
     local old = store[key]
-    local weight = type(old) == "table" and Kit.IsNumber(old.weight) and math.min(old.weight, cap) or 0
+    local weight = type(old) == "table" and Kit.IsNumber(old.weight) and math.min(old.weight, bounds.cap) or 0
     local blended = ((weight > 0 and old.ratio or 0) * weight + r * count) / (weight + count)
     store[key] = { ratio = math.floor(blended * 1000 + 0.5) / 1000, weight = weight + count }
     return true
@@ -104,12 +111,10 @@ end
 
 -- name -> { id, rank }: the highest rank of every active spell in the player's spellbook, the rank
 -- read from its "Rank N" subtext (Forever renumbers some ranks, so the IDs' order says nothing).
+---@return table<string, { id: integer, rank: integer }>
 function Kit.SpellbookRanks()
     local book = C_SpellBook
     local out = {}
-    if not (book and book.GetNumSpellBookSkillLines and book.GetSpellBookSkillLineInfo and book.GetSpellBookItemInfo) then
-        return out
-    end
     local bank = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
     local spellType = Enum.SpellBookItemType and Enum.SpellBookItemType.Spell or 1
     for line = 1, book.GetNumSpellBookSkillLines() or 0 do
@@ -121,7 +126,7 @@ function Kit.SpellbookRanks()
                 if item and item.itemType == spellType and Kit.IsNumber(id) and Kit.IsText(name, true)
                     and not item.isPassive then
                     local rank = rankIn(Kit.IsText(item.subName, true) and item.subName
-                        or C_Spell.GetSpellSubtext and C_Spell.GetSpellSubtext(id))
+                        or C_Spell.GetSpellSubtext(id))
                     local have = out[name]
                     if not have or rank > have.rank then out[name] = { id = id, rank = rank } end
                 end
@@ -131,234 +136,37 @@ function Kit.SpellbookRanks()
     return out
 end
 
--- Errors in our callbacks are reported but never stop what called them.
-local function report(err)
+-- Errors in our callbacks are reported but never stop what called them: Kit.Report hands an error
+-- to the game's error handler (BugSack and the like show it), Kit.Call runs fn under pcall and
+-- reports. Kit.Call returns pcall's results: true and fn's values, or false and the error.
+---@param err any
+function Kit.Report(err)
     local handler = geterrorhandler and geterrorhandler()
     if handler then handler(err) end
 end
 
+---@param fn function
+---@return boolean ok
+---@return any ... fn's values, or the error
 function Kit.Call(fn, ...)
-    local ok, err = pcall(fn, ...)
-    if not ok then report(err) end
+    local result = { pcall(fn, ...) }
+    if not result[1] then Kit.Report(result[2]) end
+    return unpack(result, 1, table.maxn(result))
 end
 
--- Timing (/fgb profile): while on, every module event, hook and timer is timed with
--- debugprofilestop under "module: what", to find what makes a hitch in game. Off by default; off,
--- it costs one check per call. Kept per key: total ms, calls, the longest call, calls over SLOW ms.
--- Kept per frame (GetTime() is the same all through one): our ms in it, to name the frame we made
--- slowest and count those over SLOW ms. Startup (loading and each module's OnEnable) is always
--- noted, since a profile can't be running yet then: Kit.NoteStartup, Kit.Startup.
-local SLOW = 5
-local perf -- { [key] = { total ms, calls, peak ms, slow calls } } while timing
-local frameAt, frameMs, frameTop, frameTopMs = nil, 0, nil, 0
-local worst, slowFrames = nil, 0
-local depth = 0
-Kit.perfStarted = nil
-
-local function closeFrame()
-    if frameAt and frameMs > 0 then
-        if frameMs > SLOW then slowFrames = slowFrames + 1 end
-        if not worst or frameMs > worst.ms then worst = { ms = frameMs, key = frameTop } end
+-- Kit.Call for rules asked on every refresh (a settings row's shown/usable, a notice's shown):
+-- each function's error is reported the first time only. Same results as Kit.Call.
+local reported = setmetatable({}, { __mode = "k" })
+---@param fn function
+---@return boolean ok
+---@return any ... fn's values, or the error
+function Kit.CallOnce(fn, ...)
+    local result = { pcall(fn, ...) }
+    if not result[1] and not reported[fn] then
+        reported[fn] = true
+        Kit.Report(result[2])
     end
-    frameAt, frameMs, frameTop, frameTopMs = nil, 0, nil, 0
-end
-
--- "<module's name>: <what>", made once per pair (timing may run all session with the
--- Troubleshooting Log).
-local timedKeys = setmetatable({}, { __mode = "k" })
-local function timedKey(module, what)
-    local m = module or timedKeys
-    local keys = timedKeys[m]
-    if not keys then
-        keys = {}
-        timedKeys[m] = keys
-    end
-    local key = keys[what]
-    if not key then
-        key = tostring(module and module.name or "?") .. ": " .. tostring(what)
-        keys[what] = key
-    end
-    return key
-end
-
--- fn(...) timed under "<module's name>: <what>" (the name built only while timing: no garbage off).
-function Kit.Timed(module, what, fn, ...)
-    if not perf then return fn(...) end
-    local key = timedKey(module, what)
-    depth = depth + 1
-    local start = debugprofilestop()
-    local a, b, c = fn(...)
-    local spent = debugprofilestop() - start
-    depth = depth - 1
-    if not perf then return a, b, c end -- stopped from inside the call
-    local s = perf[key]
-    if not s then
-        s = { 0, 0, 0, 0 }
-        perf[key] = s
-    end
-    s[1], s[2] = s[1] + spent, s[2] + 1
-    if spent > s[3] then s[3] = spent end
-    if spent > SLOW then s[4] = s[4] + 1 end
-    if depth == 0 then -- an outer call: its time counts once for the frame
-        local now = GetTime()
-        if now ~= frameAt then
-            closeFrame()
-            frameAt = now
-        end
-        frameMs = frameMs + spent
-        if spent > frameTopMs then frameTop, frameTopMs = key, spent end
-    end
-    return a, b, c
-end
-
-function Kit.PerfStart()
-    perf = {}
-    frameAt, frameMs, frameTop, frameTopMs, worst, slowFrames, depth = nil, 0, nil, 0, nil, 0, 0
-    Kit.perfStarted = GetTime()
-end
-
--- The timings so far, slowest peak first: { { key, total, calls, peak, slow }, ... }, and a summary
--- { worst = { ms, key } or nil, slowFrames = n }; nil when off.
-function Kit.PerfStop()
-    if not perf then return nil end
-    closeFrame()
-    local out = {}
-    for key, s in pairs(perf) do out[#out + 1] = { key, s[1], s[2], s[3], s[4] } end
-    table.sort(out, function(x, y) return x[4] > y[4] end)
-    perf = nil
-    return out, { worst = worst, slowFrames = slowFrames }
-end
-
-function Kit.PerfOn() return perf ~= nil end
-
--- Troubleshooting Log -----------------------------------------------------------------------------
--- What modules guessed and how it turned out, to read from the saved file after a /reload:
--- ForeverGearboxDB.troubleshoot["Name-Realm"], one log per character (the player's own), kept across
--- /reload and logins so a character's learning shows over several sessions. Only while the player
--- turns it on (module GearboxTroubleshoot): off, Kit.Log and Kit.LogCount do nothing and every
--- character's log is deleted. Never sent anywhere; never another player's name. Each list keeps its
--- last LOG_MAX entries, stamped with t (GetTime, 2 decimals), combat and session (that log's login
--- count). While on, the profile above runs too, and the session's timings are saved at logout
--- (Kit.LogSave), replacing the last session's.
-local LOG_MAX = 80
-local log           -- the saved table while on
-local logOwnsPerf   -- the log started the profile, so it stops it
-
-function Kit.Logging() return log ~= nil end
-function Kit.LogData() return log end -- this character's log, for the checks
-
-local function moduleLog(module)
-    local name = tostring(module and module.name or "?")
-    local m = log.modules[name]
-    if not m then
-        m = { counts = {} }
-        log.modules[name] = m
-    end
-    return m
-end
-
--- entry (a table of plain values) added to the module's `list`. Secret values must not be passed.
-function Kit.Log(module, list, entry)
-    if not log then return end
-    local m = moduleLog(module)
-    local items = m[list]
-    if not items then
-        items = {}
-        m[list] = items
-    end
-    entry.t = math.floor(GetTime() * 100) / 100
-    entry.combat = InCombatLockdown() and true or false
-    entry.session = log.sessions
-    if #items >= LOG_MAX then table.remove(items, 1) end
-    items[#items + 1] = entry
-end
-
--- Adds n (default 1) to the module's counter `key`.
-function Kit.LogCount(module, key, n)
-    if not log then return end
-    local counts = moduleLog(module).counts
-    counts[key] = (counts[key] or 0) + (n or 1)
-end
-
--- On: this character's log, carried on (class, race and level refreshed, for context), and the
--- profile. Off: every log deleted and the profile stopped if the log started it.
-function Kit.LogSwitch(on)
-    if on then
-        local db = ns.DB()
-        local all = type(db.troubleshoot) == "table" and db.troubleshoot or {}
-        if all.modules then all = {} end -- the first build's single log
-        db.troubleshoot = all
-        local name, realm = UnitName("player"), GetRealmName and GetRealmName()
-        local key = tostring(name or "?")
-        if type(realm) == "string" and realm ~= "" then key = key .. "-" .. realm end -- empty on Forever
-        if all[key] == nil and all[key .. "-"] ~= nil then -- the first build added "-" for an empty realm
-            all[key], all[key .. "-"] = all[key .. "-"], nil
-        end
-        local mine = all[key]
-        if type(mine) ~= "table" or type(mine.modules) ~= "table" then mine = { modules = {}, sessions = 0 } end
-        local _, class = UnitClass("player")
-        local _, race = UnitRace("player")
-        mine.class, mine.race, mine.level = class, race, UnitLevel("player")
-        mine.sessions = (tonumber(mine.sessions) or 0) + 1
-        mine.lastLogin = date and date("%Y-%m-%d %H:%M:%S") or "?"
-        all[key] = mine
-        log = mine
-        if not perf then
-            Kit.PerfStart()
-            logOwnsPerf = true
-        end
-    else
-        log = nil
-        ns.DB().troubleshoot = nil
-        if logOwnsPerf and perf then Kit.PerfStop() end
-        logOwnsPerf = nil
-    end
-end
-
--- At logout and /reload: the profile's timings so far (slowest peak first, top LOG_MAX) and startup.
-function Kit.LogSave()
-    if not (log and perf) then return end
-    closeFrame()
-    local out = {}
-    for key, s in pairs(perf) do
-        out[#out + 1] = { what = key, totalMs = math.floor(s[1] * 100) / 100, calls = s[2],
-            peakMs = math.floor(s[3] * 100) / 100, slowCalls = s[4] }
-    end
-    table.sort(out, function(x, y) return x.peakMs > y.peakMs end)
-    for i = LOG_MAX + 1, #out do out[i] = nil end
-    log.timing = { seconds = math.floor(GetTime() - (Kit.perfStarted or GetTime())), worstFrame = worst,
-        slowFrames = slowFrames, list = out, startup = Kit.Startup and Kit.Startup() or nil }
-end
-
--- /fgb profile stopped the profile the log was using: start it again.
-function Kit.LogResume()
-    if log and not perf then
-        Kit.PerfStart()
-        logOwnsPerf = true
-    end
-end
-
--- Where the caller of a Kit helper sits ("Leveling.lua:775"): the first line of the stack outside
--- Kit.lua. Read once, when a timer is made at load, so timers have names in a profile. Nil where the
--- client gives no stack (the offline tests).
-function Kit.Site()
-    local stack = debugstack and debugstack(2, 6, 0)
-    if type(stack) ~= "string" then return nil end
-    for file, line in stack:gmatch("([%w_]+%.lua)%]?:(%d+)") do
-        if file ~= "Kit.lua" and file ~= "Host.lua" then return file .. ":" .. line end
-    end
-end
-
-local startup = {} -- what -> ms, since this login or /reload (a module turned on again: the latest)
-function Kit.NoteStartup(what, ms)
-    if type(ms) == "number" then startup[what] = ms end
-end
--- What starting up cost, the slowest first: { { what, ms }, ... }.
-function Kit.Startup()
-    local out = {}
-    for what, ms in pairs(startup) do out[#out + 1] = { what, ms } end
-    table.sort(out, function(x, y) return x[2] > y[2] end)
-    return out
+    return unpack(result, 1, table.maxn(result))
 end
 
 -- Combat ------------------------------------------------------------------------------------------
@@ -374,6 +182,7 @@ combatFrame:SetScript("OnEvent", function(self)
     end
 end)
 
+---@param fn function
 function Kit.AfterCombat(fn)
     if not InCombatLockdown() then
         Kit.Call(fn)
@@ -394,6 +203,8 @@ local function own(module, timer)
     module._timers[#module._timers + 1] = timer
 end
 
+---@param module GearboxModule
+---@return { Start: fun(self, seconds: number, fn: function): boolean, Cancel: fun(self), IsPending: fun(self): boolean }
 function Kit.Timer(module)
     assert(type(module) == "table", "Kit.Timer(module)")
     local handle
@@ -421,10 +232,28 @@ function Kit.Timer(module)
     return timer
 end
 
+-- fn once, seconds from now, if the module is on then and has not turned off in between. Unlike a
+-- Kit.Timer, every call waits on its own (several can be pending), and none can be cancelled.
+---@param module GearboxModule
+---@param seconds number
+---@param fn function
+function Kit.After(module, seconds, fn)
+    if not module.enabled then return end
+    local stops = module._stops
+    C_Timer.After(seconds, function()
+        if module.enabled and module._stops == stops then Kit.Timed(module, "after", Kit.Call, fn) end
+    end)
+end
+
 -- Returns queue, cancel. queue() runs `fn` once, `delay` seconds after the first call of a burst;
 -- calls made while one is waiting are dropped.
-function Kit.Coalesce(fn, delay, module)
-    assert(type(fn) == "function" and type(module) == "table", "Kit.Coalesce(fn, delay, module)")
+---@param module GearboxModule
+---@param delay number|nil seconds; 0 when nil
+---@param fn function
+---@return fun() queue
+---@return fun() cancel
+function Kit.Coalesce(module, delay, fn)
+    assert(type(module) == "table" and type(fn) == "function", "Kit.Coalesce(module, delay, fn)")
     local timer = Kit.Timer(module)
     local function queue()
         if module.enabled and not timer:IsPending() then
@@ -441,8 +270,14 @@ end
 -- seconds, or `maxWait` seconds after the burst's first call at the latest. For events that come
 -- in hundreds (GET_ITEM_INFO_RECEIVED as a profession window loads its items), where Coalesce
 -- would run `fn` every `delay` seconds for as long as the burst lasts.
-function Kit.Debounce(fn, delay, maxWait, module)
-    assert(type(fn) == "function" and type(module) == "table", "Kit.Debounce(fn, delay, maxWait, module)")
+---@param module GearboxModule
+---@param delay number seconds of quiet
+---@param maxWait number seconds at most after the first call
+---@param fn function
+---@return fun() queue
+---@return fun() cancel
+function Kit.Debounce(module, delay, maxWait, fn)
+    assert(type(module) == "table" and type(fn) == "function", "Kit.Debounce(module, delay, maxWait, fn)")
     local timer, first = Kit.Timer(module), nil
     local function run()
         first = nil
@@ -451,7 +286,8 @@ function Kit.Debounce(fn, delay, maxWait, module)
     local function queue()
         if not module.enabled then return end
         local now = GetTime()
-        first = first or now
+        -- A new burst when nothing waits: Host may have cancelled the timer (the module turned off).
+        if not timer:IsPending() then first = now end
         local wait = math.min(delay, math.max(0, first + maxWait - now))
         timer:Start(wait, run)
     end
@@ -462,17 +298,50 @@ function Kit.Debounce(fn, delay, maxWait, module)
     return queue, cancel
 end
 
--- Keys --------------------------------------------------------------------------------------------
+-- The player ---------------------------------------------------------------------------------------
 
-local KEY_DOWN = {
-    shift = function() return IsShiftKeyDown() end,
-    ctrl = function() return IsControlKeyDown() end,
-    alt = function() return IsAltKeyDown() end,
-}
+-- Classes with a mana bar on this client; the mana modules stay off (IsAvailable) for the others.
+local MANA_CLASSES = { DRUID = true, HUNTER = true, MAGE = true, PALADIN = true, PRIEST = true,
+    SHAMAN = true, WARLOCK = true }
 
-function Kit.IsKeyDown(key)
-    local test = KEY_DOWN[key]
-    return test ~= nil and test() and true or false
+---@return boolean
+function Kit.HasManaBar()
+    return MANA_CLASSES[select(2, UnitClass("player"))] == true
+end
+
+-- The minimap edge ---------------------------------------------------------------------------------
+-- Our buttons that sit on the minimap's edge (Minimap Button, Button Bag), at an angle in degrees
+-- that the player drags. Only our own frames are moved; Minimap is just anchored to.
+
+---@return boolean
+function Kit.MinimapIsSquare()
+    return GetMinimapShape ~= nil and GetMinimapShape() == "SQUARE"
+end
+
+---Puts `frame` just outside the minimap edge at `angle` degrees. On a square minimap the unit
+---vector is stretched by sqrt(2) and clamped, so the frame follows the square's edge.
+---@param frame Frame
+---@param angle number degrees
+function Kit.PlaceOnMinimapEdge(frame, angle)
+    local radians = math.rad(angle)
+    local radius = Minimap:GetWidth() / 2 + 5
+    local x, y = math.cos(radians), math.sin(radians)
+    if Kit.MinimapIsSquare() then
+        x = math.max(-1, math.min(1, x * 1.4142))
+        y = math.max(-1, math.min(1, y * 1.4142))
+    end
+    frame:ClearAllPoints()
+    frame:SetPoint("CENTER", Minimap, "CENTER", x * radius, y * radius)
+end
+
+---While dragging: the angle from the minimap's centre to the cursor, whole degrees in [0, 360). The
+---cursor position is in screen pixels, so it is divided by the minimap's effective scale first.
+---@return integer
+function Kit.MinimapCursorAngle()
+    local mx, my = Minimap:GetCenter()
+    local cx, cy = GetCursorPosition()
+    local scale = Minimap:GetEffectiveScale()
+    return math.floor(math.deg(math.atan2(cy / scale - my, cx / scale - mx)) % 360 + 0.5)
 end
 
 -- Options -----------------------------------------------------------------------------------------
@@ -480,18 +349,10 @@ end
 Kit.Options = {}
 
 -- The "Chat Messages" checkbox for a module that uses module:Print; its defaults need chat = true.
+---@param description string
+---@return table option
 function Kit.Options.Chat(description)
     return { key = "chat", name = L.CHAT_MESSAGES, description = description }
-end
-
--- A modifier key to hold; its default is one of shift, ctrl, alt, none.
-function Kit.Options.Key(key, name, description)
-    return { key = key, name = name, description = description, choices = {
-        { "shift", SHIFT_KEY or "Shift" },
-        { "ctrl", CTRL_KEY or "Ctrl" },
-        { "alt", ALT_KEY or "Alt" },
-        { "none", NONE or "None" },
-    } }
 end
 
 -- Colors ------------------------------------------------------------------------------------------
@@ -531,9 +392,11 @@ end
 -- (SetSearchText and the search bar's StartSearch, as a Shift click on a link does): Buy mode when
 -- SetSearchText refuses in the current one, the category filter cleared. Returns whether it searched:
 -- not while the house is closed or the item's name isn't loaded yet.
+---@param itemID integer
+---@return boolean searched
 function Kit.SearchAuctionHouse(itemID)
     local frame = _G.AuctionHouseFrame
-    local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
+    local name = C_Item.GetItemNameByID(itemID)
     local bar = frame and frame:IsShown() and frame.SearchBar
     if not (bar and Kit.IsText(name, true) and frame.SetSearchText and bar.StartSearch) then return false end
     if not frame:SetSearchText(name) then
@@ -550,9 +413,11 @@ function Kit.SearchAuctionHouse(itemID)
 end
 
 -- Whether Blizzard's auction house window is open.
+---@return boolean
 function Kit.AuctionHouseOpen()
     local frame = _G.AuctionHouseFrame
-    return frame ~= nil and frame:IsShown() and true or false
+    if not frame then return false end
+    return frame:IsShown() and true or false
 end
 
 Kit.ItemTooltip = {}
@@ -561,11 +426,17 @@ Kit.ItemTooltip = {}
 -- by an empty line before it, as the game sets apart its own sections. Host's post call marks each
 -- tooltip it is about to fill (Start); the first of our lines on it adds the gap.
 local gapDue = setmetatable({}, { __mode = "k" })
+---@param tooltip GameTooltip
 function Kit.ItemTooltip.Start(tooltip)
     if tooltip then gapDue[tooltip] = true end
 end
 
 -- align "right" (default): label left, text right. "inline": one line, label then text, in color.
+---@param tooltip GameTooltip
+---@param label string
+---@param text any
+---@param color? string|number[] a Kit.Colors name or { r, g, b }
+---@param align? "right"|"inline"
 function Kit.ItemTooltip.AddInfo(tooltip, label, text, color, align)
     if not tooltip or (tooltip.IsForbidden and tooltip:IsForbidden()) then return end
     text = tostring(text or "")
@@ -582,6 +453,8 @@ function Kit.ItemTooltip.AddInfo(tooltip, label, text, color, align)
 end
 
 -- The item ID of a tooltip's data, or nil.
+---@param data any
+---@return integer|nil
 function Kit.ItemTooltip.ItemID(data)
     local id = type(data) == "table" and data.id
     return Kit.IsNumber(id) and id or nil

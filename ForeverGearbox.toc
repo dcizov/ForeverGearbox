@@ -4,7 +4,7 @@
 ## Title-deDE: ForeverGearbox
 ## Notes-deDE: Kleine Werkzeuge für WoW Forever: Pläne zum Berufe leveln, Nachkaufen beim Händler, eine Beuteanzeige, Buff-Erinnerungen und mehr. Gebt /fgb ein, um alle zu sehen.
 ## Version: 0.4.0
-## OptionalDeps: Plumber, PetPet, MBB, QuiverCount, ForeverThreatPlate, SpeedyAutoLoot, RPGLootFeed, Crafteer, QuestieDB, Syndicator, Auctionator
+## OptionalDeps: Plumber, MBB, QuiverCount, ForeverThreatPlate, SpeedyAutoLoot, RPGLootFeed, Crafteer, QuestieDB, Syndicator, Auctionator, BetterTracker
 ## SavedVariables: ForeverGearboxDB
 ## SavedVariablesPerCharacter: ForeverGearboxCharDB
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
@@ -19,15 +19,17 @@ Locales\deDE.lua
 # Shared code
 Core\Core.lua
 Core\Kit.lua
+Core\Diagnostics.lua
 Core\Host.lua
 Core\Mover.lua
 Core\ItemMarks.lua
 Core\Flyout.lua
 Core\Chat.lua
 Core\Version.lua
-Core\Auctionator.lua
-Core\MapPin.lua
-Core\QuestieDB.lua
+# What other addons know, read only (each answers nil without its addon)
+Core\Integrations\Auctionator.lua
+Core\Integrations\MapPin.lua
+Core\Integrations\QuestieDB.lua
 
 # Data for Profession Leveling, made by tools/ from the game's tables
 Data\RecipeSources.lua
@@ -36,63 +38,69 @@ Data\AuctionHouses.lua
 # For DoT Kill Prediction
 Data\DotDurations.lua
 
-# Modules, by folder. The settings pages sort by title, so this order only matters where one file
-# uses another's: each comes after the file it uses (Stockpile before its window and Ammo Count,
-# LootFeedRows before LootFeed before LootHistory, Leveling before the other Leveling files).
+# Modules, one folder per settings page (module.category). The settings pages sort by title, so
+# this order only matters where one file uses another's: each comes after the file it uses
+# (BuffReminder before its buttons, Stockpile before its window and Ammo Count, LootFeedRows before
+# LootFeed before LootHistory, Leveling before the other Leveling files).
 
-Modules\Automation\AutoNeed.lua
-Modules\Automation\FastLoot.lua
-Modules\Automation\QuestLevelWatch.lua
-
-Modules\Character\Drawers.xml
-Modules\Character\Drawers.lua
-Modules\Character\DrawerEditor.lua
 Modules\Character\BuffReminder.lua
+Modules\Character\BuffReminderButtons.lua
 Modules\Character\Trinkets.lua
 Modules\Character\SpellRanks.lua
+Modules\Character\QuestLevelWatch.lua
+Modules\Character\PetFood.lua
 
 Modules\Chat\LeaveChannel.lua
 Modules\Chat\ChatFade.lua
 Modules\Chat\ChatInput.lua
 
+Modules\Combat\InterruptAlert.lua
+Modules\Combat\ExecuteIcon.lua
+Modules\Combat\ThreatPlates.lua
+Modules\Combat\FiveSecondRule.lua
+Modules\Combat\ManaCost.lua
+Modules\Combat\DotKill.lua
+
+Modules\Groups\AutoNeed.lua
+Modules\Groups\LootMethod.lua
+Modules\Groups\InstanceLimit.lua
+
+Modules\Interface\Drawers.xml
+Modules\Interface\Drawers.lua
+Modules\Interface\DrawerEditor.lua
 Modules\Interface\CastBar.lua
-Modules\Interface\InterruptAlert.lua
-Modules\Interface\ExecuteIcon.lua
 Modules\Interface\ErrorText.lua
 Modules\Interface\Performance.lua
 Modules\Interface\Troubleshoot.lua
 Modules\Interface\MinimapButton.lua
+Modules\Interface\ButtonBag.lua
 
-Modules\Items\ReagentCount.lua
+Modules\Items\FastLoot.lua
 Modules\Items\Stockpile.xml
 Modules\Items\Stockpile.lua
 Modules\Items\StockpileWindow.lua
 Modules\Items\LootFeedRows.lua
 Modules\Items\LootFeed.lua
 Modules\Items\LootHistory.lua
-Modules\Items\LootMethod.lua
 Modules\Items\AmmoCount.lua
 Modules\Items\Mailbox.lua
 
+Modules\Professions\ReagentCount.lua
 Modules\Professions\Leveling.lua
+Modules\Professions\LevelingPrices.lua
+Modules\Professions\LevelingRecipes.lua
 Modules\Professions\LevelingPlan.lua
+Modules\Professions\LevelingJob.lua
 Modules\Professions\LevelingTrip.lua
 Modules\Professions\LevelingAuction.lua
+Modules\Professions\LevelingText.lua
+Modules\Professions\LevelingRows.lua
 Modules\Professions\LevelingPanel.lua
 Modules\Professions\GatherSkill.lua
 Modules\Professions\ProfCooldowns.lua
 
-Modules\Map\ButtonBag.lua
-Modules\Map\InstanceLimit.lua
-
-Modules\Units\ThreatPlates.lua
-Modules\Units\PetFood.lua
-Modules\Units\FiveSecondRule.lua
-Modules\Units\ManaCost.lua
-Modules\Units\DotKill.lua
-
 # Settings pages in Blizzard's Options: after every module has registered
-Core\Settings.lua
-Core\OtherAddons.lua
-Core\SettingsPages.lua
-Core\SettingsText.xml
+Core\Settings\Settings.lua
+Core\Settings\OtherAddons.lua
+Core\Settings\SettingsPages.lua
+Core\Settings\SettingsText.xml

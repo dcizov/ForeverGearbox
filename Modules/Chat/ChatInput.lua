@@ -19,7 +19,6 @@ local module = ns.Register("ChatInput", L.CHATINPUT_DESC, {
     enabled = true,
     hideDelay = 0.5,
 })
-if not module then return end
 
 module.title = L.CHATINPUT_TITLE
 module.category = "chat"

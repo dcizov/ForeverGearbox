@@ -1,6 +1,6 @@
 -- Loot history window (/loot): everything Loot Feed saw you gain since you logged in, kept in
 -- LootFeed.lua's ns.LootHistory (this login only, never saved). Not a module of its own: it belongs to
--- Loot Feed (its action button opens it) and does nothing while ns.LootHistory is missing.
+-- Loot Feed (its action button opens it) and loads after LootFeed.lua, which makes ns.LootHistory.
 --
 -- Two tabs: Latest (each gain, newest first, with the time) and By Item (items added up, most
 -- first). A line over the list sums up gold, experience and items. Rows show the item's tooltip on
@@ -11,10 +11,8 @@
 local _, ns = ...
 local L = ns.L
 local History = ns.LootHistory
-local feedModule = ns.Module and ns.Module("ExtrasLootLog")
-if not (History and feedModule) then
-    return
-end
+local feedModule = ns.Module("ExtrasLootLog")
+assert(History and feedModule, "LootHistory.lua loads after LootFeed.lua (ForeverGearbox.toc)")
 
 local ROW_HEIGHT = 22
 local ICON_SIZE = ROW_HEIGHT - 4
@@ -81,18 +79,12 @@ local function initRow(row, data)
     if not row.icon then
         -- The client's ItemButton (slot art, quality border), scaled down to the row like a
         -- small loot slot; the row itself takes the mouse.
-        local ok, icon = pcall(CreateFrame, "ItemButton", nil, row)
-        if ok and icon and type(icon.icon) == "table" then
-            icon:SetScale(ICON_SIZE / ITEM_BUTTON_SIZE)
-            icon:SetPoint("LEFT", 4 * ITEM_BUTTON_SIZE / ICON_SIZE, 0)
-            icon:EnableMouse(false)
-            row.icon, row.iconTexture = icon, icon.icon
-        else
-            row.icon = row:CreateTexture(nil, "ARTWORK")
-            row.icon:SetSize(ICON_SIZE, ICON_SIZE)
-            row.icon:SetPoint("LEFT", 4, 0)
-            row.iconTexture = row.icon
-        end
+        -- (Blizzard_ItemButton/Shared/ItemButtonTemplate.xml)
+        local icon = CreateFrame("ItemButton", nil, row)
+        icon:SetScale(ICON_SIZE / ITEM_BUTTON_SIZE)
+        icon:SetPoint("LEFT", 4 * ITEM_BUTTON_SIZE / ICON_SIZE, 0)
+        icon:EnableMouse(false)
+        row.icon, row.iconTexture = icon, icon.icon
         row.when = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         row.when:SetPoint("RIGHT", -6, 0)
         row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -247,10 +239,8 @@ local function toggle()
     return true
 end
 
-History.Toggle = toggle   -- for Loot Feed's action button and the checks
-History.Rows = rows       -- for the checks
-History.SetView = function(value) view = value end
-History.SelectTab = function(id) if window then selectTab(id) end end -- for the checks
+History.SetToggle(toggle) -- for Loot Feed's rows and action button, and the Minimap Button
+ns.Test.LootHistory = { Rows = rows, SetView = function(value) view = value end }
 History.Watch(refresh)
 
 feedModule.actions = feedModule.actions or {}

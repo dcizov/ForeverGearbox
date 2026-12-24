@@ -9,9 +9,6 @@ local module = ns.Register("ExtrasErrorText", L.ERRORTEXT_DESC, {
     enabled = true,
     size = 22,
 })
-if not module then
-    return
-end
 
 module.title = L.ERRORTEXT_TITLE
 module.category = "interface"

@@ -18,7 +18,9 @@
 -- Optional priority mode groups listed trinkets into five per-slot priorities (1 is highest).
 -- A ready higher priority replaces a lower one after its active effect ends; equal priorities keep
 -- the ready one worn. Right-click a listed trinket in the menu to cycle its priority.
--- An optional post-combat delay holds rotation only, not the player's picks or place swaps.
+-- Optional post-combat and after-use delays hold rotation only, not the player's picks or place
+-- swaps. A long item cooldown is only a guess at when it was used; shared cooldowns can fool it.
+-- Matching a short buff or totem by time is also a guess, and not every effect can be detected.
 --
 -- Places come first, each owning its slot while it applies (the rotation leaves that slot alone):
 --   * Mounted (option `mount`; `mountPvP` also in battlegrounds and arenas): each slot's mount
@@ -40,13 +42,13 @@
 -- combat). Secure buttons: made, shown, hidden and moved only out of combat. The menu is plain
 -- buttons, so it opens in combat too.
 --
--- Events: BAG_UPDATE_COOLDOWN, BAG_UPDATE_DELAYED, PLAYER_EQUIPMENT_CHANGED, UNIT_AURA, the
+-- Events: BAG_UPDATE_COOLDOWN, BAG_UPDATE_DELAYED, PLAYER_EQUIPMENT_CHANGED, UNIT_AURA, PLAYER_TOTEM_UPDATE, the
 -- player's UNIT_SPELLCAST_STOP / _SUCCEEDED / _CHANNEL_STOP, PLAYER_REGEN_ENABLED,
 -- PLAYER_REGEN_DISABLED, PLAYER_MOUNT_DISPLAY_CHANGED, ZONE_CHANGED_NEW_AREA, PLAYER_ENTERING_WORLD, PLAYER_ALIVE,
 -- PLAYER_UNGHOST, coalesced to 0.2 s; a timer for when the next trinket gets ready, and a look again
 -- after 1 s while something out of combat is in the way; GLOBAL_MOUSE_DOWN and Escape
 -- (CloseSpecialWindows, hooked) close the menu.
--- Settings: rotation, priorityMode, rotationDelay, hover, mount, mountPvP, dawn, dawnSlot, chat,
+-- Settings: rotation, priorityMode, rotationDelay, useDelay, hover, mount, mountPvP, dawn, dawnSlot, chat,
 -- x, y, scale; per character: list13, list14, priorities13, priorities14, mount13, mount14, saved.
 local _, ns = ...
 local L = ns.L
@@ -58,6 +60,7 @@ local module = ns.Register("GearboxTrinkets", L.TRINKETS_DESC, {
     rotation = true,
     priorityMode = false,
     rotationDelay = 0,
+    useDelay = 0,
     hover = false,
     mount = true,
     mountPvP = true,
@@ -75,7 +78,6 @@ local module = ns.Register("GearboxTrinkets", L.TRINKETS_DESC, {
     y = -180,
     scale = 100,
 })
-if not module then return end
 
 module.title = L.TRINKETS_TITLE
 module.category = "character"
@@ -86,6 +88,8 @@ module.options = {
     { key = "rotation", name = L.TRINKETS_ROTATION, description = L.TRINKETS_ROTATION_DESC },
         { key = "priorityMode", name = L.TRINKETS_PRIORITY, description = L.TRINKETS_PRIORITY_DESC, requires = "rotation" },
         { key = "rotationDelay", name = L.TRINKETS_DELAY, description = L.TRINKETS_DELAY_DESC,
+            requires = "rotation", min = 0, max = 60, step = 1, format = L.SECONDS, zero = L.SLIDER_OFF },
+        { key = "useDelay", name = L.TRINKETS_USE_DELAY, description = L.TRINKETS_USE_DELAY_DESC,
             requires = "rotation", min = 0, max = 60, step = 1, format = L.SECONDS, zero = L.SLIDER_OFF },
     { key = "mount", name = L.TRINKETS_MOUNT, description = L.TRINKETS_MOUNT_DESC },
     { key = "mountPvP", name = L.TRINKETS_MOUNT_PVP, description = L.TRINKETS_MOUNT_PVP_DESC, requires = "mount" },
@@ -102,6 +106,8 @@ module.options = {
 local SLOTS = { 13, 14 } -- INVSLOT_TRINKET1, INVSLOT_TRINKET2
 local OTHER = { [13] = 14, [14] = 13 }
 local READY_WITHIN = 30 -- seconds: equipping starts a cooldown this long anyway
+local EFFECT_WINDOW = 180 -- bound guesses and unavailable data; exact spell auras still wait
+local EFFECT_GRACE = 1.5 -- a use's effect may appear after its cooldown starts
 local MAX_PRIORITY = 5
 local SIZE = Flyout.BUTTON -- the bar's buttons
 local BAR_GAP = 2 -- between them, the action bars' default padding
@@ -137,8 +143,9 @@ local function nameOf(id)
 end
 
 local function hasUse(id)
-    local _, spellID = C_Item.GetItemSpell(id)
-    return spellID ~= nil, spellID
+    local name, spellID = C_Item.GetItemSpell(id)
+    if not Kit.IsReadable(spellID) then return nil end
+    return spellID ~= nil, spellID, name
 end
 
 local function isTrinket(id)
@@ -154,13 +161,111 @@ local function remaining(id)
     return math.max(0, start + duration - GetTime())
 end
 
--- Whether the effect the trinket's Use gives is still on the player.
-local function effectUp(id)
-    local _, spellID = hasUse(id)
-    local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
-    if not (spellID and get) then return false end
-    local ok, aura = pcall(get, spellID)
-    return ok and aura ~= nil
+-- A long cooldown's start is only a possible use: a shared cooldown can look the same, and a
+-- use with a short cooldown may be missed. Never mistake the usual equip cooldown for a use.
+local function possibleUse(id)
+    local start, duration = C_Item.GetItemCooldown(id)
+    local now = GetTime()
+    if not (Kit.IsNumber(start) and Kit.IsNumber(duration)) then return nil end
+    if start <= 0 or duration <= READY_WITHIN or start > now or start + duration <= now then return nil end
+    return start
+end
+
+-- AuraData and totem fields may be secret even out of combat. An unknown value is not evidence
+-- that an effect ended; bound that uncertainty so rotation cannot remain blocked indefinitely.
+local unknownSince = {} -- item ID -> first unreadable effect check this enable
+
+local function uncertainEffect(id, usedAt)
+    local now = GetTime()
+    local since = unknownSince[id] or now
+    unknownSince[id] = since
+    local elapsed = now - (usedAt or since)
+    if elapsed < EFFECT_WINDOW then return "unknown", math.min(1, EFFECT_WINDOW - elapsed) end
+end
+
+local function effectState(id, usedAt)
+    local _, spellID, spellName = hasUse(id)
+    local age = usedAt and GetTime() - usedAt
+    local recent = age and age >= 0 and age < EFFECT_WINDOW
+    local unknown = false
+    local auras = C_UnitAuras
+    local get = auras and auras.GetPlayerAuraBySpellID
+    if Kit.IsNumber(spellID) and get then
+        local ok, aura = pcall(get, spellID)
+        if not ok or not Kit.IsReadable(aura) then
+            unknown = true
+        elseif aura ~= nil then
+            unknownSince[id] = nil
+            return "effect"
+        end
+    elseif not Kit.IsNumber(spellID) or not get then
+        unknown = true
+    end
+    if not recent then
+        if unknown then return uncertainEffect(id, usedAt) end
+        unknownSince[id] = nil
+        return nil
+    end
+    if age < EFFECT_GRACE then return "effect", EFFECT_GRACE - age end
+
+    local getBuff = auras and auras.GetBuffDataByIndex
+    if getBuff then
+        for i = 1, 40 do
+            local ok, aura = pcall(getBuff, "player", i)
+            if not ok or not Kit.IsReadable(aura) then unknown = true; break end
+            if aura == nil then break end
+            if type(aura) ~= "table" then unknown = true; break end
+            local name, auraID, source, duration, expires = aura.name, aura.spellId, aura.sourceUnit, aura.duration, aura.expirationTime
+            if not (Kit.IsReadable(name) and Kit.IsReadable(auraID) and Kit.IsReadable(source)
+                and Kit.IsReadable(duration) and Kit.IsReadable(expires)) then
+                unknown = true
+            else
+                if Kit.IsText(spellName, true) and name == spellName or Kit.IsNumber(spellID) and auraID == spellID then
+                    unknownSince[id] = nil
+                    return "effect", 1
+                end
+                if source == "player" and Kit.IsNumber(duration) and Kit.IsNumber(expires)
+                    and duration > 0 and duration <= 60 and math.abs(expires - duration - usedAt) <= 0.5 then
+                    unknownSince[id] = nil
+                    return "effect", 1
+                end
+            end
+        end
+    else
+        unknown = true
+    end
+
+    if GetNumTotemSlots and GetTotemInfo then
+        local ok, count = pcall(GetNumTotemSlots)
+        if not ok or not Kit.IsNumber(count) then
+            unknown = true
+        else
+            for i = 1, math.min(8, math.max(0, count)) do
+                local good, present, _, start, duration = pcall(GetTotemInfo, i)
+                if not good or not (Kit.IsReadable(present) and Kit.IsReadable(start) and Kit.IsReadable(duration)) then
+                    unknown = true
+                elseif present and Kit.IsNumber(start) and Kit.IsNumber(duration) and start > 0 and duration > 0
+                    and math.abs(start - usedAt) <= 3 and start + duration > GetTime() then
+                    unknownSince[id] = nil
+                    return "effect", 1
+                end
+            end
+        end
+    else
+        unknown = true
+    end
+    if unknown then return uncertainEffect(id, usedAt) end
+    unknownSince[id] = nil
+    return nil
+end
+
+local function trinketWait(id)
+    local usedAt = possibleUse(id)
+    if usedAt then
+        local delay = module.db.useDelay - (GetTime() - usedAt)
+        if delay > 0 then return "useDelay", delay end
+    end
+    return effectState(id, usedAt)
 end
 
 -- The trinkets in the bags: item IDs in bag order, each once, and a set of them.
@@ -279,6 +384,18 @@ local recheck = Kit.Timer(module) -- when the next trinket gets ready, or someth
 local delayCheck = Kit.Timer(module) -- rotation's post-combat delay, independent of other checks
 local combatEndedAt -- GetTime when combat last ended while this module was enabled
 local tick -- below: rotate and redraw
+local recheckAt
+
+-- Repeated bag or aura events must not keep pushing an already scheduled check into the future.
+local function checkAgain(seconds)
+    local due = GetTime() + seconds
+    if recheck:IsPending() and recheckAt and recheckAt <= due then return end
+    recheckAt = due
+    recheck:Start(seconds, function()
+        recheckAt = nil
+        tick()
+    end)
+end
 
 local function equip(slot, id)
     C_Item.EquipItemByName(id, slot)
@@ -291,7 +408,7 @@ local function choose(slot, id)
     elseif busy() then
         queued[slot] = id
         module:Print(L.TRINKETS_QUEUED:format(nameOf(id)))
-        if not InCombatLockdown() then recheck:Start(1, tick) end -- the cursor or a cast: soon
+        if not InCombatLockdown() then checkAgain(1) end -- the cursor or a cast: soon
     else
         queued[slot] = nil
         equip(slot, id)
@@ -308,8 +425,13 @@ local function pickPriority(slot, bags, taken)
     local limit
     if current then
         local use = hasUse(current)
+        if use == nil then return nil end
         local left = use and remaining(current)
-        if use and (not left or effectUp(current)) then return nil end
+        if use and not left then return nil end
+        if use then
+            local reason, wait = trinketWait(current)
+            if reason then return nil, wait end
+        end
         local spent = use and left > READY_WITHIN
         if not spent then
             if not pos then return nil end -- a ready, hand-worn trinket is still the player's
@@ -342,8 +464,11 @@ local function pick(slot, bags, taken)
     local limit -- only trinkets above this place on the list
     if wornID then
         local use = hasUse(wornID)
+        if use == nil then return nil end
         local left = use and remaining(wornID)
-        if use and left and left > READY_WITHIN and not effectUp(wornID) then
+        if use and left and left > READY_WITHIN then
+            local reason, wait = trinketWait(wornID)
+            if reason then return nil, wait end
             limit = nil -- spent: anything on the list
         elseif pos and not use then
             limit = pos -- a filler: gives way to a ready one above it
@@ -413,7 +538,7 @@ local function rotate()
     if busy() then
         -- Combat ends with PLAYER_REGEN_ENABLED; the cursor, targeting and death end with nothing we
         -- hear, so look again in a moment.
-        if not InCombatLockdown() then recheck:Start(1, tick) end
+        if not InCombatLockdown() then checkAgain(1) end
         return
     end
     local _, bags = bagTrinkets()
@@ -489,7 +614,7 @@ local function rotate()
             end
         end
     end
-    if nextCheck then recheck:Start(math.max(1, nextCheck + 0.1), tick) end
+    if nextCheck then checkAgain(math.max(1, nextCheck + 0.1)) end
 end
 
 tick = function()
@@ -497,9 +622,34 @@ tick = function()
     refresh()
 end
 
-local tickSoon = Kit.Coalesce(tick, 0.2, module)
+local tickSoon = Kit.Coalesce(module, 0.2, tick)
 
 -- The bar -----------------------------------------------------------------------------------------
+
+-- Status is computed for the hovered slot, not kept on the secure button. It explains a current
+-- hold, not a promise that another item is ready to swap in.
+local function rotationStatus(slot)
+    if not module.db.rotation or #listOf(slot) == 0 then return nil end
+    if InCombatLockdown() then return L.TRINKETS_WAIT_COMBAT end
+    if busy() then return L.TRINKETS_WAIT_BUSY end
+    if holdingTorch() then return L.TRINKETS_WAIT_TORCH end
+    if onMount() then return L.TRINKETS_WAIT_PLACE end
+    if combatEndedAt and GetTime() - combatEndedAt < module.db.rotationDelay then
+        return L.TRINKETS_WAIT_COMBAT_DELAY
+    end
+    local id = worn(slot)
+    if not id then return nil end
+    local use = hasUse(id)
+    if use == nil then return L.TRINKETS_WAIT_UNKNOWN end
+    if not use then return nil end
+    local left = remaining(id)
+    if not left then return L.TRINKETS_WAIT_UNKNOWN end
+    if not module.db.priorityMode and left <= READY_WITHIN then return nil end
+    local reason = trinketWait(id)
+    if reason == "useDelay" then return L.TRINKETS_WAIT_USE_DELAY end
+    if reason == "effect" then return L.TRINKETS_WAIT_EFFECT end
+    if reason == "unknown" then return L.TRINKETS_WAIT_UNKNOWN end
+end
 
 local openMenu, closeMenu, markSlots -- below
 
@@ -579,6 +729,8 @@ local function createBar()
             else
                 GameTooltip:SetText(L.TRINKETS_SLOT:format(i))
             end
+            local status = rotationStatus(self.slot)
+            if status then GameTooltip:AddLine(status, 0.8, 0.8, 0.8, true) end
             ns.Hint(GameTooltip, L.TRINKETS_HINT_SLOT)
             GameTooltip:Show()
         end)
@@ -826,7 +978,7 @@ module.OnEnable = function(self)
     end)
     for _, event in ipairs({ "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED",
         "PLAYER_MOUNT_DISPLAY_CHANGED", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD",
-        "PLAYER_ALIVE", "PLAYER_UNGHOST" }) do
+        "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_TOTEM_UPDATE" }) do
         if Kit.HasEvent(event) then self:On(event, tickSoon) end
     end
     self:On("PLAYER_REGEN_DISABLED", function()
@@ -855,6 +1007,8 @@ end
 
 module.OnDisable = function()
     wipe(queued)
+    wipe(unknownSince)
+    recheckAt = nil
     combatEndedAt = nil
     closeMenu()
     Kit.AfterCombat(function()

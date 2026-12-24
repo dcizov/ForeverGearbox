@@ -38,6 +38,9 @@
 -- dismiss, x/y/scale
 -- (Edit Mode position), and lastMain/lastOff/lastAura/lastAspect/lastImbue/lastArmor/lastBlessing/
 -- lastDemon (last choice, offered first next time).
+-- Files: this one decides what is missing (settings, the game's state, the rows to show) and shares it
+-- as ns.BuffReminder; BuffReminderButtons.lua draws the secure buttons, places them (Edit Mode) and
+-- turns the module on and off.
 -- Events: UNIT_AURA (player; group members while group buffs apply), UNIT_INVENTORY_CHANGED,
 -- UNIT_SPELLCAST_SUCCEEDED (player), UNIT_PET, UNIT_HEALTH (pet), READY_CHECK(_FINISHED), combat start/end,
 -- equipment/bag/zone/group/spell/mount/target/resting changes.
@@ -72,9 +75,6 @@ local module = ns.Register("ExtrasBuffReminder", L.BUFFREM_DESC, {
     lastBlessing = 0,
     lastDemon = 0,
 })
-if not module then
-    return
-end
 
 module.title = L.BUFFREM_TITLE
 module.category = "character"
@@ -244,22 +244,9 @@ local XP_FOODS = { 724, 733, 787, 1017, 1082, 2680, 2681, 2682, 2683, 2684, 2685
     287973, 287974 }
 
 local SOON_EVERY = 15 -- minimum seconds between re-checks while a buff counts down (not group range)
-local ICON = 40       -- an icon button's size
-local CELL = ICON + 4 -- the room each one takes across (the icon and the spell flyout's gap);
-                      -- what a button is for is in its tooltip, as on the action bars
--- The Edit Mode box: three buttons' room, whatever shows, so it never changes size; the buttons
--- line up on its centre.
-local BOX_W, BOX_H = 3 * CELL - 4, ICON
 
 local playerClass
 local dismissed = {}  -- row key -> GetTime() when the row may show again
-local anchor          -- insecure frame registered with Edit Mode; the holder mirrors its position
-local holder          -- secure parent of the rows, hidden by a state driver in combat
-local rows = {}       -- the secure buttons, one per thing missing, made on first use
-local samples = {}    -- the insecure previews on the anchor while Edit Mode is active
-local editing = false
-local timer = Kit.Timer(module)
-local refresh -- forward declaration, defined in the drawing section
 local aspectOn       -- player's own aspect (rank-1 ID) as last read out of combat, or nil
 local petDead = false -- the pet was seen dead and hasn't come back alive yet (Revive Pet, not Call Pet)
 local readyUntil = 0  -- GetTime() a ready check ends by: everything shows meanwhile, pulsing
@@ -336,9 +323,37 @@ local function holding(have, spells, stronger, mine)
     end
 end
 
+local function itemLevel(id)
+    local level = select(4, C_Item.GetItemInfo(id))
+    return Kit.IsNumber(level) and level or 0
+end
+
 -- Seconds left on an aura that runs out, nil for one that lasts.
 local function timeLeft(entry)
     if entry and entry.expires and entry.expires > 0 then return entry.expires - GetTime() end
+end
+
+-- A row for something running out: its minutes left (at least 1) in the corner and the title.
+local function withTimeLeft(row, seconds)
+    row.left = math.max(1, math.ceil(seconds / 60))
+    row.title = L.BUFFREM_LEFT:format(row.title, row.left)
+    return row
+end
+
+-- Of the carried, usable items that `fits` accepts, `last` if it is one, else the highest item
+-- level (ties: higher ID). Item level may be 0 until item info is cached; that only affects order.
+local function bestCarried(ids, fits, last)
+    local best, bestLevel
+    for _, id in ipairs(ids) do
+        if fits(id) and (C_Item.GetItemCount(id) or 0) > 0 and C_Item.IsUsableItem(id) ~= false then
+            if id == last then return id end
+            local level = itemLevel(id)
+            if not best or level > bestLevel or (level == bestLevel and id > best) then
+                best, bestLevel = id, level
+            end
+        end
+    end
+    return best
 end
 
 -- Weapons -------------------------------------------------------------------------------------------
@@ -353,28 +368,13 @@ local function weaponKind(slot)
     return SHARP[subclassID] and "sharp" or BLUNT[subclassID] and "blunt" or "other"
 end
 
-local function itemLevel(id)
-    local level = select(4, C_Item.GetItemInfo(id))
-    return Kit.IsNumber(level) and level or 0
-end
-
 -- Item to apply to the weapon in `slot`: the item last applied to that slot if still carried,
--- otherwise the highest item level usable item that fits (ties broken by higher item ID). Nil if
--- none is carried. Item level may be 0 until item info is cached; that only affects the order.
+-- otherwise the best carried one that fits (bestCarried). Nil if none is carried.
+local ITEM_IDS = {}
+for id in pairs(ITEMS) do ITEM_IDS[#ITEM_IDS + 1] = id end
 local function itemFor(slot, kind)
     local last = module.db[slot == MAINHAND and "lastMain" or "lastOff"]
-    local best, bestLevel
-    for id, fits in pairs(ITEMS) do
-        if (fits == "any" or fits == kind) and (C_Item.GetItemCount(id) or 0) > 0
-            and C_Item.IsUsableItem(id) ~= false then
-            if id == last then return id end
-            local level = itemLevel(id)
-            if not best or level > bestLevel or (level == bestLevel and id > best) then
-                best, bestLevel = id, level
-            end
-        end
-    end
-    return best
+    return bestCarried(ITEM_IDS, function(id) return ITEMS[id] == "any" or ITEMS[id] == kind end, last)
 end
 
 -- First known spell: `last` if the player still knows it, otherwise the first known in `list`.
@@ -385,8 +385,8 @@ local function firstKnown(list, last)
     end
 end
 
--- Weapon buff state for the slot: true when missing, seconds left when within the "soon"
--- threshold, otherwise false plus the seconds left (used to schedule the next check).
+-- Weapon buff state for the slot: whether it needs one (missing, or within the "soon" threshold),
+-- and the seconds left when it has one (to show, and to schedule the next check).
 -- GetWeaponEnchantInfo returns main hand values first and off hand values from position 5; the
 -- expiration is in milliseconds. Secret values are treated as "fine" to avoid false reminders.
 local function weaponNeed(slot)
@@ -396,11 +396,29 @@ local function weaponNeed(slot)
     else
         has, expires = select(5, GetWeaponEnchantInfo())
     end
-    if not Kit.IsReadable(has) or not Kit.IsReadable(expires) then return false end
-    if not has then return true end
+    if not Kit.IsReadable(has) or not Kit.IsReadable(expires) then return false, nil end
+    if not has then return true, nil end
     local left = Kit.IsNumber(expires) and expires / 1000 or math.huge
-    if left <= module.db.soon * 60 then return left end
-    return false, left
+    return left <= module.db.soon * 60, left
+end
+
+-- The row for one weapon slot whose buff is missing (left nil) or running out (seconds left):
+-- a Shaman's imbue on the main hand, else a carried item. Nil when there is nothing to put on:
+-- only actionable rows show.
+local function weaponRow(slot, kind, left)
+    local title = slot == MAINHAND and L.BUFFREM_MAINHAND or L.BUFFREM_OFFHAND
+    local row = { key = "weapon" .. slot, slot = slot, title = title, label = title }
+    if left then withTimeLeft(row, left) end
+    local imbue = playerClass == "SHAMAN" and slot == MAINHAND and firstKnown(IMBUES, module.db.lastImbue)
+    if imbue then
+        row.spell, row.icon, row.text = imbue, C_Spell.GetSpellTexture(imbue), spellName(imbue)
+        return row
+    end
+    local item = itemFor(slot, kind)
+    if not item then return nil end
+    row.item, row.icon = item, C_Item.GetItemIconByID(item)
+    row.text = C_Item.GetItemNameByID(item) or L.BUFFREM_ITEM
+    return row
 end
 
 -- Appends weapon rows to `list` and returns seconds until the earliest weapon buff crosses the
@@ -412,27 +430,9 @@ local function weaponRows(list)
         local kind = weaponKind(slot)
         if kind then
             local need, left = weaponNeed(slot)
-            if left then nextLook = math.min(nextLook, left - module.db.soon * 60) end
-            if need then
-                local row = { key = "weapon" .. slot, slot = slot,
-                    title = slot == MAINHAND and L.BUFFREM_MAINHAND or L.BUFFREM_OFFHAND }
-                row.label = row.title
-                if need ~= true then
-                    row.left = math.max(1, math.ceil(need / 60))
-                    row.title = L.BUFFREM_LEFT:format(row.title, row.left)
-                end
-                local imbue = playerClass == "SHAMAN" and slot == MAINHAND
-                    and firstKnown(IMBUES, module.db.lastImbue)
-                local item = not imbue and itemFor(slot, kind)
-                if imbue then
-                    row.spell, row.icon, row.text = imbue, C_Spell.GetSpellTexture(imbue), spellName(imbue)
-                elseif item then
-                    row.item, row.icon = item, C_Item.GetItemIconByID(item)
-                    row.text = C_Item.GetItemNameByID(item) or L.BUFFREM_ITEM
-                end
-                -- Show only actionable rows: no item or imbue available means no reminder.
-                if row.spell or row.item then list[#list + 1] = row end
-            end
+            if left and not need then nextLook = math.min(nextLook, left - module.db.soon * 60) end
+            local row = need and weaponRow(slot, kind, left)
+            if row then list[#list + 1] = row end
         end
     end
     return nextLook
@@ -452,19 +452,10 @@ end
 local foodKnown, foodBest = false, nil
 local function forgetFood() foodKnown = false end
 
+local function any() return true end
 local function xpFood()
-    if foodKnown then return foodBest end
-    local best, bestLevel
-    for _, id in ipairs(XP_FOODS) do
-        if (C_Item.GetItemCount(id) or 0) > 0 and C_Item.IsUsableItem(id) ~= false then
-            local level = itemLevel(id)
-            if not best or level > bestLevel or (level == bestLevel and id > best) then
-                best, bestLevel = id, level
-            end
-        end
-    end
-    foodKnown, foodBest = true, best
-    return best
+    if not foodKnown then foodKnown, foodBest = true, bestCarried(XP_FOODS, any) end
+    return foodBest
 end
 
 -- Not Well Fed; or (`xp`, while leveling) Well Fed from food without the experience bonus. While
@@ -511,10 +502,7 @@ local function sleepRow(list, have)
     local row = { key = "sleep", item = SLEEPING_BAG, icon = C_Item.GetItemIconByID(SLEEPING_BAG),
         title = name or L.BUFFREM_SLEEP, label = L.BUFFREM_SLEEP, text = L.BUFFREM_SLEEP_HINT,
         hint = L.BUFFREM_SLEEP_HINT }
-    if left then
-        row.left = math.max(1, math.ceil(left / 60))
-        row.title = L.BUFFREM_LEFT:format(row.title, row.left)
-    end
+    if left then withTimeLeft(row, left) end
     list[#list + 1] = row
     return math.huge
 end
@@ -536,9 +524,8 @@ local function classRows(list, have)
                     title = group.label or spellName(cast), label = group.short or group.label,
                     text = spellName(cast) }
                 if low then
-                    row.left = math.max(1, math.ceil(left / 60))
+                    withTimeLeft(row, left)
                     row.sweep = { on.expires - on.duration, on.duration }
-                    row.title = L.BUFFREM_LEFT:format(row.title, row.left)
                 end
                 list[#list + 1] = row
             end
@@ -749,279 +736,6 @@ local function wanted()
     return shown, nextLook
 end
 
--- Drawing ---------------------------------------------------------------------------------------------
-
--- The action bars' own frame art (Blizzard_ActionBar ActionButtonTemplate: slot, frame, pushed and
--- mouseover atlases), drawn on our button rather than inheriting the template, whose mixin acts as
--- an action slot. Without those atlases: the classic Quickslot frame.
-local function hasAtlas(name)
-    return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) ~= nil
-end
-
--- Builds a button's visuals (slot, icon, frame, red border, minutes). Shared by the
--- secure buttons and the insecure Edit Mode samples; runs out of combat.
-local function buildFace(frame)
-    local face = CreateFrame("Frame", nil, frame)
-    face:SetAllPoints(frame)
-    frame.face = face
-    local modern = hasAtlas("UI-HUD-ActionBar-IconFrame")
-    if modern then
-        face.slot = face:CreateTexture(nil, "BACKGROUND")
-        face.slot:SetAllPoints(frame)
-        face.slot:SetAtlas("UI-HUD-ActionBar-IconFrame-Background")
-    end
-    face.icon = face:CreateTexture(nil, "ARTWORK")
-    face.icon:SetPoint("TOPLEFT", 2, -2)
-    face.icon:SetPoint("BOTTOMRIGHT", -2, 2)
-    face.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    face.frame = face:CreateTexture(nil, "OVERLAY")
-    face.border = face:CreateTexture(nil, "OVERLAY", nil, 1)
-    face.highlight = face:CreateTexture(nil, "OVERLAY", nil, 2)
-    face.highlight:SetBlendMode("ADD")
-    face.highlight:Hide()
-    if modern then
-        -- The atlases are 46 x 45 for a 45 button: the same share of ours.
-        for _, t in ipairs({ face.frame, face.border, face.highlight }) do
-            t:SetPoint("TOPLEFT", frame, "TOPLEFT")
-            t:SetSize(ICON * 46 / 45, ICON)
-        end
-        face.frame:SetAtlas("UI-HUD-ActionBar-IconFrame")
-        face.border:SetAtlas("UI-HUD-ActionBar-IconFrame-Border")
-        face.highlight:SetAtlas("UI-HUD-ActionBar-IconFrame-Mouseover")
-    else
-        for _, t in ipairs({ face.frame, face.border, face.highlight }) do
-            t:SetPoint("CENTER", frame, "CENTER", 0, -1)
-            t:SetSize(ICON * 64 / 36, ICON * 64 / 36)
-        end
-        face.frame:SetTexture("Interface\\Buttons\\UI-Quickslot2")
-        face.border:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-        face.border:SetBlendMode("ADD")
-        face.highlight:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
-        face.highlight:SetAllPoints(face.icon)
-    end
-    face.border:SetVertexColor(unpack(Kit.Colors.red))
-    face.border:Hide()
-    -- A buff running out: the time it has left, as a clock sweep over the icon (no numbers: the
-    -- minutes are in the corner).
-    face.sweep = CreateFrame("Cooldown", nil, face, "CooldownFrameTemplate")
-    face.sweep:SetAllPoints(face.icon)
-    if face.sweep.SetHideCountdownNumbers then face.sweep:SetHideCountdownNumbers(true) end
-    if face.sweep.SetReverse then face.sweep:SetReverse(true) end
-    -- A ready check: the icon's mouseover glow pulses.
-    face.glow = face:CreateTexture(nil, "OVERLAY", nil, 3)
-    face.glow:SetAllPoints(face.highlight)
-    if modern then face.glow:SetAtlas("UI-HUD-ActionBar-IconFrame-Mouseover")
-    else face.glow:SetTexture("Interface\\Buttons\\ButtonHilight-Square"); face.glow:SetAllPoints(face.icon) end
-    face.glow:SetBlendMode("ADD")
-    face.glow:SetAlpha(0)
-    face.pulse = face:CreateAnimationGroup()
-    face.pulse:SetLooping("BOUNCE")
-    local fadeIn = face.pulse:CreateAnimation("Alpha")
-    fadeIn:SetTarget(face.glow)
-    fadeIn:SetFromAlpha(0)
-    fadeIn:SetToAlpha(1)
-    fadeIn:SetDuration(0.6)
-    face.left = face:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-    face.left:SetPoint("BOTTOMRIGHT", -3, 3)
-    frame:SetSize(ICON, ICON)
-end
-
--- Fills a button's visuals.
-local function drawFace(frame, row)
-    local face = frame.face
-    face.icon:SetTexture(row.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-    if row.left then face.left:SetText(L.BUFFREM_MINUTES:format(row.left))
-    elseif (row.count or 0) > 1 then face.left:SetText(row.count)
-    else face.left:SetText("") end
-    face.border:SetShown(row.warn == true)
-    if row.sweep then
-        face.sweep:SetCooldown(row.sweep[1], row.sweep[2])
-        face.sweep:Show()
-    else
-        face.sweep:Hide()
-    end
-    if row.pulse then
-        face.pulse:Play()
-    else
-        face.pulse:Stop()
-        face.glow:SetAlpha(0)
-    end
-end
-
-local function onEnter(self)
-    local row = self.row
-    if not row then return end
-    self.face.highlight:Show()
-    if GameTooltip:IsForbidden() then return end
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    if row.item then
-        GameTooltip:SetItemByID(row.item)
-    elseif row.spell then
-        GameTooltip:SetSpellByID(row.spell)
-    else
-        GameTooltip:AddLine(row.title or "")
-        GameTooltip:AddLine(row.text or "", 1, 1, 1, true)
-    end
-    -- What it's for, above what it puts on: "Main Hand: 2 min left", "Aspect of the Cheetah is on".
-    if row.item or row.spell then GameTooltip:AddLine(row.title or "", 1, 0.82, 0, true) end
-    if row.hint then GameTooltip:AddLine(row.hint, 1, 1, 1, true) end
-    if row.item or row.spell then ns.Hint(GameTooltip, L.BUFFREM_CLICK) end
-    ns.Hint(GameTooltip, L.BUFFREM_DISMISS_HINT:format(module.db.dismiss))
-    GameTooltip:Show()
-end
-
-local function onLeave(self)
-    self.face.highlight:Hide()
-    GameTooltip:Hide()
-end
-
--- PostClick handler (runs after the secure action). Right click dismisses the row on release;
--- left click on an item row remembers the item for that slot.
-local function onClick(self, button, down)
-    local row = self.row
-    if not row then return end
-    if button == "RightButton" then
-        if down then return end -- registered for both down and up; act once, on release
-        dismissed[row.key] = GetTime() + module.db.dismiss * 60
-        refresh()
-    elseif row.item and row.slot then
-        module.db[row.slot == MAINHAND and "lastMain" or "lastOff"] = row.item
-    end
-end
-
--- Returns secure row button i, creating it on first use (out of combat only).
-local function rowAt(i)
-    if rows[i] then return rows[i] end
-    local button = CreateFrame("Button", nil, holder, "SecureActionButtonTemplate")
-    -- Register both down and up: SecureActionButton_OnClick only acts on the
-    -- edge selected by the ActionButtonUseKeyDown CVar (down by default), so registering only "Up"
-    -- leaves the left click without an action.
-    button:RegisterForClicks("AnyUp", "AnyDown")
-    -- Right click resolves "*type2" before "type"; an empty string means no secure action, leaving
-    -- right click to PostClick's dismiss logic.
-    button:SetAttribute("*type2", "")
-    buildFace(button)
-    button:SetScript("OnEnter", onEnter)
-    button:SetScript("OnLeave", onLeave)
-    button:SetScript("PostClick", onClick)
-    rows[i] = button
-    return button
-end
-
--- Sets the secure action for a row (out of combat only): an item applied to its weapon slot via
--- "target-slot", or a spell cast by name (highest known rank). Nil row clears the action.
-local function setAction(button, row)
-    local item, spell = row and row.item, row and row.spell
-    button:SetAttribute("type", (item and "item") or (spell and "spell") or nil)
-    button:SetAttribute("item", item and ("item:" .. item) or nil)
-    button:SetAttribute("target-slot", item and row.slot or nil)
-    button:SetAttribute("spell", spell and spellName(spell) or nil)
-    button:SetAttribute("unit", row and row.unit or nil) -- a group member's buff: on them
-end
-
--- Positions the Edit Mode anchor and puts the secure holder at the same spot and scale (out of
--- combat only), both as Kit.EditMode places frames: the center at x, y from the screen's center,
--- in UIParent units whatever the scale. The holder gets the same numbers rather than an anchor to
--- the anchor: anchoring a secure frame to another frame makes that frame protected, and Edit Mode
--- cannot move protected frames. The buttons line up on the holder's center, so the row stays
--- centered on the box however many show.
-local function placeAnchor()
-    local scale, x, y = module.db.scale / 100, module.db.x, module.db.y
-    anchor:SetScale(scale)
-    Kit.EditMode.Place(anchor, x, y)
-    if holder and not InCombatLockdown() then
-        holder:SetScale(scale)
-        holder:ClearAllPoints()
-        holder:SetPoint("CENTER", UIParent, "CENTER", x / scale, y / scale)
-    end
-end
-
--- Where button i of n sits: in a row across the holder's (the box's) centre.
-local function cellX(i, n) return (i - (n + 1) / 2) * CELL end
-local CELL_Y = 0
-
--- Shows one button per entry of `list`, in order, and hides the rest.
-local function show(list)
-    if not holder then return end
-    local ready = readyUntil > GetTime()
-    for i, row in ipairs(list) do
-        row.pulse = ready
-        local button = rowAt(i)
-        button.row = row
-        setAction(button, row)
-        drawFace(button, row)
-        button:ClearAllPoints()
-        button:SetPoint("CENTER", holder, "CENTER", cellX(i, #list), CELL_Y)
-        button:Show()
-    end
-    for i = #list + 1, #rows do
-        rows[i].row = nil
-        setAction(rows[i], nil)
-        rows[i]:Hide()
-    end
-end
-
--- Re-evaluates and redraws out of combat; schedules a re-check while a weapon buff runs down.
-refresh = function()
-    timer:Cancel()
-    if not module.enabled or not holder then return end
-    if InCombatLockdown() then return end -- PLAYER_REGEN_ENABLED triggers a refresh afterwards
-    local list, nextLook = wanted()
-    if editing then list = {} end
-    show(list)
-    if nextLook < math.huge then timer:Start(math.max(1, nextLook), refresh) end
-end
-
-local refreshSoon = Kit.Coalesce(function() refresh() end, 0.2, module)
-
--- Edit Mode -----------------------------------------------------------------------------------------
-
--- Edit Mode toggle: three samples filling the box (an oil on the main hand, food, an aspect), and
--- the real buttons hidden while editing.
-local function onEditMode(active)
-    editing = active and true or false
-    local shown = {
-        { label = L.BUFFREM_MAINHAND, icon = C_Item.GetItemIconByID(20749) },
-        { label = L.BUFFREM_FOOD_SHORT, icon = C_Spell.GetSpellTexture(WELL_FED) },
-        { label = L.BUFFREM_ASPECT, icon = C_Spell.GetSpellTexture(13165) },
-    }
-    for i, row in ipairs(shown) do
-        local sample = samples[i]
-        if editing then
-            if not sample then
-                sample = CreateFrame("Frame", nil, anchor)
-                buildFace(sample)
-                samples[i] = sample
-            end
-            drawFace(sample, row)
-            sample:ClearAllPoints()
-            sample:SetPoint("CENTER", anchor, "CENTER", cellX(i, #shown), CELL_Y)
-            sample:Show()
-        elseif sample then
-            sample:Hide()
-        end
-    end
-    if editing then placeAnchor() end
-    refresh()
-end
-
--- Lifecycle -------------------------------------------------------------------------------------------
-
-local function createAnchor()
-    anchor = CreateFrame("Frame", nil, UIParent)
-    anchor:SetSize(BOX_W, BOX_H) -- three buttons' room
-end
-
--- Creates the secure holder (out of combat only). The state driver hides it in combat.
-local function createHolder()
-    holder = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
-    holder:SetSize(1, 1)
-    holder:SetFrameStrata("MEDIUM")
-    RegisterStateDriver(holder, "visibility", "[combat] hide; show")
-end
-
--- Maps localized spell names to the setting that remembers them (lastAura/lastAspect/lastImbue),
--- so onCast can record which aura, aspect or imbue was cast last.
 local remember = {}
 local function rememberCasts()
     wipe(remember)
@@ -1058,69 +772,42 @@ local function onCast(_, _, _, spellID)
     end
 end
 
-module.OnEnable = function(self)
+-- What BuffReminderButtons.lua uses ----------------------------------------------------------------
+
+local Needs = {}
+ns.BuffReminder = Needs
+
+Needs.SpellName = spellName
+Needs.Wanted = wanted
+Needs.HasPet = hasPet
+Needs.OnCast = onCast
+Needs.OnCombat = onCombat
+Needs.OnPetHealth = onPetHealth
+Needs.ForgetFood = forgetFood
+
+---Reads the player's class and the spells to remember; once per enable.
+function Needs.Start()
     playerClass = select(2, UnitClass("player"))
     rememberCasts()
-    -- The insecure anchor is created immediately for Edit Mode; the secure holder waits until out
-    -- of combat (for example after a /reload in combat).
-    if not anchor then createAnchor() end
-    placeAnchor()
-    Kit.AfterCombat(function()
-        if not module.enabled then return end
-        if not holder then createHolder() end
-        placeAnchor()
-        holder:Show()
-        refresh()
-    end)
-    Kit.EditMode.Register(self, anchor, L.BUFFREM_TITLE, placeAnchor, onEditMode)
-    self:OnUnit("UNIT_AURA", { "player" }, refreshSoon)
-    self:OnUnit("UNIT_INVENTORY_CHANGED", { "player" }, refreshSoon) -- fires when a weapon enchant is applied or expires
-    self:OnUnit("UNIT_SPELLCAST_SUCCEEDED", { "player" }, onCast)
-    self:On("PLAYER_REGEN_DISABLED", onCombat)
-    -- A ready check shows everything missing, pulsing, for as long as it runs.
-    self:On("READY_CHECK", function(_, _, seconds)
-        readyUntil = GetTime() + (Kit.IsNumber(seconds) and seconds > 0 and seconds or 35)
-        refresh()
-    end)
-    self:On("READY_CHECK_FINISHED", function()
-        readyUntil = 0
-        refreshSoon()
-    end)
-    if hasPet() then
-        self:OnUnit("UNIT_PET", { "player" }, refreshSoon)
-        self:OnUnit("UNIT_HEALTH", { "pet" }, onPetHealth)
-    end
-    if GROUP[playerClass] then
-        -- Group members' auras, while their buffs are looked at.
-        self:On("UNIT_AURA", function(_, unit)
-            if Kit.IsText(unit) and (unit:find("^party") or unit:find("^raid")) and IsInGroup() then refreshSoon() end
-        end)
-    end
     forgetFood()
-    self:On("BAG_UPDATE_DELAYED", forgetFood)
-    self:On("PLAYER_LEVEL_UP", forgetFood)
-    for _, event in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED",
-        "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE", "SPELLS_CHANGED",
-        "PLAYER_MOUNT_DISPLAY_CHANGED", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_TARGET_CHANGED",
-        "PLAYER_UPDATE_RESTING" }) do
-        self:On(event, refreshSoon)
-    end
 end
 
--- Clears secure actions and hides rows once out of combat (secure attributes cannot change in it).
-module.OnDisable = function()
-    timer:Cancel()
-    Kit.AfterCombat(function()
-        if module.enabled then return end
-        for _, row in ipairs(rows) do
-            row.row = nil
-            setAction(row, nil)
-            row:Hide()
-        end
-        for _, sample in ipairs(samples) do sample:Hide() end
-    end)
+---Whether the player's class has buffs to give the group (group members' auras matter).
+function Needs.GivesGroupBuffs() return GROUP[playerClass] ~= nil end
+
+---Right-click on a row: hidden for `dismiss` minutes (a ready check shows it anyway).
+function Needs.Dismiss(key) dismissed[key] = GetTime() + module.db.dismiss * 60 end
+
+---A ready check runs for `seconds` (35 when the event gives none): everything missing shows.
+function Needs.ReadyCheck(seconds)
+    readyUntil = GetTime() + (Kit.IsNumber(seconds) and seconds > 0 and seconds or 35)
+end
+function Needs.ReadyCheckEnded() readyUntil = 0 end
+function Needs.InReadyCheck() return readyUntil > GetTime() end
+
+---Left click on an item row put that item on its weapon: offer it first next time.
+function Needs.Used(row)
+    if row.item and row.slot then module.db[row.slot == MAINHAND and "lastMain" or "lastOff"] = row.item end
 end
 
-module.OnOptionChanged = function()
-    if module.enabled then refreshSoon() end
-end
+Needs.WELL_FED = WELL_FED

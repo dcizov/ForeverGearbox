@@ -22,19 +22,11 @@ local modules, byName = {}, {}
 local loaded = false -- saved variables assigned (ADDON_LOADED)
 local started = false -- PLAYER_LOGIN done
 
-local function report(err)
-    local handler = geterrorhandler and geterrorhandler()
-    if handler then handler(err) end
-end
-
 -- Calls one of a module's functions protected: its error is reported, the caller carries on.
 local function call(fn, ...)
     if type(fn) ~= "function" then return nil end
-    local ok, result = pcall(fn, ...)
-    if not ok then
-        report(result)
-        return nil
-    end
+    local ok, result = Kit.Call(fn, ...)
+    if not ok then return nil end
     return result
 end
 
@@ -95,7 +87,10 @@ local function newSettings(module)
 end
 
 -- The value a module's setting has saved, without its default (for imports and checks).
-function ns.SavedValue(module, key)
+---@param module GearboxModule
+---@param key string
+---@return any
+local function savedValue(module, key)
     return store(module, key)[key]
 end
 
@@ -125,19 +120,40 @@ local function addHandler(list, module, fn)
     return out
 end
 
-local function removeHandlers(list, module, fn)
+local function removeHandlers(list, module)
     local out = {}
     for i = 1, #(list or {}) do
         local entry = list[i]
-        if not (entry[1] == module and (fn == nil or entry[2] == fn)) then out[#out + 1] = entry end
+        if entry[1] ~= module then out[#out + 1] = entry end
     end
     return out
 end
 
+---A module made by ns.Register. Its methods are below; Host sets `enabled` and reads the rest.
+---@class GearboxModule
+---@field name string the module id
+---@field description string
+---@field defaults table
+---@field db table its settings: writes take only keys in `defaults`, of the default's type; reading another key gives nil
+---@field enabled boolean whether it is running now
+---@field title? string
+---@field category? string
+---@field options? table[]
+---@field notice? table[]
+---@field actions? table[]
+---@field colorRows? table[]
+---@field perCharacter? table<string, boolean> setting keys saved per character
+---@field OnEnable? fun(self: GearboxModule)
+---@field OnDisable? fun(self: GearboxModule)
+---@field OnOptionChanged? fun(self: GearboxModule, key: string, value: any)
+---@field IsAvailable? fun(self: GearboxModule): boolean
 local Module = {}
 Module.__index = Module
 
 -- fn(event, ...) for `event` while the module is on. Add from OnEnable.
+---@param event string
+---@param fn fun(event: string, ...)
+---@return boolean registered
 function Module:On(event, fn)
     if not self.enabled or not Kit.HasEvent(event) then return false end
     local list = addHandler(handlers[event], self, fn)
@@ -147,8 +163,13 @@ function Module:On(event, fn)
     return true
 end
 
--- A unit event for one or two units: fn(event, unit, ...).
+-- A unit event for one or two units: fn(event, unit, ...). units is a list, even for one unit.
+---@param event string
+---@param units string[] one or two unit tokens, e.g. { "player" } or { "player", "pet" }
+---@param fn fun(event: string, unit: string, ...)
+---@return boolean registered
 function Module:OnUnit(event, units, fn)
+    assert(type(units) == "table" and units[1], "module:OnUnit(event, { unit, unit2 }, fn)")
     if not self.enabled or not Kit.HasEvent(event) then return false end
     local key = event .. "|" .. units[1] .. "|" .. (units[2] or "")
     local frame = unitFrames[key]
@@ -169,13 +190,6 @@ function Module:OnUnit(event, units, fn)
     if #frame.list == 0 then frame:RegisterUnitEvent(event, units[1], units[2]) end
     frame.list = list
     return true
-end
-
-function Module:Off(event, fn)
-    if handlers[event] then
-        handlers[event] = removeHandlers(handlers[event], self, fn)
-        if #handlers[event] == 0 then dispatcher:UnregisterEvent(event) end
-    end
 end
 
 local function offAll(module)
@@ -224,6 +238,9 @@ end
 
 -- module:Hook("GlobalFunction", fn) or module:Hook(object, "Method", fn). Does nothing when the
 -- function isn't on this client.
+---@param target string|table a global function's name, or an object
+---@param method string|function the object's method name, or fn for a global
+---@param fn? function
 function Module:Hook(target, method, fn)
     if type(target) == "string" then
         target, method, fn = _G, target, method
@@ -238,6 +255,9 @@ function Module:Hook(target, method, fn)
     end)
 end
 
+---@param frame Frame
+---@param script string
+---@param fn function
 function Module:HookScript(frame, script, fn)
     if not frame then return end
     hookOnce(self, frame, "script:" .. script, fn, function(hook)
@@ -268,6 +288,8 @@ if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and
 end
 
 -- fn(tooltip, data) after the game fills in a tooltip of `kind` (Enum.TooltipDataType).
+---@param kind integer Enum.TooltipDataType
+---@param fn fun(tooltip: GameTooltip, data: table)
 function Module:TooltipPostCall(kind, fn)
     if not (TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and kind) then return end
     hookOnce(self, TooltipDataProcessor, kind, fn, function(hook)
@@ -277,6 +299,7 @@ function Module:TooltipPostCall(kind, fn)
 end
 
 -- fn(tooltip, data) on every item tooltip, while the module is on.
+---@param fn fun(tooltip: GameTooltip, data: table)
 function Module:OnItemInfo(fn)
     if Enum and Enum.TooltipDataType then
         self:TooltipPostCall(Enum.TooltipDataType.Item, fn)
@@ -284,6 +307,7 @@ function Module:OnItemInfo(fn)
 end
 
 -- A chat line the module shows by itself, unless the player turned its Chat Messages off.
+---@param message string
 function Module:Print(message)
     if self.db.chat ~= false then
         DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99" .. (self.title or self.name) .. ":|r " .. message)
@@ -293,8 +317,12 @@ end
 -- Registering -------------------------------------------------------------------------------------
 
 -- Makes a module while its file loads. `defaults` holds its settings; `enabled` is false unless
--- given. Returns the module; never nil (the modules still check, from their plugin days). One
+-- given. Returns the module, never nil: a bad or reused name is an error here. One
 -- registered after PLAYER_LOGIN isn't started by itself, nor on the Settings pages.
+---@param name string the module id: a saved-data key, never renamed
+---@param description string
+---@param defaults table its settings and their defaults; `enabled` is false unless given
+---@return GearboxModule
 function ns.Register(name, description, defaults)
     assert(type(name) == "string" and not byName[name], "ns.Register: a new module name")
     local own = copy(defaults)
@@ -311,24 +339,73 @@ function ns.Register(name, description, defaults)
     return module
 end
 
+---@return GearboxModule[]
 function ns.Modules()
     return modules
 end
 
+---@param name string
+---@return GearboxModule|nil
 function ns.Module(name)
     return byName[name]
 end
 
 -- Other addons ------------------------------------------------------------------------------------
 
+local resync -- defined under "On and off"
+
+-- Who does a job another addon also does: the player's choice. A module's notice about another
+-- addon (`addon`, `waits`) is also a "Leave This to <addon>" checkbox on the module, listed while
+-- that notice applies (Core/Settings/Settings.lua). Checked, the module waits; unchecked, it does
+-- the job too. Unset, it keeps what the notice says: an addon it `waits` for gets the job, one it
+-- only overlaps doesn't. Saved account-wide in ForeverGearboxDB.leaveTo["<module>@<addon>"].
+-- A notice with `choice = false` is only a note (no checkbox; the module runs).
+--   ns.LeftTo(module, addon)            whether the job is left to that addon
+--   ns.SetLeftTo(module, addon, on)     sets it and restarts the module
+
+local function leaveDefault(module, addon)
+    for _, notice in ipairs(type(module.notice) == "table" and module.notice or {}) do
+        if type(notice) == "table" and notice.addon == addon then return notice.waits == true end
+    end
+    return false
+end
+ns.LeaveDefault = leaveDefault
+
+---@param module GearboxModule
+---@param addon string
+---@return boolean
+function ns.LeftTo(module, addon)
+    local saved = ns.DB().leaveTo[module.name .. "@" .. addon]
+    if saved == nil then return leaveDefault(module, addon) end
+    return saved == true
+end
+
+---@param module GearboxModule
+---@param addon string
+---@param on boolean
+function ns.SetLeftTo(module, addon, on)
+    on = on and true or false
+    local key = module.name .. "@" .. addon
+    if on == leaveDefault(module, addon) then
+        ns.DB().leaveTo[key] = nil
+    else
+        ns.DB().leaveTo[key] = on
+    end
+    resync(module)
+end
+
 -- Whether another addon does this module's job now and the player left it to that addon: a notice
 -- the module overlaps with (not one it `waits` for: ns.Replaces and the module's own checks handle
 -- those).
+---@param module GearboxModule
+---@return boolean
 function ns.TakenOver(module)
     for _, notice in ipairs(type(module.notice) == "table" and module.notice or {}) do
         if type(notice) == "table" and notice.addon and not notice.waits and notice.choice ~= false
             and ns.LeftTo(module, notice.addon) then
-            local ok, applies = pcall(notice.shown or function() return true end)
+            -- A shown() that errors is reported once and counts as not applying: the module keeps running.
+            local ok, applies = true, true
+            if notice.shown then ok, applies = Kit.CallOnce(notice.shown) end
             if ok and applies then return true end
         end
     end
@@ -355,6 +432,7 @@ local function stop(module)
     if not module.enabled then return end
     -- Off first: OnDisable's own refreshes must already see the module as off.
     module.enabled = false
+    module._stops = (module._stops or 0) + 1 -- Kit.After's calls from before this stop don't run
     call(module.OnDisable, module)
     offAll(module)
     for _, timer in ipairs(module._timers or {}) do timer:Cancel() end
@@ -362,6 +440,8 @@ local function stop(module)
 end
 
 -- What the Kit made for a module (marks, map layers, Edit Mode boxes) to undo when it turns off.
+---@param module GearboxModule
+---@param fn function
 function ns.OnModuleStop(module, fn)
     module._cleanup = module._cleanup or {}
     module._cleanup[#module._cleanup + 1] = fn
@@ -377,7 +457,8 @@ end
 
 -- Stops a module and starts it again if it is still wanted (a choice of who does its job changed).
 -- After combat, as a module starting or stopping may touch protected frames.
-function ns.Resync(module)
+---@param module GearboxModule
+resync = function(module)
     if not started or byName[module.name] ~= module then return end
     Kit.AfterCombat(function()
         stop(module)
@@ -386,6 +467,8 @@ function ns.Resync(module)
 end
 
 -- Turns a module on or off for good (the Settings page's checkbox).
+---@param module GearboxModule
+---@param on boolean
 function ns.SetEnabled(module, on)
     on = on and true or false
     if on == module.defaults.enabled then
@@ -397,6 +480,9 @@ function ns.SetEnabled(module, on)
 end
 
 -- Changes one setting as the Settings page does, and tells the module.
+---@param module GearboxModule
+---@param key string
+---@param value any
 function ns.SetOption(module, key, value)
     module.db[key] = value
     if module.enabled and module.OnOptionChanged then
@@ -409,7 +495,7 @@ end
 local function checkSaved(module)
     for _, option in ipairs(module.options or {}) do
         local key = option.key
-        local value = key and ns.SavedValue(module, key)
+        local value = key and savedValue(module, key)
         if value ~= nil then
             if option.choices then
                 local ok = false
@@ -430,7 +516,9 @@ end
 
 -- For the offline tests (tests/stubs/host.lua) only: deliver an event to the modules' handlers as
 -- the game would (unit filters aside), and turn one module off at once.
-ns.HostTest = {
+ns.Test.Host = {
+    SavedValue = savedValue,
+    CheckSaved = checkSaved,
     Dispatch = function(event, ...)
         for _, entry in ipairs(handlers[event] or {}) do
             if entry[1].enabled then call(entry[2], event, ...) end
@@ -460,7 +548,7 @@ loader:SetScript("OnEvent", function(self, event, name)
         for moduleName, values in pairs(pending) do
             local module = byName[moduleName]
             for key, value in pairs(values) do
-                if ns.SavedValue(module, key) == nil then store(module, key)[key] = value end
+                if savedValue(module, key) == nil then store(module, key)[key] = value end
             end
         end
         pending = {}

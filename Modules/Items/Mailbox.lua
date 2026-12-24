@@ -35,9 +35,6 @@ local module = ns.Register("ExtrasMailbox", L.MAIL_DESC, {
     keepRecipient = true,
     autoGold = false,
 })
-if not module then
-    return
-end
 
 module.title = L.MAIL_TITLE
 module.category = "items"
@@ -143,7 +140,7 @@ end
 local stepGold
 stepGold = function()
     if not (taking and mailOpen and module.enabled) then return stopGold() end
-    local pending = C_Mail and C_Mail.IsCommandPending and C_Mail.IsCommandPending()
+    local pending = C_Mail.IsCommandPending()
     if pending or (sentAt and GetTime() - sentAt < REPLY_WAIT) then
         return timer:Start(STEP, stepGold)
     end
@@ -283,7 +280,7 @@ end
 local function onOpenAllStopped()
     updateControls()
     if not (module.db.bagsFull and mailOpen) or warnedFull then return end
-    local free = C_Container.CalculateTotalNumberOfFreeBagSlots and C_Container.CalculateTotalNumberOfFreeBagSlots()
+    local free = C_Container.CalculateTotalNumberOfFreeBagSlots()
     local money, items = inbox()
     if free == 0 and items > 0 then
         warnedFull = true

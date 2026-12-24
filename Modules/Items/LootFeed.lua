@@ -17,6 +17,7 @@ local _, ns = ...
 local L = ns.L
 local Kit = ns.Kit
 local Rows = ns.LootFeedRows
+assert(Rows, "LootFeed.lua loads after LootFeedRows.lua (ForeverGearbox.toc)")
 
 local module = ns.Register("ExtrasLootLog", L.LOOTFEED_DESC, {
     enabled = true,
@@ -49,9 +50,6 @@ local module = ns.Register("ExtrasLootLog", L.LOOTFEED_DESC, {
     y = 0,
     scale = 100,
 })
-if not module then
-    return
-end
 
 module.title = L.LOOTFEED_TITLE
 module.category = "items"
@@ -225,7 +223,7 @@ end
 
 -- Whether the item's tooltip says it starts a quest (ITEM_STARTS_QUEST), from the tooltip data.
 local function startsQuest(link)
-    local data = C_TooltipInfo and C_TooltipInfo.GetHyperlink and C_TooltipInfo.GetHyperlink(link)
+    local data = C_TooltipInfo.GetHyperlink(link)
     if type(data) ~= "table" or type(data.lines) ~= "table" or not ITEM_STARTS_QUEST then return false end
     for _, line in ipairs(data.lines) do
         if line.leftText == ITEM_STARTS_QUEST then return true end
@@ -246,13 +244,19 @@ function History.Add(record)
     if #list > MAX_RECORDS then table.remove(list, 1) end
     if record.kind == "money" then History.money = History.money + record.count end
     if record.kind == "xp" then History.xp = History.xp + record.count end
-    for _, fn in ipairs(History.listeners) do
-        local ok, err = pcall(fn, record)
-        if not ok then geterrorhandler()(err) end
-    end
+    for _, fn in ipairs(History.listeners) do Kit.Call(fn, record) end
 end
 function History.Watch(fn)
     History.listeners[#History.listeners + 1] = fn
+end
+-- The /loot window's toggle, which LootHistory.lua hands over once its window code has loaded.
+-- Callers ask CanToggle and call Toggle; neither looks into this table for a field another file set.
+local openWindow
+function History.SetToggle(fn) openWindow = fn end
+function History.CanToggle() return openWindow ~= nil end
+function History.Toggle()
+    if openWindow then return openWindow() end
+    return false
 end
 
 local function onItem(_, text, who)
@@ -262,7 +266,7 @@ local function onItem(_, text, who)
     if not link then return end -- someone else's loot: it stays in chat
     local id = tonumber(link:match("item:(%d+)"))
     if not id then return end
-    local quality = C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(link)
+    local quality = C_Item.GetItemQualityByID(link)
     if not Kit.IsNumber(quality) then quality = qualityFromLink(link) end -- not cached yet
     if not Kit.IsNumber(quality) then quality = nil end
     History.Add({ kind = "item", id = id, link = link, name = link:match("%[(.-)%]") or link,
@@ -305,7 +309,7 @@ local function onCurrency(_, currencyID, _, change)
     if not module.db.currency or not (Kit.IsNumber(currencyID) and Kit.IsNumber(change)) or change <= 0 then return end
     local info = C_CurrencyInfo.GetCurrencyInfo(currencyID)
     if not info then return end
-    local link = C_CurrencyInfo.GetCurrencyLink and C_CurrencyInfo.GetCurrencyLink(currencyID, change)
+    local link = C_CurrencyInfo.GetCurrencyLink(currencyID, change)
     feed.Add({ kind = "currency", key = "currency:" .. currencyID, id = currencyID, link = link, count = change,
         name = info.name, icon = info.iconFileID, color = Rows.QualityColor(info.quality or 1), quality = info.quality,
         sub = function()
@@ -385,7 +389,7 @@ local function onSkill(_, text)
     local args = readSkill(text)
     local skill, rank = args and args[1], args and tonumber(args[2])
     if not (skill and rank) then return end
-    local icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(skill)
+    local icon = C_Spell.GetSpellTexture(skill)
     feed.Add({ kind = "skill", key = "skill:" .. skill, replace = true, count = rank, name = skill,
         icon = icon or SKILL, color = SKILL_COLOR, nameColor = Rows.WHITE,
         sub = function() return L.LOOTFEED_SKILL_LINE:format(rank) end })

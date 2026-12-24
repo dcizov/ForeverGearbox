@@ -11,9 +11,6 @@ local L = ns.L
 local module = ns.Register("ExtrasLeaveChannel", L.LEAVECHAN_DESC, {
     enabled = true,
 })
-if not module then
-    return
-end
 
 module.title = L.LEAVECHAN_TITLE
 module.category = "chat"
@@ -69,7 +66,7 @@ local function addToMenu()
             frame:Disable()
             -- No capture for this menu: the target arrives via the ShowChatChannelContextMenu hook,
             -- which runs after the menu is built. Start disabled and re-check on the next frame.
-            C_Timer.After(0, function()
+            ns.Kit.After(module, 0, function()
                 if frame:IsVisible() and canLeave() then
                     frame.fontString:SetTextColor(1, 0.282, 0)
                     frame:Enable()

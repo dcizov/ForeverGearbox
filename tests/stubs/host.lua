@@ -4,14 +4,13 @@
 -- Section 1 fakes what the game gives that game.lua doesn't: the Settings API (recorded in
 -- SETTINGS so checks can read the pages), EventRegistry, TooltipDataProcessor.
 -- Section 3 (wrapKit, hostReady) runs from run.lua while the addon loads: it records what modules
--- hand the Kit (Edit Mode frames, item marks, map layers, tooltip lines) and gives the checks
+-- hand the Kit (Edit Mode frames, item marks, tooltip lines) and gives the checks
 -- their helpers (GB.modules, fire, enable, disable, opened).
 --
 -- Limits, compared with the game:
 --   - fire() delivers to every handler of an event; OnUnit's unit filter isn't applied.
 --   - Item marks: WALKS[module] holds each set's test as fn(icon, link, place), setting icon._mark;
 --     the bag and merchant hooks in Core/ItemMarks.lua aren't driven.
---   - Map layers: MAPPINS(mapID) runs every shown layer's fill; Core/MapLayer.lua's pins aren't.
 --   - Edit Mode: EDITREG[module] = { frame, apply, sample }; no boxes are dragged.
 --   - Tooltips: TOOLTIPBY[module] is the function the module gave OnItemInfo; checks call it.
 
@@ -65,6 +64,8 @@ Settings = {
 function CreateSettingsListSectionHeaderInitializer(name, tooltip) return initializer("header", { name = name, tooltip = tooltip }) end
 function CreateSettingsButtonInitializer(name, buttonText, click, tooltip) return initializer("button", { name = name, buttonText = buttonText, click = click, tooltip = tooltip }) end
 MinimalSliderWithSteppersMixin = { Label = { Right = 2 }, Event = { OnValueChanged = 1, OnInteractStart = 2, OnInteractEnd = 3 } }
+-- Blizzard_SharedXML/Shared/Slider/MinimalSlider.lua: a formatter for one of the slider's labels.
+function CreateMinimalSliderFormatter(label, fn) return { label = label, fn = fn } end
 EventRegistry = { callbacks = {} }
 function EventRegistry:RegisterCallback(event, fn) self.callbacks[event] = self.callbacks[event] or {}; table.insert(self.callbacks[event], fn) end
 function EventRegistry:TriggerEvent(event, ...) for _, fn in ipairs(self.callbacks[event] or {}) do fn(...) end end
@@ -75,10 +76,9 @@ SlashCmdList = SlashCmdList or {}
 -- 3. Glue -----------------------------------------------------------------------------------------
 
 GB = { modules = {}, order = {} }
-EDITREG, WALKS, TOOLTIPBY, MAPLAYERS = {}, {}, {}, {}
+EDITREG, WALKS, TOOLTIPBY = {}, {}, {}
 walkFn = nil -- the last item-mark test made
 opened = nil -- the module name ns.OpenSettings was last called with (true for the addon's page)
-KEYDOWN = nil -- the Skip Key held: "shift", "ctrl" or "alt"
 
 -- Called by run.lua once Core/ is loaded and before any module file: records what modules give
 -- the Kit, then calls the real one.
@@ -90,30 +90,18 @@ function wrapKit()
     return register(m, frame, label, apply, onChange)
   end
   local newMarks = Kit.NewItemMarks
-  Kit.NewItemMarks = function(test, m, look)
+  Kit.NewItemMarks = function(m, test, look)
     local fn = function(icon, link, where) icon._mark = test(link, where) and true or false end
     WALKS[m.name] = WALKS[m.name] or {}
     table.insert(WALKS[m.name], fn)
     walkFn = fn
-    return newMarks(test, m, look)
-  end
-  local newLayer = Kit.NewMapLayer
-  Kit.NewMapLayer = function(fill, m, filter)
-    local rec = { fill = fill, module = m, filter = filter, on = false }
-    table.insert(MAPLAYERS, rec)
-    local layer = newLayer(fill, m, filter)
-    return {
-      Enable = function() rec.on = true; return layer.Enable() end,
-      Disable = function() rec.on = false; return layer.Disable() end,
-      Refresh = function() return layer.Refresh() end,
-    }
+    return newMarks(m, test, look)
   end
   local addInfo = Kit.ItemTooltip.AddInfo
   Kit.ItemTooltip.AddInfo = function(tooltip, label, text, ...)
     note("TOOLTIP " .. tostring(label) .. ": " .. tostring(text))
     return addInfo(tooltip, label, text, ...)
   end
-  Kit.IsKeyDown = function(key) return key ~= nil and key ~= "none" and KEYDOWN == key end
   GB.ItemTooltip = Kit.ItemTooltip
 end
 
@@ -129,7 +117,7 @@ function hostReady()
       end
     end
   end
-  realOpenSettings = realOpenSettings or ns.OpenSettings -- checks/host.lua tests the real one
+  realOpenSettings = realOpenSettings or ns.OpenSettings -- checks/core/host.lua tests the real one
   ns.OpenSettings = function(name) opened = name or true; return true end
 end
 
@@ -140,20 +128,8 @@ function GB.NewModule(name, desc, defaults)
   return m
 end
 
--- The icons every shown layer puts on a map: { x, y, icon = info }.
-function MAPPINS(mapID)
-  local pins = {}
-  for _, rec in ipairs(MAPLAYERS) do
-    local shown = rec.on and rec.module.enabled and not (rec.filter and rec.module.db[rec.filter.key] == false)
-    if shown then
-      rec.fill(mapID, function(x, y, info) pins[#pins + 1] = { x = x, y = y, icon = info } end)
-    end
-  end
-  return pins
-end
-
 -- A module turned on (OnEnable runs again even when it already is, as checks expect) and off
 -- (Host drops its handlers, timers and Kit leftovers). fire() is an event as the game sends it.
 function enable(m) m.enabled = true; if m.OnEnable then m:OnEnable() end end
-function disable(m) ns.HostTest.Stop(m) end
-function fire(e, ...) ns.HostTest.Dispatch(e, ...) end
+function disable(m) ns.Test.Host.Stop(m) end
+function fire(e, ...) ns.Test.Host.Dispatch(e, ...) end

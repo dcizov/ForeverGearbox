@@ -5,24 +5,110 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Requirements
 
-| ID | Requirement | Where |
-|----|-------------|-------|
-| R1 | Works with no other addon installed; Auctionator, QuestieDB, Questie and Syndicator only add to it | Core/Auctionator.lua, Core/QuestieDB.lua |
-| R2 | Each feature is a module that can be turned on and off without a reload; settings saved per account (some per character) | Core/Host.lua |
-| R3 | Settings in Blizzard's Options window: first page, a page per group, Other Addons page last | Core/Settings.lua, Core/SettingsPages.lua |
-| R4 | Every visible text in `Locales/`, English complete, German translated (Ihr/Euch) | Locales/ |
-| R5 | No warnings in game about another addon's overlapping feature; a module waits only where both running would break things, and the player can choose who does the job | ns.Replaces, ns.LeftTo |
-| R6 | No code, data or art from other addons, and no mention of where an idea came from | everywhere |
-| R7 | Taint-safe: no writes to Blizzard frames or tables, protected frames changed only out of combat, no combat log | everywhere |
-| R8 | Players with the addon tell each other when a newer version is out (guild, group, whispers), once per session | Core/Version.lua |
-| R9 | Profession Leveling plans the cheapest or fastest route to a skill and a trip to trainer, merchants and auction house with the map pin moved stop by stop | Modules/Professions/ |
-| R10 | Stockpile buys exactly what is missing at merchants within a spending limit; Ammo Count refills through it | Modules/Items/Stockpile*.lua, AmmoCount.lua |
-| R11 | Instant Loot takes only what fits and leaves group-roll items; Loot Feed shows loot, money, currency, reputation, experience and skill-ups with a session history | Modules/Automation/FastLoot.lua, Modules/Items/LootFeed*.lua |
-| R12 | Our frames are placed in Edit Mode; positions saved in our own data | Core/Mover.lua |
-| R13 | Trinkets: use from a bar, swap from a menu (queued while the game refuses), a per-slot priority rotation out of combat | Modules/Character/Trinkets.lua |
-| R14 | Best Spell Rank: a newly learned higher rank replaces lower ranks on the action bars, out of combat; ranks kept on purpose stay | Modules/Character/SpellRanks.lua |
+| ID  | Requirement                                                                                                                                                          | Where                                                              |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| R1  | Works with no other addon installed; Auctionator, QuestieDB, Questie and Syndicator only add to it                                                                   | Core/Integrations/Auctionator.lua, Core/Integrations/QuestieDB.lua |
+| R2  | Each feature is a module that can be turned on and off without a reload; settings saved per account (some per character)                                             | Core/Host.lua                                                      |
+| R3  | Settings in Blizzard's Options window: first page, a page per group, Other Addons page last                                                                          | Core/Settings/Settings.lua, Core/Settings/SettingsPages.lua        |
+| R4  | Every visible text in `Locales/`, English complete, German translated (Ihr/Euch)                                                                                     | Locales/                                                           |
+| R5  | No warnings in game about another addon's overlapping feature; a module waits only where both running would break things, and the player can choose who does the job | ns.Replaces, ns.LeftTo                                             |
+| R6  | No code, data or art from other addons, and no mention of where an idea came from                                                                                    | everywhere                                                         |
+| R7  | Taint-safe: no writes to Blizzard frames or tables, protected frames changed only out of combat, no combat log                                                       | everywhere                                                         |
+| R8  | Players with the addon tell each other when a newer version is out (guild, group, whispers), once per session                                                        | Core/Version.lua                                                   |
+| R9  | Profession Leveling plans the cheapest or fastest route to a skill and a trip to trainer, merchants and auction house with the map pin moved stop by stop            | Modules/Professions/                                               |
+| R10 | Stockpile buys exactly what is missing at merchants within a spending limit; Ammo Count refills through it                                                           | Modules/Items/Stockpile\*.lua, AmmoCount.lua                       |
+| R11 | Instant Loot takes only what fits and leaves group-roll items; Loot Feed shows loot, money, currency, reputation, experience and skill-ups with a session history    | Modules/Items/FastLoot.lua, Modules/Items/LootFeed\*.lua           |
+| R12 | Our frames are placed in Edit Mode; positions saved in our own data                                                                                                  | Core/Mover.lua                                                     |
+| R13 | Trinkets: use from a bar, swap from a menu (queued while the game refuses), a per-slot priority rotation out of combat                                               | Modules/Character/Trinkets.lua                                     |
+| R14 | Best Spell Rank: a newly learned higher rank replaces lower ranks on the action bars, out of combat; ranks kept on purpose stay                                      | Modules/Character/SpellRanks.lua                                   |
 
 ## Change log
+
+### 2026-12-24: Profession Leveling counts your bank and mail before buying
+
+- What waits in your own mail (Syndicator's counts, while Mail and Alts is on; a reagent's
+  alternatives too) now counts as owned when the route is planned: it is neither priced nor bought,
+  so the cost header and the Cheapest/Fastest choice no longer charge for it. A shopping row now has
+  `mail` (to take from the mail) beside `missing` (to buy or make).
+- The trip splits a material: the mailbox (first stop) for what the mail holds, the merchant or
+  auction house for the rest only. Before, the mailbox was a stop only when the mail held all of
+  it, and otherwise the whole amount was bought. The Auctionator list, Stockpile's route wants and
+  the price check leave mailed amounts out.
+- Found in game: `ReagentsFromBankAllowed()` is false on Forever, so crafting (and Blizzard's
+  crafting count, which `SkillUp.Have` uses) leaves the bank out. `SkillUp.InBank` now counts what
+  the bank holds beyond that (`C_Item.GetItemCount` with the bank), and the planner treats it like
+  the mail: owned and not priced, taken first (bank, then mail, then bought). A shopping row has
+  `bank` too; the trip starts with a bank stop (no pin: any banker), and the panel's "in bank" line
+  under a material shows again (it relied on crafting counting the bank, so it was always empty).
+  Stockpile's route wants and the Auctionator list leave banked amounts out.
+- Not verified in game, including whether `GetItemCount` knows the bank away from a banker (if
+  not, the bank counts as empty and the old behaviour remains).
+
+### 2026-12-24: Code layout and fixes from a code-quality pass
+
+- Module files now sit in the folder of their settings page (`Modules/<Category>/`: Character,
+  Chat, Combat, Groups, Interface, Items, Professions); `Modules/Automation`, `Map` and `Units` are
+  gone. Core is grouped by role: `Core/Integrations/` (Auctionator, QuestieDB, MapPin) and
+  `Core/Settings/` (the model, the pages, Other Addons). A check keeps each module in its
+  category's folder. Module names (saved data) are unchanged. New `.toc` paths: the client needs a
+  full restart, not a `/reload`.
+- New files: `Core/Diagnostics.lua` (timing and the Troubleshooting Log, out of Kit.lua),
+  `Modules/Character/BuffReminderButtons.lua` (Buff Reminder's buttons and events; what is missing
+  stays in BuffReminder.lua behind `ns.BuffReminder`), `Modules/Professions/LevelingText.lua` and
+  `LevelingRows.lua` (the panel's texts, tooltips and clicks, and its row drawing, out of
+  LevelingPanel.lua), and `LevelingPrices.lua`, `LevelingRecipes.lua` and `LevelingJob.lua` (prices;
+  reading recipes, levels and ranks; the route job and the module's events, out of Leveling.lua). PetPet dropped from OptionalDeps (nothing used it).
+- Fixed: DoT Kill Prediction's Test button on its settings page called a table that had moved and
+  errored; it runs again, with a check that presses it.
+- Fixed: Stockpile's "Mark List Items at Merchants" option did nothing (the marks showed even when
+  it was off); now off hides them at once. Not verified in game.
+- Fixed: Troubleshooting deleted its saved log at login after a `/reload` in combat even when it
+  was on (it asked whether the module had started, which waits for combat to end); it now asks
+  the saved choice.
+- Fixed: Profession Leveling under Cheapest could cost a material at its auction listings when a
+  merchant sold it for less (the scan's price looked cheaper than the merchant's, the listings
+  showed it was not); the cheaper merchant now wins. Fastest still takes the nearer auction house.
+- Fixed: while `/fgb profile` timed things, a timed call handed back at most three values.
+- Threat Plates renames the old "ftp" palette once when it turns on, instead of on every color.
+- Errors in settings-page buttons, settings rules, Other Addons rules, notices and Auctionator
+  price listeners all go through Kit (`Kit.Call`, `Kit.CallOnce`: once per rule); a failing notice
+  rule is now reported instead of swallowed. Delayed calls in modules use Kit timers (new
+  `Kit.After` for several at once), so none runs after its module turned off.
+- BetterTracker is in OptionalDeps (Quest Level Watch waits for it); a check keeps every addon a
+  module waits for there, and another keeps the Core.lua `ns` list complete.
+- A failing `shown`/`usable` rule on a settings row, or on an Other Addons row, is now reported once
+  (Blizzard's error handler) instead of being swallowed.
+- Profession Leveling: the files after Leveling.lua fill in functions it starts as no-ops, so it no
+  longer asks whether each one is there; behaviour unchanged.
+- Forever-only calls: game APIs listed in Forever 1.60.1.70862's generated docs are called
+  directly, with no check that they exist (pcalls that catch restricted or failing calls stay).
+  Templates found in that build's UI source (slider, dropdown, dialog border, reset button, input
+  box, side tab, ItemButton, tooltip box, panel) are created directly, without a plain fallback.
+  Dot Kill reads the target's debuffs with C_UnitAuras.GetUnitAuras alone. `C_PetJournal`'s
+  item lookup is not in those docs and keeps its check. Checks keep new code from probing again.
+- Fields that only the checks read moved to `ns.Test`; unused ones were removed. A check keeps every
+  field on a shared table read by the addon itself.
+- Tests: `luajit tests/run.lua --only name,...`; every check file runs on its own; new checks for
+  the trip and auction helpers, Edit Mode nudging and the panel's rows. Not verified in game: the
+  moved and split files load in game, and the templated frames look as before (verified offline
+  only).
+
+### 2026-12-21: Trinket effect waits and status
+
+- Added a separate 0–60 second after-use rotation delay, initially zero. A readable item cooldown
+  longer than 30 seconds estimates use time, so shared cooldowns can cause a false wait and short
+  uses can be missed. The existing post-combat delay remains independent; manual picks and place
+  swaps bypass both. Repeated events no longer postpone an already scheduled rotation recheck.
+- Rotation also watches for a short player buff or totem starting near the estimated use, with a
+  1.5 second grace and a 180 second limit on time-based guesses or unreadable effect information.
+  An exact spell-ID aura is still held while present. Guesses can match unrelated effects, miss
+  actual effects, or stop holding long effects at the limit. The player's aura lookup may silently
+  return nothing for a restricted aura; nil is not proof of absence. Manual and place swaps can
+  still end an effect. Tooltips explain combat, delay, effect and inaccessible-data waits.
+- Forever API declarations checked against Gethe/wow-ui-source forever commit d3c9f5a2632e742b0314bd01ac547abf30d4b8f5
+  (1.60.1.71542); API access, timing and event delivery still need real-client confirmation.
+  Manual in-game testing was chosen for this work. Tooltip appearance, German wording, controller
+  cursor, directional focus, combat/taint and performance are unverified. Offline checks pass.
 
 ### 2026-12-21: Distinguishable trinket numbers
 
@@ -59,6 +145,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   in game; torch protection and swapping after the buff ends have not been separately confirmed.
 
 ### 2026-12-19: Profession Leveling tab switching, from the log
+
 - Seen in game (Troubleshooting Log, 348 s, 17 profession tab switches): planning 249 slices,
   924 ms in all, slices up to 32 ms (35 over 5 ms) against the 3 ms budget; the debounced re-plan
   timer up to 13 ms (its first slice runs in it). Switching still felt slow: the kept route was
@@ -83,6 +170,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   Not seen in game yet.
 
 ### 2026-12-19: FPS and Latency drops its tooltip; DoT tint under the bar's border
+
 - FPS and Latency: checked in the Forever source (Blizzard_PerformanceBar, PerformanceBar.lua
   MainMenuBarPerformanceBarFrame_OnEnter, used by the Game Menu micro button): its tooltip lists
   home and world latency, framerate, bandwidth and the addons using the most memory, the same as
@@ -94,6 +182,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   parts inside the bar; the skull keeps its own HIGH strata. Not seen in game yet.
 
 ### 2026-12-19: Hide Chat Input only adds to the IM chat style
+
 - An audit of every module against Blizzard's Forever UI (private, dev/blizzard-overlaps.md) found
   Hide Chat Input's notice backwards. Checked in the source (Blizzard_ChatFrameBase/Shared/
   ChatFrameEditBox.lua, ClearChat and Deactivate): the Classic chat style hides the box while you
@@ -105,6 +194,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   the box to the game with a notice that says so. Not seen in game yet.
 
 ### 2026-12-19: DoT Kill Prediction and Mana Cost Preview take Blizzard's own look
+
 - Asked in game: the flat purple block with a white line didn't blend in. Checked in the Forever
   UI source (unit frames, nameplates, raid frames): Blizzard draws health that will go (heal
   absorb) with Interface\RaidFrame\Absorb-Fill and an Absorb-Edge shadow at each end (8 px, the
@@ -129,10 +219,12 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   Troubleshooting Log (predicted cost against what was taken), which checks the hover figure.
 
 ### 2026-12-19: Trinkets after a dismount in combat
+
 - Seen in game: knocked off the mount by an attack, the Carrot stayed on through the fight (the
   game allows no trinket swap in combat) and the player's own trinket went back on once it ended.
 
 ### 2026-12-19: Profession Leveling hitch when the window opens
+
 - Seen in game (hunter, level 50, Troubleshooting Log over 87 s): the addon profiler showed a
   40.8 ms peak and 22 frames over 5 ms on opening the profession window. Our own timings: route
   job 84 slices, 366 ms in all (about twice as before, since both modes are planned), slices up
@@ -151,6 +243,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   (GET_ITEM_INFO_RECEIVED itemID, success); one that fails to load is dropped. Not seen in game yet.
 
 ### 2026-12-19: Profession Leveling's cost wording
+
 - Seen in game: Cheapest "Spend 193g, After selling 18g" beside Fastest "Spend 185g, After
   selling 67g" was confusing: Cheapest paid more and the money back read as "-174g". Figures
   unchanged; header now "Up front" / "In the end"; tooltip "What the route costs", "Paid up
@@ -184,11 +277,13 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   drop the reads. Not seen in game yet.
 
 ### 2026-12-19: ForeverGearbox 0.4.0
+
 - Released: everything since 0.3.0 (2026-12-18). Needs a full game restart (new files: DoT Kill
   Prediction, its durations, Troubleshooting Log, Minimap Button, Execute Icon, Gathering Skill,
   Profession Cooldowns, Loot Method Warning, Mana Cost Preview).
 
 ### 2026-12-19: First Troubleshooting Log (warlock, level 8, 752 s): what it showed
+
 - Profiler (in game): RecentAverageTime 0.0026 ms in Undercity and 0.0023 in a fight; PeakTime
   13.9 ms. The log's worst frame: Profession Leveling's panel refresh timer (LevelingPanel.lua
   1198, 10.9 ms) and its step timer (Leveling.lua 841, 7 ms), with the profession window open.
@@ -206,6 +301,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 - Threat Plates: 7 targets, threat 3 (dpsAggro), as expected solo.
 
 ### 2026-12-19: Review of DoT Kill Prediction, Troubleshooting Log, Minimap Button
+
 - DoT Kill Prediction: a recast while auras are hidden (in combat) added a second entry beside the
   one read from its aura before combat, so the tint and skull counted that DoT twice (skull too
   early). A recast now replaces every entry of that spell. Out of combat a channel's own aura
@@ -224,6 +320,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   Threat Plates, Instance Limit and Gathering Skill run only while the log is on.
 
 ### 2026-12-19: Minimap Button; Loot History from the loot feed
+
 - New module GearboxMinimapButton (Interface, on by default; new file: full client restart): a
   gear button on the minimap edge, dragged around it (angle); left-click the settings, right-click
   Loot History. Named ForeverGearboxMinimapButton, so Button Bag collects it. The addon
@@ -232,6 +329,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   of combat even without a link or dismiss (still click-through in combat).
 
 ### 2026-12-19: Every chat command also has a button
+
 - Already had one: /stockpile (Stockpile), /loot (Loot Feed: Loot History, Open), /instances
   (Instance Limit: List), /cooldowns (Profession Cooldowns: List).
 - Added: DoT Kill Prediction "Show the Skull: Test" (/dotkill test), Threat Plates "Why This
@@ -241,6 +339,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   added; /threatplates mentions "why".
 
 ### 2026-12-19: Troubleshooting Log, for the whole addon
+
 - New module GearboxTroubleshoot (Interface page, off by default; new file: full client restart).
   On: ForeverGearboxDB.troubleshoot["Name-Realm"], one log per character (own characters only),
   carried on across /reload and logins (entries carry a session number; class, race and level
@@ -267,6 +366,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 - Left out: Lua errors (the game passes ours to its error handler, which error addons collect).
 
 ### 2026-12-19: DoT Kill Prediction for every class
+
 - Data/DotDurations.lua kept heals over time (Renew, Rejuvenation, Riptide), mana drains (Drain
   Mana, Viper Sting) and Hellfire, which the module would have counted as damage: the generator
   now also reads SpellEffect and keeps only an aura on the enemy target (ImplicitTarget 6) that
@@ -280,15 +380,18 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   little after the cast.
 
 ### 2026-12-19: Mana Cost Preview looks like DoT Kill Prediction
+
 - Same shape for "the part of the bar that is about to go": a 55 % tint with a 2 px white edge
   where it starts; a colour each (mana pale blue-white, DoTs purple). Was white at 35 %, no edge.
   Not enough mana: still red over the whole fill, no edge.
 
 ### 2026-12-19: DoT Kill Prediction recorder is the player's choice
+
 - Option Record for Troubleshooting (advanced, off by default). Off, or off at login: nothing is
   recorded and ForeverGearboxDB.dotProbe is deleted. Kept as a feature, not temporary.
 
 ### 2026-12-19: DoT Kill Prediction: recorder results; skull layering, /dotkill test
+
 - Recorder, warlock, 10 DoTs over a few fights: UNIT_COMBAT hit amounts secret 50 of 50 (as the
   docs say: confirming DoTs by their ticks is off); auras hidden 23 of 23 reads in combat, readable
   9 of 9 out of it (all DoTs were timed from casts, as built for). Learned: Corruption 0.833
@@ -300,6 +403,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   skull in full on the target for 5 s to check where it sits.
 
 ### 2026-12-19: DoT Kill Prediction recorder (temporary)
+
 - ForeverGearboxDB.dotProbe, fresh each session, nothing shown in game: aura reads allowed or
   hidden (in and out of combat), UNIT_COMBAT hits on the target while DoTs are tracked (action,
   flag, school, amount or "secret"; a secret is never stored), and each DoT tracked (name; aura,
@@ -308,6 +412,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   once that is known.
 
 ### 2026-12-19: DoT Kill Prediction made easier to read and harder to fool; Cast Bar name left
+
 - Seen in game (warlock, a nameplate addon's plates): it works, but the black shade was hard to see on the
   red bar and the skull was small, left of the plate over Questie's quest icon. Now: light purple
   tint (0.78, 0.45, 1, 0.55) with a 2 px white edge where the DoT damage starts; skull 26 px beside
@@ -327,6 +432,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   timer; TIMER_ROOM 40 px kept free) at 11 px, outlined, for reading over the bright fill.
 
 ### 2026-12-19: DoT Kill Prediction (new module, Combat); Cast Bar name larger
+
 - `GearboxDotKill`, on, every class: the damage your DoTs on the target will still do, shaded
   (black 55 %) on the end of the target frame's and the target nameplate's health fill, and a
   skull left of the bar while it is at least the target's health. Options: target frame, plates.
@@ -353,6 +459,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   plate's healthBar field, the skull texture path.
 
 ### 2026-12-19: Settings regrouped and trimmed
+
 - Groups are now Character, Chat, Combat, Dungeons & Groups (`groups`), Interface, Items,
   Professions (was 10, three with one or two modules). Moved: Threat Plates, Execute Icon,
   Interrupt Alert, Mana Cost Preview, Five Second Rule -> Combat; Instance Limit, Loot Method
@@ -375,6 +482,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 - Not verified in game: the pages as they now look.
 
 ### 2026-12-19: Loot Method Warning (new module, Items)
+
 - `GearboxLootMethod`, on: a red chat line (and the raid warning sound, option `sound`) when a
   group someone else leads uses free-for-all, or master loot by someone else (option `master`).
   Once per method; again after the method changed, a new group, or a /reload in the group.
@@ -387,6 +495,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   covers it otherwise). New file in the .toc: full client restart.
 
 ### 2026-12-19: Profession Cooldowns (new module, Professions)
+
 - `GearboxProfCooldowns`, on: at login one chat line with every tracked cooldown ready now (this
   character and, option `others`, the others of the account); while playing, a line (and the ready
   check sound, option `sound`) the moment one comes ready. Each ready cooldown is said once per
@@ -404,6 +513,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   transmute ID. New file in the .toc: full client restart.
 
 ### 2026-12-19: Gathering Skill (new module, Professions)
+
 - `GearboxGatherSkill`, on: under a herb's or vein's name in the world tooltip, "Herbalism 150
   (yours: 132)", colored red below the level, then orange, yellow (+25), green (+50), gray
   (+100); gray without the profession. Tooltips through TooltipPostCall for
@@ -421,6 +531,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   New file in the .toc: full client restart.
 
 ### 2026-12-19: Execute Icon (new module, Interface)
+
 - `GearboxExecute`, off by default (class specific): the finishing blow's icon (Execute, Hammer of
   Wrath, Shadowburn, Shadow Word: Death, Ferocious Bite, Eviscerate) while its hit would kill the
   target. Placed in Edit Mode (default just above the character). Hunters and shamans have none.
@@ -443,6 +554,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   hunter.
 
 ### 2026-12-19: /threatplates why
+
 - Seen in game again: a mob on the hunter's pet mostly turns blue now, but sometimes stays red.
   Cause not known yet. `/threatplates why` (with that mob targeted) prints what the color was
   worked out from: your threat, its combat flag, your pet's threat, whether it targets your pet
@@ -450,6 +562,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   happens; the hidden input tells which fallback is missing.
 
 ### 2026-12-19: Mana Cost Preview (new module, Units)
+
 - `GearboxManaCost`, off by default like Five Second Rule (mana classes only). Shades on the
   player frame's mana bar the part a spell will use: while it is cast, and (option Spells Under
   the Mouse, on) while a spell's tooltip is shown on GameTooltip (action bars, spellbook). Red
@@ -462,6 +575,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 - New file in the .toc: needs a full client restart. Not verified in game.
 
 ### 2026-12-19: Cast Bar: Crafts Left
+
 - New option Crafts Left (on by default): while crafting several in a row, "12 left · 0:36"
   above the cast bar (above the spell name with Simple Style), counting down each craft. Our own
   frame, a child of the bar, so it hides with it between crafts.
@@ -473,6 +587,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   UNIT_SPELLCAST_START (if the count reads one too high in game, drop the + 1).
 
 ### 2026-12-19: Threat Plates: a mob on your pet is blue before your first hit
+
 - Seen in game: a mob fighting the hunter's pet kept Blizzard's red until the player attacked it.
   Before your first hit you aren't on its threat list, and the pet's threat situation was not
   recognised (nil or secret), so nobody counted as holding it. Now a group member or pet whose
@@ -480,6 +595,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   where readable). Not verified in game yet.
 
 ### 2026-12-19: Profession Leveling: fewer buttons, names kept; Cast Bar timer fits the bar
+
 - Seen in game: "Auctioneer Tricket (auction house)" beside the auction house icon. A stop now
   reads as its place's name; the icon says what kind of place (trainer stops too). The map pin's
   own title keeps the kind, since a pin has no icon to say it.
@@ -496,13 +612,16 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 - Not verified in game.
 
 ### 2026-12-19: Mailbox: Take Gold inside the header band, only with gold
+
 - Seen in game: Take Gold sat across the parchment's top edge. It hung 4 px above MailItem1, so
   its 22 px reached past the band (which ends 62 px down, where InboxFrameBg starts). Now anchored
   to InboxFrame, centered in the band on InboxTooMuchMail's line (41 px down), right edge on the
   letters'.
 - Take Gold shows only while a letter has gold to take (greyed while taking it); greyed with
   nothing to take, it looked broken. Not verified in game.
+
 ### 2026-12-19: One look across modules
+
 - "Can't do that now" answers to a click or command are the game's red error text everywhere
   (ns.Refuse): Stockpile's reasons, Profession Leveling's pins and trip, the Drawer Macros editor,
   /instances while off. Chat keeps results and unasked notes.
@@ -517,11 +636,15 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 - Ammo Count has Chat Messages for its "bought" line; its Text Size slider shows its value as
   the others do. ns.Title (returned its argument) is gone.
 - Not verified in game.
+
 ### 2026-12-19: Loot Feed's "You have" count follows the bags
+
 - Seen in game: "0x Superior Mana Potion" right after looting one. The count was read once, when
   the loot line came, which can be before the bags count the item. Item rows are now drawn again
   on BAG_UPDATE_DELAYED, and a count of 0 (used up or sold since) shows nothing. Not verified in game.
+
 ### 2026-12-19: Trinkets keeps a worn mount trinket's slot; small cleanups
+
 - Trinkets: a mount trinket already worn keeps its slot when mounting. Before, the Carrot worn in
   slot 1 with the Desert Rose in the bags made the Rose go into slot 1 (bagging the Carrot), the
   Carrot then into slot 2, and getting off left the Rose on.
@@ -532,7 +655,9 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   2026-12-17), Flyout's rotate, Leveling panel's recipeIcon, RED and RefreshPanel, Threat Plates'
   Painted, Settings' GroupName, ns.ShowAdvanced, ns.ADDON, the SKILLUP_STEP_SUB text.
 - Not verified in game.
+
 ### 2026-12-19: Hide Chat Input in whisper windows; Quest Tracker leftovers gone
+
 - Hide Chat Input hooked typing focus only on the boxes there when it turned on. A whisper window
   opened later (or reused) now gets its box watched and faded through Chat.OnNewFrame, so with the
   IM chat style its box no longer stays invisible while you type until the mouse passes the chat.
@@ -542,6 +667,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 - Not verified in game.
 
 ### 2026-12-19: Hooks no longer pile up; Instant Loot takes money first
+
 - Host: a hook was remembered by its function, so a module passing a new function from each
   OnEnable (Trinkets' Escape hook, Cast Bar's two, Leave Channel's two, Track Quests by Level's
   world map one) added another permanent copy on every off/on, and every copy ran. Hooks are now
@@ -551,7 +677,8 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 - Reviewed Instant Loot, Drawer Macros and the Core files; nothing else found. Not verified in game.
 
 ### 2026-12-19: Profession Leveling: turning it off ends the trip
-- Turning the module off while following a shopping trip left the map pin kept: Core/MapPin.lua
+
+- Turning the module off while following a shopping trip left the map pin kept: Core/Integrations/MapPin.lua
   tracked it again after loading screens and put it back once if cleared, and turning the module
   on again picked the old trip back up. OnDisable now stops following; the pin stays on the map as
   a plain pin.
@@ -559,6 +686,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   found. Not verified in game.
 
 ### 2026-12-19: Hard-coded IDs checked against the client's tables
+
 - Checked every hard-coded spell and item ID in Buff Reminder and Trinkets against wago.tools'
   SpellName, Item and ItemSparse for build 1.60.1.71542.
 - Spells: all there with the expected names, except Blessing of Salvation, Light and Sanctuary and
@@ -572,6 +700,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 - Not verified in game.
 
 ### 2026-12-19: Buff Reminder group timing; Threat Plates in raids
+
 - Buff Reminder: the re-check timer never ran sooner than 15 s, so group members coming into range
   were seen up to 15 s late instead of within 5 s. The 15 s minimum now applies only to buffs
   running down (weapon, class buffs, sleeping bag); the timer's own minimum is 1 s.
@@ -585,6 +714,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 - Not verified in game: compare `/fgb profile` in a group fight before and after.
 
 ### 2026-12-19: Trinkets and Best Spell Rank fixes
+
 - Trinkets: a pick queued while the cursor held something (or during a cast, targeting, or dead)
   waited for an unrelated event to go on: nothing tells us the cursor is free. Now it looks again
   after 1 s while something out of combat is in the way; PLAYER_ALIVE and PLAYER_UNGHOST also wake it.
@@ -600,6 +730,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 - Not verified in game.
 
 ### 2026-12-18: First profile's findings
+
 - The player's first /fgb profile (201 s, a group, a fight, looting): our slowest frame 7.5 ms,
   4 frames over 5 ms; login 43 ms for Drawer Macros, 36 ms loading files. The 232 ms peak didn't
   come back (the profession window wasn't opened).
@@ -609,6 +740,7 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   now kept until BAG_UPDATE_DELAYED or PLAYER_LEVEL_UP.
 
 ### 2026-12-18: /fgb profile
+
 - The player's profiler readings: 0.045 ms a frame on average (fine), but a 232 ms peak and 1,740
   frames over 5 ms, which averages can't place. The old timing ("/gearbox perf", behind a debug
   switch) becomes /fgb profile for everyone, and now also reports our slowest frame and what was in
@@ -619,14 +751,17 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
   and direct C_Timer calls.
 
 ### 2026-12-18: Profession Leveling tab icon and header width
+
 - The side tab's icon is a closed book (INV_Misc_Book_09), the player's pick, instead of the map
-  (disliked) and then a scroll (didn't fit). The header menu is 170 px wide (was 210) so "Spend …  After selling …" fits beside it
+  (disliked) and then a scroll (didn't fit). The header menu is 170 px wide (was 210) so "Spend … After selling …" fits beside it
   on one small line. Not verified in game: the fit, above all with silver amounts or in German.
 
 ### 2026-12-18: Taint audit ("Interface action failed because of an AddOn")
+
 Seen in game in combat. BugGrabber's saved errors naming us (newest 2026-12-17) and a read of all
 code against the taint rules found four places where our code ran Blizzard's own Lua or wrote its
 state, and one aura read that raises:
+
 - Edit Mode: picking one of our boxes called EditModeManagerFrame:ClearSelectedSystem, so Edit
   Mode ran tainted; the Cooldown Manager then failed on secret values "while execution tainted by
   ForeverGearbox" (431 times). Removed: Blizzard's selection is left as it is.
@@ -646,6 +781,7 @@ state, and one aura read that raises:
 - Not verified in game: whether the message seen came from one of these; the taint log would say.
 
 ### 2026-12-18: Flyout direction, tooltip block, both leveling figures
+
 - Pet Food and the Trinkets menu opened upward always, so Pet Food covered the player frame.
   Flyout.DirectionFor picks the way by where the opener sits: up from the bottom third of the
   screen, down from the top third, sideways toward the middle between (Pet Food: to the right).
@@ -653,12 +789,13 @@ state, and one aura read that raises:
   their own block and not as part of the game's or another addon's lines. In the player's
   screenshot no line was ours: Sell Price/Disenchant, DE value and Inventory come from other
   addons.
-- Profession Leveling header: "Spend 196g   After selling 24g", both labelled, on the player's
+- Profession Leveling header: "Spend 196g After selling 24g", both labelled, on the player's
   request (replaces the single after-selling figure of earlier today).
 - Drawers confirmed working in game (Traps & CC opened; FGBDrawer6, the root and the frame atlas
   exist).
 
 ### 2026-12-18: #drawer macros work while drawers are left to Plumber
+
 - Plumber reads only #plumber:drawer macros. Left to Plumber, Drawer Macros used to go idle, so a
   #drawer macro (the syntax our editor writes) did nothing at all. Now it keeps running #drawer
   macros, leaves only #plumber:drawer ones to Plumber, and takes its /click out of those. Turning
@@ -666,6 +803,7 @@ state, and one aura read that raises:
 - The editor under the macro window shows for #drawer macros whatever is left to Plumber.
 
 ### 2026-12-18: Profession Leveling header leads with the cost after selling
+
 - Cheapest is chosen by what the route costs once what it makes is sold to merchants, but the
   header showed what you spend up front first, so Cheapest could read dearer than Fastest (196g
   spent, 24g after selling, against 158g and 32g). The header now shows one figure, the cost after
@@ -676,6 +814,7 @@ state, and one aura read that raises:
   5% of them.
 
 ### 2026-12-18: Flyouts in the action bars' frame
+
 - The spell flyout's strip looked cut off on one side in Forever: its art there (Forever draws
   several action bar atlases from "-c60" variants, the flyout's middle among them) has a border on
   one side only. Drawers, Pet Food and the Trinkets menu now sit in the frame of the game's own
@@ -690,6 +829,7 @@ state, and one aura read that raises:
 - Not verified in game: the frame and dividers, above all in columns (Pet Food, Trinkets menu).
 
 ### 2026-12-18: Flyouts at full size, opened like the game's; leveling reminders
+
 - Drawers, Pet Food and the Trinkets menu use action-bar-sized (45 px) buttons again on the strip:
   the small 30 px ones (the spell flyout's size) were too small for the player.
 - The button a flyout opens from shows what an action button with a flyout shows
@@ -711,6 +851,7 @@ state, and one aura read that raises:
   with C_UnitAuras.GetPlayerAuraBySpellID, the bag's cooldown read with C_Item.GetItemCooldown.
 
 ### 2026-12-18: Native look: flyouts, bare trinket bar, fewer looks
+
 - Flyouts (Core/Flyout.lua) are Blizzard's spell flyout now: one line of small (30 px) action
   buttons on the flyout strip's atlases (FlyoutPopupTemplate: End, Start and a tiled middle,
   rotated per direction, 4 px apart, 9 px at the ends), not a grid on a tooltip box.
@@ -735,6 +876,7 @@ state, and one aura read that raises:
   the follow while dragging, the Take Gold button's fit above the letters.
 
 ### 2026-12-18: Trinkets: mount and Argent Dawn trinkets, the torch, Background
+
 - Mount Trinkets (on): mounted, each slot's mount trinket goes on and the one it replaced comes
   back on getting off (after combat if need be). Carrot on a Stick (11122) goes in slot 2, The
   Desert Rose (274648, IDs from Forever's dungeon data) in slot 1; Ctrl-click in a slot's menu
@@ -750,6 +892,7 @@ state, and one aura read that raises:
 - Not verified in game.
 
 ### 2026-12-18: Trinkets and Best Spell Rank
+
 - Trinkets (`GearboxTrinkets`, off by default): a bar of the two worn trinkets (secure item
   buttons, left click uses), right click or hover opens a menu of bag trinkets and the other
   slot's (plain buttons, so it opens in combat). A choice made in combat, while casting, targeting
@@ -771,6 +914,7 @@ state, and one aura read that raises:
   the queue, the aura wait, the menu's look, whether the spellbook lists lower ranks.
 
 ### 2026-12-18: Fresh notes and spec
+
 - The old notes and spec moved to `dev/`, which git ignores; this file and `SPEC.md` start over.
 - Removed every comment, test name and doc line saying a feature, layout or idea came from another
   addon. Names of other addons remain only where the code reads them (their saved settings to copy
@@ -780,6 +924,7 @@ state, and one aura read that raises:
 - Not verified in game.
 
 ### 2026-12-18: Edit Mode: one selection; look settings only in Edit Mode
+
 - A click outside our Edit Mode box, our dialog, an open menu or the Edit Mode window lets go of
   ours (GLOBAL_MOUSE_DOWN while Edit Mode is open, GetMouseFoci for what was clicked). Other addons'
   Edit Mode boxes keep their own selection, which Blizzard's SelectSystem hook never heard of, so
@@ -793,6 +938,7 @@ state, and one aura read that raises:
 - Not verified in game.
 
 ### 2026-12-18: Edit Mode boxes follow Blizzard's brightness; Buff Reminder one width
+
 - Our Edit Mode boxes copy the alpha of a shown Blizzard box's pieces (a system frame's
   `Selection`, read only) every 0.25 s while Edit Mode is open, so an addon that dims or hides
   Blizzard's boxes does the same to ours, without our reading that addon.
@@ -801,8 +947,8 @@ state, and one aura read that raises:
   and it was hard to line up.
 - Not verified in game.
 
-
 ### 2026-12-18: Profession Leveling header: total back on line 2
+
 - Line 1: the target and mode menu, now 210 wide so "To 225 · Cheapest" isn't cut; "Planning..." or
   "Plan Again saves ..." at its right. Line 2: "206 to 225 · 19 crafts · 79s 99c profit", and at its
   right "15g to spend" (was "Spend 15g" on line 1). The header band is 8 px taller, so line 2 no
@@ -810,6 +956,7 @@ state, and one aura read that raises:
 - Not verified in game.
 
 ### 2026-12-18: Profession Leveling panel review: five changes
+
 - Right-click on a craft or learn step opens a menu, "Skip This Recipe", instead of skipping at
   once. Skipped recipes: a "2 skipped" link at the header's top right (only while any are), whose
   menu lists them as checkboxes; they left the target menu. The stuck note points at the link.
@@ -826,6 +973,7 @@ state, and one aura read that raises:
 - Not verified in game; the panel's frames aren't covered by the checks (logic only).
 
 ### 2026-12-18: Profession Leveling header as tall as the craft window's
+
 - The header band is 52 under the title bar, so the list starts 72 below the top like the craft
   window's recipe list (Blizzard_ProfessionsCrafting.xml), and both lists start level.
 - Line 1: the target menu and "192g to spend". Line 2: "206 to 300 · 135 crafts", then
@@ -834,6 +982,7 @@ state, and one aura read that raises:
 - Not verified in game.
 
 ### 2026-12-18: Profession Leveling header in one row
+
 - The header holds one row in the middle of the band, like the craft window's rank bar: the target
   menu, then what you spend ("192g", white, as the list shows money) and where you end up after
   selling, by colour only ("-31g" red, "+82s" green). The tooltip names both. "to spend", "profit"
@@ -845,6 +994,7 @@ state, and one aura read that raises:
 - Not verified in game.
 
 ### 2026-12-18: Buff Reminder as a row of icons
+
 - Each missing self-buff is its own icon button (40, in the action bars' frame atlases, the classic
   Quickslot frame without them), in a row centred on the Edit Mode box: a short word under it,
   the minutes left in the corner of a weapon running out, a red border on an aspect mistake.
@@ -854,6 +1004,7 @@ state, and one aura read that raises:
 - Not verified in game.
 
 ### 2026-12-18: Instant Loot: the loot window no longer flashes
+
 - Two causes. The loot window's open fade (ShowAnim, 0.1 s, setToFinalAlpha) set its alpha back
   to 1 when it ended, undoing our 0 for the rest of a slow loot: the fade is now stopped while the
   window is to stay invisible, and alpha 0 put back if it ends anyway (HookScript OnPlay and
@@ -863,6 +1014,7 @@ state, and one aura read that raises:
 - Not verified in game (watch a slow loot, fishing, and a full-bags loot).
 
 ### 2026-12-18: Buff Reminder: every class, running out, pets, group buffs, ready checks
+
 - Class buffs for every class with one (Warriors and Rogues have none to keep up): Mage Arcane
   Intellect and armor, Priest Fortitude, Inner Fire, Divine Spirit, Druid Mark of the Wild and Omen
   of Clarity, Warlock armor, Shaman Lightning Shield, Paladin Blessing (anyone's counts, Greater
@@ -883,6 +1035,7 @@ state, and one aura read that raises:
 - Not verified in game.
 
 ### 2026-12-18: Loot Feed only shows what you gain
+
 - Party Loot is gone: the feed shows only what you gain. Others' loot stays in chat, also with
   Hide Loot in Chat on, which now moves your own loot, money and currency lines from chat to the
   feed and deletes nothing the feed doesn't show (others' loot, rolls). In a group, chat is where

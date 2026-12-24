@@ -12,7 +12,6 @@ local L, Kit = ns.L, ns.Kit
 local module = ns.Register("GearboxTroubleshoot", L.TROUBLE_DESC, {
     enabled = false,
 })
-if not module then return end
 module.title = L.TROUBLE_TITLE
 module.category = "interface"
 
@@ -30,9 +29,10 @@ module.OnDisable = function()
     Kit.LogSwitch(false)
 end
 
--- Off at login: a log left from a session it was on in goes.
+-- Off at login: a log left from a session it was on in goes. This asks the saved choice, not whether
+-- the module has started yet: after a /reload in combat Host starts it only once combat ends.
 local login = CreateFrame("Frame")
 login:RegisterEvent("PLAYER_LOGIN")
 login:SetScript("OnEvent", function()
-    if not module.enabled then ns.DB().troubleshoot = nil end
+    if module.db.enabled ~= true then ns.DB().troubleshoot = nil end
 end)

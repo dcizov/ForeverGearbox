@@ -35,8 +35,6 @@
 --   Kit.EditMode.Place(frame, x, y)   centers the frame at that offset, whatever its scale
 --   Kit.EditMode.IsActive()           whether Edit Mode is open
 --   Kit.EditMode.Options(module)      the options its dialog lists (`editMode = true`), as model rows
---   Kit.EditMode.Select(frame)        picks the frame's box as a click does (nil: none); for the
---                                     checks. Kit.EditMode.Dialog() is the dialog, once made.
 local _, ns = ...
 local L = ns.L
 local Kit = ns.Kit
@@ -50,7 +48,8 @@ local refreshDialog -- the settings dialog, below
 
 function EditMode.IsActive()
     local manager = EditModeManagerFrame
-    return manager ~= nil and manager.IsEditModeActive ~= nil and manager:IsEditModeActive() and true or false
+    if not (manager and manager.IsEditModeActive) then return false end
+    return manager:IsEditModeActive() and true or false
 end
 
 function EditMode.Place(frame, x, y)
@@ -280,26 +279,21 @@ local dialog
 local SCALE = { key = "scale", min = 50, max = 200, step = 5, format = "%d%%" }
 
 -- The module's options for the dialog: those marked `editMode`, with Settings' model rows (kind).
+-- ns.SettingsModel comes from Core/Settings/Settings.lua, which loads after this file; the dialog
+-- opens only in Edit Mode, after login, so it is there by then.
 function EditMode.Options(module)
     local list = {}
-    local Model = ns.SettingsModel
-    if not Model then return list end
-    for _, row in ipairs(Model.Rows(module)) do
+    for _, row in ipairs(ns.SettingsModel.Rows(module)) do
         if row.option and row.option.editMode then list[#list + 1] = row end
     end
     return list
 end
 
-local function newSlider(parent)
-    local ok, slider = pcall(CreateFrame, "Frame", nil, parent, "MinimalSliderWithSteppersTemplate")
-    if ok and slider and slider.Init and slider.RegisterCallback and MinimalSliderWithSteppersMixin then return slider end
-end
-
+-- Blizzard_SharedXML/Shared/Slider/MinimalSlider.xml and .lua.
 local function formatters(option)
-    local labels = MinimalSliderWithSteppersMixin and MinimalSliderWithSteppersMixin.Label
-    if not (labels and CreateMinimalSliderFormatter) then return nil end
+    local labels = MinimalSliderWithSteppersMixin.Label
     return { [labels.Right] = CreateMinimalSliderFormatter(labels.Right, function(value)
-        return ns.SettingsModel and ns.SettingsModel.SliderText(option, value) or tostring(value)
+        return ns.SettingsModel.SliderText(option, value)
     end) }
 end
 
@@ -331,8 +325,7 @@ local function newRow(kind, option, get, set, usable)
     label:SetJustifyH("LEFT")
     label:SetText(option.name or option.key)
     if kind == "dropdown" then
-        local ok, dropdown = pcall(CreateFrame, "DropdownButton", nil, row, "WowStyle1DropdownTemplate")
-        if not (ok and dropdown and dropdown.SetupMenu) then return row end
+        local dropdown = CreateFrame("DropdownButton", nil, row, "WowStyle1DropdownTemplate")
         dropdown:SetWidth(200)
         dropdown:SetPoint("LEFT", label, "RIGHT", 5, 0)
         dropdown:SetupMenu(function(_, root)
@@ -346,8 +339,7 @@ local function newRow(kind, option, get, set, usable)
         end
         return row
     end
-    local slider = newSlider(row)
-    if not slider then return row end
+    local slider = CreateFrame("Frame", nil, row, "MinimalSliderWithSteppersTemplate")
     slider:SetSize(200, 32)
     slider:SetPoint("LEFT", label, "RIGHT", 5, 0)
     slider:RegisterCallback(MinimalSliderWithSteppersMixin.Event.OnValueChanged, function(_, value)
@@ -389,8 +381,7 @@ local function newDialog()
     end)
     dialog:SetScript("OnKeyUp", function(_, key) downKeys[key] = nil end)
     dialog:SetScript("OnHide", function() wipe(downKeys) end)
-    local ok, border = pcall(CreateFrame, "Frame", nil, dialog, "DialogBorderTranslucentTemplate")
-    if ok and border then border:SetAllPoints() end
+    CreateFrame("Frame", nil, dialog, "DialogBorderTranslucentTemplate"):SetAllPoints()
     dialog.title = dialog:CreateFontString(nil, "ARTWORK", "GameFontHighlightLarge")
     dialog.title:SetPoint("TOP", 0, -15)
     local close = CreateFrame("Button", nil, dialog, "UIPanelCloseButton")
@@ -432,19 +423,6 @@ local function rowsOf(info)
     return rows
 end
 
-function EditMode.Select(frame)
-    local info = frame and registered[frame]
-    pick(info and info.live and info or nil)
-end
-
-function EditMode.Dialog()
-    return dialog
-end
-
--- How bright our boxes are now (Blizzard's boxes' alpha); for the checks.
-function EditMode.Glow()
-    return glow
-end
 
 -- Shows the dialog for the picked frame, or hides it. `place`: put it beside the frame, on the side
 -- with more room (a new pick); otherwise it stays where it is.
@@ -583,7 +561,7 @@ local watcher -- the event frame, below
 
 local GLOW_EVERY = 0.25 -- seconds between looks at Blizzard's boxes while Edit Mode is open
 
-local function each(on)
+local function setEditModeOpen(on)
     active = on
     if watcher then
         if on then watcher:RegisterEvent("GLOBAL_MOUSE_DOWN") else watcher:UnregisterEvent("GLOBAL_MOUSE_DOWN") end
@@ -607,8 +585,8 @@ end
 
 if EventRegistry then
     local owner = {}
-    EventRegistry:RegisterCallback("EditMode.Enter", function() install(); each(true) end, owner)
-    EventRegistry:RegisterCallback("EditMode.Exit", function() pick(nil); each(false) end, owner)
+    EventRegistry:RegisterCallback("EditMode.Enter", function() install(); setEditModeOpen(true) end, owner)
+    EventRegistry:RegisterCallback("EditMode.Exit", function() pick(nil); setEditModeOpen(false) end, owner)
 end
 install()
 
@@ -632,3 +610,14 @@ watcher:SetScript("OnEvent", function(_, event)
     end
     pick(nil)
 end)
+
+ns.Test.Mover = {
+    Offset = offset,
+    Nudge = nudge,
+    Select = function(frame) -- picks the frame's box as a click does (nil: none)
+        local info = frame and registered[frame]
+        pick(info and info.live and info or nil)
+    end,
+    Dialog = function() return dialog end, -- the dialog, once made
+    Glow = function() return glow end, -- how bright our boxes are now (Blizzard's boxes' alpha)
+}

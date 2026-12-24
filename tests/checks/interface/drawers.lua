@@ -1,0 +1,149 @@
+-- Drawer Macros: macros converted, the secure open snippet, combat, layout, turning it off.
+
+-- Values the checks below keep between steps (locals, so other check files never see them).
+local D, F, box1, box2, dr, editorSlots, edits, h1, made, n2, root, run, shown
+
+dr = GB.modules.ExtrasDrawers
+check(dr and dr.category == "interface" and not option(dr, "perRow") and option(dr, "hideUnusable") and #dr.notice == 2, "drawers module registered with options and notices")
+runTimers()
+check(MACROS[121][3]:find("/click FGBDrawer1$") and not MACROS[121][3]:find("PLMR"), "Aspects now clicks FGBDrawer1: " .. MACROS[121][3]:gsub("\n", " | "))
+check(MACROS[126][3]:find("/click FGBDrawer5$"), "Traps & CC clicks FGBDrawer5")
+check(MACROS[123][3] == "#showtooltip\n/cast Feed Pet", "plain macro untouched")
+h1 = _G.FGBDrawer1
+check(h1 and h1._attr._onclick, "handler 1 has its open snippet")
+box1 = h1._refs.box
+shown = 0; for _, b in ipairs(box1.buttons) do if b._shown ~= false and b._attr and b._attr.type then shown = shown + 1 end end
+check(shown == 4, "Aspects drawer has 4 buttons (" .. shown .. ")")
+check(#box1.buttons == 4, "only the buttons a drawer needs are made (" .. #box1.buttons .. ")")
+check(box1.buttons[1]._attr.type == "spell" and box1.buttons[1]._attr.spell == "Aspect of the Hawk", "spell button casts by name (highest rank)")
+check(box1.buttons[1]._attr.useOnKeyDown == false, "a drawer button acts on the release even with cast on key down on")
+box2 = _G.FGBDrawer2._refs.box
+check(box2.buttons[1]._attr.type == "macro" and box2.buttons[1]._attr.macro == "Mana - F++", "macro entry runs Mana - F++")
+-- Health - F++ doesn't exist and item 211527 isn't in bags: hidden; 6948 neither.
+BAGS[6948] = 1; MACROS[2] = { "Health - F++", 1, "/use Healing Potion" }
+edits = EDITS; fire("BAG_UPDATE_DELAYED"); fire("UPDATE_MACROS"); runTimers()
+n2 = 0; for _, b in ipairs(box2.buttons) do if b._attr and b._attr.type then n2 = n2 + 1 end end
+check(n2 == 3, "Consume drawer: 2 macros + hearthstone once they exist (" .. n2 .. ")")
+check(EDITS == edits, "no macro edits when nothing changed")
+made = 0; for n = 1, 5 do made = made + #_G["FGBDrawer" .. n]._refs.box.buttons end
+check(made > 0 and WRAPS == made, "every drawer button wrapped for close-after-click (" .. WRAPS .. "/" .. made .. ")")
+check(box1.buttons[1]._pre:find("closeAfterClick"), "close snippet reads the option")
+-- Run the open snippet as the restricted environment would.
+root = h1._refs.root
+function run(snippet, self, owner) local f = assert(loadstring("local self, owner = ...\n" .. snippet)); return f(self, owner) end
+run(h1._attr._onclick, h1)
+check(root._shown and box1._shown and box1._point[3] == "BOTTOMLEFT" and box1._point[4] == 500 and box1._point[5] == 208, "opens at the mouse (500, 208)")
+run(_G.FGBDrawer3._attr._onclick, _G.FGBDrawer3)
+check(not box1._shown and _G.FGBDrawer3._refs.box._shown, "opening another drawer closes the first")
+run(_G.FGBDrawer3._attr._onclick, _G.FGBDrawer3)
+check(not root._shown, "same macro again closes it")
+check(root._attr.closeAfterClick == true and select(2, run(box1.buttons[1]._pre, box1.buttons[1], root)) == true, "close after click on")
+dr.db.closeAfterClick = false; dr.OnOptionChanged(dr, "closeAfterClick")
+check(select(2, run(box1.buttons[1]._pre, box1.buttons[1], root)) == nil, "close after click off")
+-- Combat: macro edits are queued and applied once combat ends.
+COMBAT = true; MACROS[127] = { "New", 1, "#drawer\n#/cast spell:1494" }; fire("UPDATE_MACROS"); runTimers()
+check(not MACROS[127][3]:find("/click"), "no edit in combat")
+COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED")
+check(MACROS[127][3]:find("/click FGBDrawer6$"), "new #drawer macro set up after combat")
+-- One line of action-bar-sized buttons on the action bars' frame art: the four Aspects side by side.
+F = ns.Flyout
+check(box1._w == F.LEFT + 4 * F.BUTTON + 3 * F.GAP + F.RIGHT and box1._h == F.TOP + F.BUTTON + F.BOTTOM,
+  "Aspects in one line (" .. tostring(box1._w) .. "x" .. tostring(box1._h) .. ")")
+check(box1.background and box1.background.art and box1.background.dividers,
+  "drawer box drawn on the action bars' frame art (hidden where the client lacks it)")
+-- With the art: the frame atlas, and a divider in each of the three gaps, centred on it.
+local noAtlas = C_Texture
+C_Texture = { GetAtlasInfo = function() return {} end }
+local strip = F.Strip(CreateFrame("Frame")); F.SetDirection(strip, "RIGHT", F.BUTTON); F.SetCount(strip, 4)
+local d1 = strip.dividers[1]
+check(strip.art._atlas == "UI-HUD-ActionBar-Frame" and #strip.dividers == 3 and d1.a._atlas == "UI-HUD-ActionBar-Frame-Divider-ThreeSlice-EdgeTop"
+  and d1.a._point[4] == F.LEFT + F.BUTTON + F.GAP / 2, "the frame art and the bar's dividers between buttons")
+C_Texture = { GetAtlasInfo = function(name) if name:find("%-c60$") then return {} end end }
+F.SetCount(strip, 2)
+check(d1.a._atlas == "UI-HUD-ActionBar-Frame-Divider-ThreeSlice-EdgeTop-c60" and d1.a._shown and not strip.dividers[2].a._shown,
+  "Forever's -c60 art where the plain name is missing; unused dividers hidden")
+C_Texture = noAtlas
+check(box1.buttons[1]._template == F.TEMPLATE and box1.buttons[1]._w == F.BUTTON, "drawer buttons are action-bar-sized")
+-- The editor under the macro window.
+D = ns.Drawers
+MacroFrame = mock("MacroFrame"); MacroFrame._shown = true
+MacroFrameText = mock("MacroFrameText"); MacroFrameText._shown = true
+-- The selected macro is 130 (character macros start after 120); the window shows a saved macro's
+-- new text by itself (UPDATE_MACROS), as Blizzard's does. SaveMacro must never be called.
+MacroFrame.macroBase = 120; MacroFrame.GetSelectedIndex = function() return 10 end
+MacroFrame.SaveMacro = function() error("editor called Blizzard's SaveMacro") end
+SAVED = 0
+do local edit = EditMacro
+  function EditMacro(i, name, icon, body)
+    local r = edit(i, name, icon, body)
+    if i == 130 then SAVED = SAVED + 1; MacroFrameText._text = MACROS[130][3] end
+    return r
+  end
+end
+MACROS[130] = { "Editing", 1, "#drawer\n#/cast spell:13165\n/click FGBDrawer1" }
+CLEARED = 0; function ClearCursor() CLEARED = CLEARED + 1 end
+MacroFrameText:SetText("#drawer\n#/cast spell:13165\n/click FGBDrawer1")
+ns.Test.DrawerEditor.Create()
+for _, f in ipairs(FRAMES) do if f._parent == MacroFrame then strip = f end end
+editorSlots = {}; for _, f in ipairs(FRAMES) do if f._parent == strip and f._template == "ActionButtonTemplate" then editorSlots[#editorSlots + 1] = f end end
+check(strip and strip._shown and #editorSlots == 16 and editorSlots[1]._shown and not editorSlots[2]._shown, "editor: a strip under a drawer macro, one button per line")
+local cursor
+function GetCursorInfo() if cursor then return unpack(cursor) end end
+cursor = { "item", 6948 }; strip._scripts.OnReceiveDrag(strip)
+check(MacroFrameText._text == "#drawer\n#/cast spell:13165\n#/use item:6948\n/click FGBDrawer1" and SAVED == 1 and CLEARED == 1,
+  "editor: an item dropped on the strip is added at the end and saved: " .. MacroFrameText._text:gsub("\n", " | "))
+ns.Test.DrawerEditor.Refresh()
+cursor = { "spell", 5, "spell", 1494 }; editorSlots[1]._scripts.OnReceiveDrag(editorSlots[1])
+check(MacroFrameText._text:find("^#drawer\n#/cast spell:1494\n#/cast spell:13165"), "editor: a spell dropped on a button goes in its place")
+cursor = { "macro", 123 }; MACROS[123] = MACROS[123] or { "Feed", 1, "/cast Feed Pet" }
+ns.Test.DrawerEditor.Refresh(); strip._scripts.OnReceiveDrag(strip)
+check(MacroFrameText._text:find("#/macro " .. MACROS[123][1] .. "\n/click"), "editor: a macro adds #/macro and its name")
+cursor = nil; ns.Test.DrawerEditor.Refresh()
+editorSlots[2]._scripts.OnClick(editorSlots[2], "RightButton")
+check(not MacroFrameText._text:find("13165"), "editor: right-click takes a button out")
+ns.Test.DrawerEditor.Refresh()
+editorSlots[1]._scripts.OnDragStart(editorSlots[1]); editorSlots[2]._mouse = true; editorSlots[1]._scripts.OnDragStop(editorSlots[1]); editorSlots[2]._mouse = false
+check(MacroFrameText._text:find("^#drawer\n#/use item:6948\n#/cast spell:1494"), "editor: dragging a button moves it")
+ns.Test.DrawerEditor.Refresh()
+editorSlots[1]._scripts.OnDragStart(editorSlots[1]); editorSlots[1]._scripts.OnDragStop(editorSlots[1])
+check(not MacroFrameText._text:find("6948"), "editor: dragging a button off takes it out")
+local long = "#drawer\n#/cast spell:1494" .. string.rep("\n#/use Some Very Long Item Name Here", 6)
+MacroFrameText:SetText(long); ns.Test.DrawerEditor.Refresh()
+cursor = { "item", 6948 }; strip._scripts.OnReceiveDrag(strip); cursor = nil
+check(MacroFrameText._text == long, "editor: nothing added past the 255 characters a macro holds")
+MacroFrameText:SetText("#showtooltip\n/cast Feed Pet"); ns.Test.DrawerEditor.Refresh()
+check(not strip._shown, "editor: hidden for a macro that isn't a drawer")
+function GetCursorInfo() end
+-- Off: macros lose our click, so Plumber could take them back.
+disable(dr)
+check(not MACROS[121][3]:find("/click"), "turning off removes our /click lines")
+check(not MACROS[127][3]:find("/click"), "turning off removes it from #drawer macros too")
+-- Left to Plumber: Plumber reads only #plumber:drawer, so #drawer macros stay ours.
+LOADED.Plumber = true
+enable(dr); ns.SetLeftTo(dr, "Plumber", true); runTimers()
+check(ns.LeftTo(dr, "Plumber") and not MACROS[121][3]:find("/click FGB") and MACROS[127][3]:find("/click FGBDrawer1$"),
+  "left to Plumber: its #plumber:drawer macros lose our click; a #drawer macro still opens ours")
+ns.SetLeftTo(dr, "Plumber", false); runTimers()
+check(MACROS[121][3]:find("/click FGBDrawer"), "taken back from Plumber: its macros are ours again")
+LOADED.Plumber = nil; ns.DB().leaveTo["ExtrasDrawers@Plumber"] = nil
+-- Which way a flyout opens: up near the bottom, down near the top, sideways (toward the middle) between.
+do
+  local gw, gh = UIParent.GetWidth, UIParent.GetHeight
+  UIParent.GetWidth = function() return 1200 end; UIParent.GetHeight = function() return 900 end
+  local function at(x, y) local f = mock(); f.GetCenter = function() return x, y end; return f end
+  check(F.DirectionFor(at(100, 100)) == "UP" and F.DirectionFor(at(100, 800)) == "DOWN"
+    and F.DirectionFor(at(400, 450)) == "RIGHT" and F.DirectionFor(at(900, 450)) == "LEFT"
+    and F.DirectionFor(at(nil, nil)) == "UP", "flyouts open up, down or sideways by where the opener sits")
+  UIParent.GetWidth, UIParent.GetHeight = gw, gh
+end
+-- Our item tooltip lines come as one block after an empty line.
+do
+  local tip = mock(); local lines = { "Rune of the Guard Captain" }
+  tip.NumLines = function() return #lines end
+  tip.AddLine = function(_, t) lines[#lines + 1] = t end
+  tip.AddDoubleLine = function(_, a) lines[#lines + 1] = a end
+  ns.Kit.ItemTooltip.Start(tip)
+  ns.Kit.ItemTooltip.AddInfo(tip, "Stockpile", "3/20")
+  ns.Kit.ItemTooltip.AddInfo(tip, "Can make", "", "gold", "inline")
+  check(#lines == 4 and lines[2] == " " and lines[3] == "Stockpile", "item tooltip: one empty line before our block, none between our lines")
+end

@@ -4,3 +4,6 @@
 
 # Private developer history, not shared
 dev/
+
+# desloppify local state
+.desloppify/

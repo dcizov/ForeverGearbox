@@ -37,9 +37,6 @@ local module = ns.Register("ExtrasCastBar", L.CASTBAR_DESC, {
     timerInside = true,
     craftsLeft = true,
 })
-if not module then
-    return
-end
 
 module.title = L.CASTBAR_TITLE
 module.category = "interface"
@@ -187,10 +184,8 @@ local craft = { spell = nil, left = 0, endsAt = 0 } -- the series being crafted
 
 -- Crafts queued after the one being cast; 0 when unknown.
 local function recasts()
-    local get = C_TradeSkillUI and C_TradeSkillUI.GetRemainingRecasts
-    if type(get) ~= "function" then return 0 end
-    local ok, n = pcall(get)
-    return ok and Kit.IsNumber(n) and n > 0 and n or 0
+    local n = C_TradeSkillUI.GetRemainingRecasts()
+    return Kit.IsNumber(n) and n > 0 and n or 0
 end
 
 local function craftText()
@@ -234,7 +229,6 @@ local function showCrafts()
     craftLine.text:SetText(craftText())
     craftLine:Show()
 end
-ns.CastBarCrafts = { Text = craftText, State = craft } -- for the checks
 
 -- A cast began: part of a series when crafts are queued after it, or when it's the last one of
 -- the series shown so far (nothing queued any more, the same spell, one left before).

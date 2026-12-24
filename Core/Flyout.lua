@@ -36,7 +36,6 @@ Flyout.SMALL = 30           -- SmallActionButtonTemplate
 Flyout.GAP = 2              -- the action bars' default Icon Padding
 -- Room around the buttons for the frame art: MainActionBar's BorderArt anchors.
 Flyout.LEFT, Flyout.RIGHT, Flyout.TOP, Flyout.BOTTOM = 6, 4, 6, 5
-Flyout.ACROSS = Flyout.LEFT + Flyout.RIGHT -- kept for callers: width beyond the buttons, vertically
 Flyout.OFFSET = 1           -- between a flyout and the button it opens from
 Flyout.TEMPLATE = "ActionButtonTemplate, SecureActionButtonTemplate"
 Flyout.SMALL_TEMPLATE = "SmallActionButtonTemplate, SecureActionButtonTemplate"
@@ -46,7 +45,6 @@ local DIVIDER = "UI-HUD-ActionBar-Frame-Divider-ThreeSlice-" -- Edge/Center piec
 
 -- The atlas name this client has: the plain one, else Forever's "-c60" variant; nil without either.
 local function atlasName(name)
-    if not (C_Texture and C_Texture.GetAtlasInfo) then return nil end
     if C_Texture.GetAtlasInfo(name) then return name end
     if C_Texture.GetAtlasInfo(name .. "-c60") then return name .. "-c60" end
 end
