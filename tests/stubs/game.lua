@@ -787,6 +787,10 @@ function GetGuildBankWithdrawMoney() return REPAIR.withdraw end
 POSTS = {}
 ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot)
   return { bag = bag, slot = slot, IsValid = function() return true end } end }
+ItemLocation.CreateFromEquipmentSlot = function(_, slot)
+  return { equipmentSlot = slot, IsValid = function() return true end } end
+EQUIP_LOCKED = {} -- equipment slot -> true while a swap there is on its way
+C_Item.IsLocked = function(loc) return EQUIP_LOCKED[loc.equipmentSlot] == true end
 Enum.ItemCommodityStatus = { Unknown = 0, Item = 1, Commodity = 2 }
 Enum.AuctionHouseSortOrder = { Price = 0, Name = 1, Level = 2, Bid = 3, Buyout = 4 }
 C_AuctionHouse = {

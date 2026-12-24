@@ -33,6 +33,9 @@
 -- What a place replaced is saved per character (`saved`), so a /reload while mounted still knows.
 -- A trinket the player puts on by hand while a place applies is kept: the place lets go of it. The
 -- replaced one comes back only from the bags: moved to the other slot meanwhile, it stays there.
+-- A swap takes a moment to land: places wait while one is on its way (the slot's item locked, or
+-- the asked-for trinket not shown yet, up to 2 s), and a trinket this module put on in the last
+-- 10 s (the rotation's) is not the player's choice: it becomes the one that comes back.
 --
 -- No automatic swap (rotation, places) while dead, casting, targeting a spell, holding something
 -- on the cursor, or under the Night Watchman's Torch buff: changing gear puts the torch out. The
@@ -397,8 +400,36 @@ local function checkAgain(seconds)
     end)
 end
 
-local function equip(slot, id)
+-- Swaps reach the server a moment after the call. Until one lands, the slot still shows the old
+-- trinket, or one the rotation sent just before; neither is a choice of the player's.
+local SETTLE = 2 -- seconds a swap may take to show
+local OURS = 10 -- seconds a trinket this module put on still counts as its own
+local sent = {} -- slot -> { id =, at = } the last swap asked for there
+local ours = { [13] = {}, [14] = {} } -- slot -> item ID -> GetTime this module put it on
+
+-- `byPlayer`: the player's own pick (a click, or one queued from a click), not ours.
+local function equip(slot, id, byPlayer)
+    sent[slot] = { id = id, at = GetTime() }
+    if byPlayer then wipe(ours[slot]) else ours[slot][id] = GetTime() end
     C_Item.EquipItemByName(id, slot)
+end
+
+local function putByUs(slot, id)
+    local at = ours[slot][id]
+    return at ~= nil and GetTime() - at < OURS
+end
+
+-- Whether a swap in `slot` is still on its way (the item locked, or the asked-for one not shown
+-- yet); if so, look again shortly.
+local function settling(slot)
+    local id, last = worn(slot), sent[slot]
+    local waiting = last and id ~= last.id and GetTime() - last.at < SETTLE
+    if not waiting and id then
+        local ok, locked = pcall(C_Item.IsLocked, ItemLocation:CreateFromEquipmentSlot(slot))
+        waiting = ok and locked == true
+    end
+    if waiting then checkAgain(0.5) end
+    return waiting or false
 end
 
 -- The player picked `id` for `slot`.
@@ -411,7 +442,7 @@ local function choose(slot, id)
         if not InCombatLockdown() then checkAgain(1) end -- the cursor or a cast: soon
     else
         queued[slot] = nil
-        equip(slot, id)
+        equip(slot, id, true)
     end
     refresh()
 end
@@ -500,10 +531,18 @@ local function hold(key, slot, id, bags, taken)
         taken[id] = true
         return true
     end
+    if settling(slot) then -- what shows now is not what the slot will hold
+        taken[id] = true
+        return true
+    end
     if saved[k] and current ~= saved[k] and current ~= nil then
-        -- The player put something else on while the place applied: theirs now.
-        saved[k], letGo[k] = nil, true
-        return false
+        if putByUs(slot, current) then
+            saved[k] = current -- our own swap (the rotation's) landed: that one comes back
+        else
+            -- The player put something else on while the place applied: theirs now.
+            saved[k], letGo[k] = nil, true
+            return false
+        end
     end
     if not (bags[id] and not taken[id]) then return false end
     if not saved[k] then saved[k] = current or 0 end
@@ -518,6 +557,7 @@ local function release(key, slot, placeIDs, bags, taken)
     letGo[k] = nil
     local back = saved[k]
     if back == nil then return end
+    if settling(slot) then return end -- e.g. the mount trinket is still going on
     local current = worn(slot)
     if not (current and placeIDs[current]) then
         saved[k] = nil -- the player changed it meanwhile
@@ -553,7 +593,7 @@ local function rotate()
         if id then
             queued[slot] = nil
             if worn(slot) ~= id and (bags[id] or worn(OTHER[slot]) == id) then
-                equip(slot, id)
+                equip(slot, id, true)
                 taken[id] = true
             end
         end
@@ -1007,6 +1047,9 @@ end
 
 module.OnDisable = function()
     wipe(queued)
+    wipe(sent)
+    wipe(ours[13])
+    wipe(ours[14])
     wipe(unknownSince)
     recheckAt = nil
     combatEndedAt = nil

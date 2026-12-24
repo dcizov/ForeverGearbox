@@ -187,6 +187,30 @@ MOUNTED = false; tr.Rotate()
 check(WORN[13] == 11122 and WORN[14] == 1005, "trinkets: and slot 2 gets its own back")
 for i, b in ipairs(TBAG) do if b == 274648 then table.remove(TBAG, i) break end end
 tr.Choose(13, 1001)
+-- Swaps land a moment after they are asked for. Getting off before the Carrot lands still brings
+-- your own back, and the rotation's swap landing while mounted is not taken for the player's.
+local syncEquip, later = C_Item.EquipItemByName, {}
+local function land() while #later > 0 do local e = table.remove(later, 1); syncEquip(e[1], e[2]) end end
+C_Item.EquipItemByName = function(id, slot) later[#later + 1] = { id, slot } end
+MOUNTED = true; tr.Rotate(); MOUNTED = false; tr.Rotate()
+check(WORN[14] == 1005 and #later == 1 and tr.db.saved.mount14 == 1005, "trinkets: getting off before the Carrot lands waits for it")
+land(); tr.Rotate(); land()
+check(WORN[14] == 1005 and next(tr.db.saved) == nil, "trinkets: then brings your own back")
+EQUIP_LOCKED[14] = true; MOUNTED = true; tr.Rotate()
+check(#later == 0, "trinkets: no mount swap while the slot's item is locked")
+EQUIP_LOCKED[14] = nil; tr.Rotate(); land(); MOUNTED = false; tr.Rotate(); land()
+check(WORN[14] == 1005 and next(tr.db.saved) == nil, "trinkets: and it goes on once unlocked")
+tr.db.rotation = true; tr.db.list14 = { 1002, 1005 } -- 1005 is a filler: gives way to 1002
+tr.Rotate()
+check(#later == 1 and later[1][1] == 1002, "trinkets: (the rotation asks for its trinket)")
+-- It is slow to land; the Carrot is asked for after it, and a look comes between the two landing.
+now = now + 3; MOUNTED = true; tr.Rotate()
+syncEquip(unpack(table.remove(later, 1))); now = now + 3; tr.Rotate(); land()
+check(WORN[14] == 11122 and tr.db.saved.mount14 == 1002, "trinkets: the rotation's swap landing while mounted keeps the Carrot on")
+MOUNTED = false; tr.Rotate(); land()
+check(WORN[14] == 1002 and next(tr.db.saved) == nil, "trinkets: and getting off gives the rotation's trinket back")
+C_Item.EquipItemByName = syncEquip
+tr.db.rotation = false; tr.db.list14 = {}; tr.Choose(14, 1005)
 -- Escape closes the menu (CloseSpecialWindows), and it is not one of the game's special frames.
 tr.OpenMenu(13)
 local menuFrame = tr.Entries[1]:GetParent()

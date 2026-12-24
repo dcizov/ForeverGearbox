@@ -24,6 +24,20 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-24: Trinkets mount swap no longer gives up on a swap still landing
+
+- Reported in game: the mount trinket sometimes did not go on when mounting, until a normal
+  trinket was put on by hand first. Likely cause, from the code: a swap still on its way (the
+  rotation's, or the mount trinket itself) showed a third trinket in the slot for a moment; the
+  mount swap took that for the player's choice and let go, so on dismounting nothing came back
+  and the mount trinket stayed on foot. Getting off before the mount trinket landed did the same.
+- Now the mount and Argent Dawn swaps wait while a swap in the slot is on its way (the item
+  locked, `C_Item.IsLocked`, or the trinket asked for not shown yet, up to 2 s). A trinket the
+  addon put on in the last 10 s is not the player's choice: it becomes the one that comes back.
+  Picks from the menu still count as the player's.
+- Checks recreate both races with swaps that land late. Not verified in game: whether the slot
+  is locked during a swap on Forever, and that the report is gone.
+
 ### 2026-12-24: Profession Leveling counts your bank and mail before buying
 
 - What waits in your own mail (Syndicator's counts, while Mail and Alts is on; a reagent's
