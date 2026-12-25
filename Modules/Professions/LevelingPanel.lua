@@ -473,7 +473,7 @@ local function refresh()
     for _, row in ipairs(result and result.shopping or {}) do
         if not row.craft and row.missing > 0 and row.source ~= "merchant" then items[#items + 1] = row.itemID end
     end
-    local houseOpen = SkillUp.Check.HouseOpen()
+    local houseOpen = ns.Kit.AuctionHouseOpen()
     checkButton:SetShown(houseOpen and #items > 0 or false)
     checkButton.items = items
     checkButton:SetText(checkLabel())

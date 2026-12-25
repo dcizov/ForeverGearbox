@@ -5,9 +5,8 @@
 -- UpdateDividers: the "ui-hud-actionbar-frame-divider" three-slices, 12 px thick, centred on the
 -- 2 px gap). Opening UP, DOWN, LEFT or RIGHT from where it starts. Used by Drawer Macros, Pet Food
 -- and the Trinkets menu.
--- History (2026-12-18): first a grid on a tooltip box, then the spell flyout's strip
--- (UI-HUD-ActionBar-IconFrame-Flyout*), whose Forever art draws a border on one side only and so
--- looked cut off; small 30 px buttons were too small.
+-- Not the spell flyout's own strip (UI-HUD-ActionBar-IconFrame-Flyout*): its Forever art draws a
+-- border on one side only and looks cut off.
 --
 -- Forever draws some action bar atlases from its own "-c60" variants; an atlas missing under its
 -- plain name is looked up with that suffix. Without the art the buttons stand bare.
@@ -127,8 +126,7 @@ end
 
 -- The button a flyout opens from shows, while it is open, the dark border action buttons get then
 -- (FlyoutBorderShadow, 4 px outside the button; ActionButtonTemplate has it as BorderShadow). No
--- flyout arrow: ours open on a right-click or at the cursor, and an arrow reads as "click here"
--- (tried 2026-12-18, dropped the same day).
+-- flyout arrow: ours open on a right-click or at the cursor, and an arrow reads as "click here".
 function Flyout.MarkOpener(button, direction, open)
     local shadow, arrow = button.BorderShadow, button.Arrow
     if type(shadow) == "table" then shadow:SetShown(open and true or false) end

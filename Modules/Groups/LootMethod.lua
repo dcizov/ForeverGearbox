@@ -27,11 +27,9 @@ module.options = {
 local SOUND = "RAID_WARNING"
 local warned -- the method last warned about in this group
 
-local function masterName(partyID, raidID)
-    local unit = Kit.IsNumber(raidID) and ("raid" .. raidID)
-        or (Kit.IsNumber(partyID) and (partyID == 0 and "player" or ("party" .. partyID)))
-    local name = unit and UnitName(unit)
-    return Kit.IsText(name, true) and name or nil
+local function masterUnit(partyID, raidID)
+    return Kit.IsNumber(raidID) and ("raid" .. raidID)
+        or (Kit.IsNumber(partyID) and (partyID == 0 and "player" or ("party" .. partyID))) or nil
 end
 
 -- The warning for the group's method now, or nil.
@@ -43,8 +41,10 @@ local function warningNow()
     if not Kit.IsNumber(method) then return nil end
     if method == methods.Freeforall then return method, L.LOOTMETHOD_FFA end
     if method == methods.Masterlooter and module.db.master then
-        local name = masterName(partyID, raidID)
-        if name == UnitName("player") then return nil end -- you hand it out
+        local unit = masterUnit(partyID, raidID)
+        -- By unit, not by name: someone else in the group can have your first name.
+        if unit and UnitIsUnit(unit, "player") then return nil end -- you hand it out
+        local name = unit and Kit.FullName(unit)
         return method, name and L.LOOTMETHOD_MASTER_NAMED:format(name) or L.LOOTMETHOD_MASTER_SOMEONE
     end
     return method, nil

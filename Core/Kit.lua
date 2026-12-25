@@ -3,19 +3,24 @@
 --
 --   Kit.IsReadable(v), IsText(v, nonEmpty), IsNumber(v)   secret-value checks
 --   Kit.HasEvent(event)                                    whether this client has the event
---   Kit.SpellbookRanks()                                   name -> { id, rank }: best known rank of each spell
+--   Kit.SpellbookRanks()                                   name -> { id, rank }: best known rank of each spell;
+--                                                          spell ID -> name of those whose rank isn't loaded
+--   Kit.FullName(unit)                                     a player's first name and surname
 --   Kit.MeterTotals(), Kit.BlendRatio(store, key, r, n, b) the fight's damage per spell; learned ratios
 --   Kit.AfterCombat(fn)                                    now, or once combat ends
+--   Kit.WhenQuiet(module, fn)                              now, or once combat or a loading screen is over
 --   Kit.Timer(module)                                      a restartable one-shot timer
 --   Kit.After(module, seconds, fn)                         a one-shot call; several may wait at once
 --   Kit.Coalesce(module, delay, fn)                        a call that runs once per burst
 --   Kit.Debounce(module, delay, maxWait, fn)               a call that runs once a burst is quiet
 --   Kit.HasManaBar()                                       whether the player's class has a mana bar
 --   Kit.MinimapIsSquare, PlaceOnMinimapEdge, MinimapCursorAngle   our buttons on the minimap edge
---   Kit.Call(fn, ...), Kit.Report(err)                     run a callback; report an error
+--   Kit.Call(fn, ...), CallOnce(fn, ...), Report(err)      run a callback; report an error (CallOnce: the first only)
+--   Kit.AuctionHouseOpen(), SearchAuctionHouse(itemID)     Blizzard's auction house window: open; search it
 --   Kit.Timed, Perf*, Log*, Startup, Site                   Diagnostics.lua: /fgb profile, Troubleshooting Log
 --   Kit.Options.Chat(desc)                                 the Chat Messages option every module builds alike
 --   Kit.Colors                                             the text colors every module uses
+--   Kit.Gold(name), ItemText(id), ClassText(name, class)   names in chat lines: gold, an item's link, class color
 --   Kit.ItemTooltip.AddInfo/ItemID/Start                    lines on item tooltips (one block)
 --   Kit.EditMode, Kit.NewItemMarks                          Mover.lua, ItemMarks.lua
 local _, ns = ...
@@ -48,6 +53,17 @@ end
 ---@return boolean
 function Kit.IsNumber(value)
     return not (issecretvalue and issecretvalue(value)) and type(value) == "number"
+end
+
+-- A unit's name with its surname, or nil. On Forever UnitName's second value is the surname and a
+-- first name alone isn't one character: two on the same account can share it.
+---@param unit string
+---@return string|nil
+function Kit.FullName(unit)
+    local name, surname = UnitName(unit)
+    if not Kit.IsText(name, true) then return nil end
+    if not Kit.IsText(surname, true) then return name end
+    return name .. Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR .. surname
 end
 
 -- Registering an event the client doesn't have is an error; Forever is still changing.
@@ -111,10 +127,13 @@ end
 
 -- name -> { id, rank }: the highest rank of every active spell in the player's spellbook, the rank
 -- read from its "Rank N" subtext (Forever renumbers some ranks, so the IDs' order says nothing).
+-- Also spell ID -> name for the spells whose rank text the client hasn't loaded: those count as
+-- rank 0 here, so their name's best rank may be wrong until it has.
 ---@return table<string, { id: integer, rank: integer }>
+---@return table<integer, string>
 function Kit.SpellbookRanks()
     local book = C_SpellBook
-    local out = {}
+    local out, unread = {}, {}
     local bank = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
     local spellType = Enum.SpellBookItemType and Enum.SpellBookItemType.Spell or 1
     for line = 1, book.GetNumSpellBookSkillLines() or 0 do
@@ -125,33 +144,38 @@ function Kit.SpellbookRanks()
                 local id, name = item and item.spellID, item and item.name
                 if item and item.itemType == spellType and Kit.IsNumber(id) and Kit.IsText(name, true)
                     and not item.isPassive then
-                    local rank = rankIn(Kit.IsText(item.subName, true) and item.subName
-                        or C_Spell.GetSpellSubtext(id))
+                    local text = Kit.IsText(item.subName, true) and item.subName or C_Spell.GetSpellSubtext(id)
+                    if not Kit.IsText(text, true) and not C_Spell.IsSpellDataCached(id) then unread[id] = name end
+                    local rank = rankIn(text)
                     local have = out[name]
                     if not have or rank > have.rank then out[name] = { id = id, rank = rank } end
                 end
             end
         end
     end
-    return out
+    return out, unread
 end
 
 -- Errors in our callbacks are reported but never stop what called them: Kit.Report hands an error
--- to the game's error handler (BugSack and the like show it), Kit.Call runs fn under pcall and
--- reports. Kit.Call returns pcall's results: true and fn's values, or false and the error.
+-- to the game's error handler (BugSack and the like show it), Kit.Call runs fn and reports from inside
+-- xpcall, so the report has the stack of the line that failed. Kit.Call returns true and fn's values,
+-- or false and the error.
 ---@param err any
 function Kit.Report(err)
     local handler = geterrorhandler and geterrorhandler()
     if handler then handler(err) end
 end
 
+local function reportAndPass(err)
+    Kit.Report(err)
+    return err
+end
+
 ---@param fn function
 ---@return boolean ok
 ---@return any ... fn's values, or the error
 function Kit.Call(fn, ...)
-    local result = { pcall(fn, ...) }
-    if not result[1] then Kit.Report(result[2]) end
-    return unpack(result, 1, table.maxn(result))
+    return xpcall(fn, reportAndPass, ...)
 end
 
 -- Kit.Call for rules asked on every refresh (a settings row's shown/usable, a notice's shown):
@@ -161,12 +185,11 @@ local reported = setmetatable({}, { __mode = "k" })
 ---@return boolean ok
 ---@return any ... fn's values, or the error
 function Kit.CallOnce(fn, ...)
-    local result = { pcall(fn, ...) }
-    if not result[1] and not reported[fn] then
+    return xpcall(fn, function(err)
+        if reported[fn] then return err end
         reported[fn] = true
-        Kit.Report(result[2])
-    end
-    return unpack(result, 1, table.maxn(result))
+        return reportAndPass(err)
+    end, ...)
 end
 
 -- Combat ------------------------------------------------------------------------------------------
@@ -192,6 +215,50 @@ function Kit.AfterCombat(fn)
         combatFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
     end
     waiting[#waiting + 1] = fn
+end
+
+-- Chat lines nobody asked for wait here while they'd be missed: in combat and during a loading
+-- screen, and for QUIET seconds after either. fn is dropped if its module turned off meanwhile.
+local QUIET = 3
+local unsaid, loadingScreen = {}, false
+
+local function noisy() return loadingScreen or InCombatLockdown() end
+
+local function sayUnsaid()
+    if noisy() then return end -- the end of it asks again
+    local list = unsaid
+    unsaid = {}
+    for _, entry in ipairs(list) do
+        local module = entry.module
+        if not module or (module.enabled and module._stops == entry.stops) then Kit.Call(entry.fn) end
+    end
+end
+
+local quietFrame = CreateFrame("Frame")
+quietFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+quietFrame:RegisterEvent("LOADING_SCREEN_ENABLED")
+quietFrame:RegisterEvent("LOADING_SCREEN_DISABLED")
+quietFrame:SetScript("OnEvent", function(_, event)
+    if event == "LOADING_SCREEN_ENABLED" then
+        loadingScreen = true
+        return
+    elseif event == "LOADING_SCREEN_DISABLED" then
+        loadingScreen = false
+    elseif event ~= "PLAYER_REGEN_ENABLED" then
+        return
+    end
+    if #unsaid > 0 then C_Timer.After(QUIET, sayUnsaid) end
+end)
+
+---@param module GearboxModule|nil nil for the addon itself
+---@param fn function
+function Kit.WhenQuiet(module, fn)
+    if module and not module.enabled then return end
+    if noisy() then
+        unsaid[#unsaid + 1] = { module = module, stops = module and module._stops, fn = fn }
+    else
+        Kit.Call(fn)
+    end
 end
 
 -- Timers ------------------------------------------------------------------------------------------
@@ -377,6 +444,30 @@ Kit.Colors = {
 }
 
 local COLORS = Kit.Colors
+
+-- Names in chat lines, so they stand out: places, spells and NPCs in gold, an item as its link
+-- (its quality's color, and it can be clicked), a character in the class color when it is known.
+---@param name string|nil
+---@return string
+function Kit.Gold(name)
+    return "|cffffd100" .. (name or "?") .. "|r"
+end
+
+---@param itemID number
+---@return string
+function Kit.ItemText(itemID)
+    local name, link = C_Item.GetItemInfo(itemID)
+    return link or Kit.Gold(name or C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID) or ("item:" .. itemID))
+end
+
+---@param name string|nil
+---@param class string|nil the class token, such as "HUNTER"
+---@return string
+function Kit.ClassText(name, class)
+    local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if color and color.WrapTextInColorCode then return color:WrapTextInColorCode(name or "?") end
+    return Kit.Gold(name)
+end
 
 -- Item tooltips -------------------------------------------------------------------------------------
 -- module:OnItemInfo(fn) (Host.lua) calls fn(tooltip, data) after the game fills in an item tooltip;

@@ -23,6 +23,16 @@ RECASTS = 2; C_TradeSkillUI.GetRemainingRecasts = function() return RECASTS end
 CASTING = { "Bolt of Linen Cloth", "", 1, now * 1000, now * 1000 + 2000 }; fire("UNIT_SPELLCAST_START", "player")
 local craftLine = find(function(f) return f._parent == bar and f.text end)
 check(craftLine and craftLine._shown and craftLine.text._text == "3 left · 0:06", "cast bar: 3 crafts left, 6 s in all (" .. tostring(craftLine and craftLine.text._text) .. ")")
+-- The profession window shows the count itself: only the time while it's open, changing mid-craft.
+local saveWindow = ProfessionsFrame
+ProfessionsFrame = mock(); ProfessionsFrame._shown = true
+craftLine._scripts.OnUpdate(craftLine, 1)
+check(craftLine._shown and craftLine.text._text == "0:06 left", "cast bar: only the time once the profession window opens (" .. tostring(craftLine.text._text) .. ")")
+fire("UNIT_SPELLCAST_START", "player")
+check(craftLine.text._text == "0:06 left", "cast bar: only the time when a craft starts with the window open")
+ProfessionsFrame._shown = false; craftLine._scripts.OnUpdate(craftLine, 1)
+check(craftLine.text._text == "3 left · 0:06", "cast bar: the count is back once the window closes")
+ProfessionsFrame = saveWindow
 RECASTS = 1; now = now + 2; CASTING = { "Bolt of Linen Cloth", "", 1, now * 1000, now * 1000 + 2000 }; fire("UNIT_SPELLCAST_START", "player")
 check(craftLine.text._text == "2 left · 0:04", "cast bar: counts down with each craft")
 RECASTS = 0; now = now + 2; CASTING = { "Bolt of Linen Cloth", "", 1, now * 1000, now * 1000 + 2000 }; fire("UNIT_SPELLCAST_START", "player")

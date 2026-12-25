@@ -16,9 +16,9 @@
 --                 C_TradeSkillUI.GetRemainingRecasts() counts the crafts after the one being cast,
 --                 as Blizzard's crafting page reads it (Remaining + 1 is the batch,
 --                 Blizzard_Professions/Blizzard_ProfessionsCrafting.lua, forever branch); the time is
---                 the rest of this cast plus that many casts of the same length
--- (There was a "as wide as the Cooldown Manager" width option: resizing this Edit Mode frame
--- risks tainting Edit Mode, so it went on 2026-12-17.)
+--                 the rest of this cast plus that many casts of the same length. While the
+--                 profession window is open only the time ("0:36 left"): the window shows the count
+-- The bar's width is left alone: resizing this Edit Mode frame risks tainting Edit Mode.
 --
 -- Hooks the bar's OnShow and SetLook; listens to the player's UNIT_SPELLCAST_CHANNEL_* events, and
 -- for craftsLeft UNIT_SPELLCAST_START/INTERRUPTED/FAILED and UPDATE_TRADESKILL_CAST_STOPPED.
@@ -190,7 +190,10 @@ end
 
 local function craftText()
     local seconds = math.max(0, math.floor(craft.endsAt - GetTime() + 0.5))
-    return L.CASTBAR_CRAFTS_LEFT_FORMAT:format(craft.left, math.floor(seconds / 60), seconds % 60)
+    local minutes, rest = math.floor(seconds / 60), seconds % 60
+    local window = _G.ProfessionsFrame -- loaded on demand; it shows the count itself
+    if window and window:IsShown() then return L.CASTBAR_CRAFTS_TIME_FORMAT:format(minutes, rest) end
+    return L.CASTBAR_CRAFTS_LEFT_FORMAT:format(craft.left, minutes, rest)
 end
 
 local function placeCraftLine()
@@ -221,7 +224,7 @@ local function showCrafts()
         craftLine:SetScript("OnUpdate", function(self, elapsed)
             wait = wait - elapsed
             if wait > 0 then return end
-            wait = 0.2
+            wait = 0.2 -- also how soon opening or closing the profession window shows
             self.text:SetText(craftText())
         end)
     end

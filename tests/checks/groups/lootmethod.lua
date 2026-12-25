@@ -35,5 +35,10 @@ ns.SetOption(lm, "master", true)
 INGROUP = false; LM.Check(); INGROUP = true; METHOD = 0; LM.Check()
 check(said(L.LOOTMETHOD_FFA), "lootmethod: a new group warns again")
 
+-- Someone with your first name and another surname hands it out: not you, and named in full.
+function UnitName(u) if u == "party2" then return "Ivayi", "Stone" end return "Ivayi", "Dawnfield" end
+METHOD, PARTY = 3, nil; LM.Check(); METHOD, PARTY = 2, 2; LM.Check()
+check(said(L.LOOTMETHOD_MASTER_NAMED:format("Ivayi Stone")), "lootmethod: a master looter sharing your first name is not you")
+
 INGROUP = nil
 UnitIsGroupLeader, C_PartyInfo.GetLootMethod, Enum.LootMethod, UnitName = oldLeader, oldGet, oldEnum, oldName

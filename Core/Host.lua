@@ -309,9 +309,7 @@ end
 -- A chat line the module shows by itself, unless the player turned its Chat Messages off.
 ---@param message string
 function Module:Print(message)
-    if self.db.chat ~= false then
-        DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99" .. (self.title or self.name) .. ":|r " .. message)
-    end
+    if self.db.chat ~= false then ns.Say(self, message) end
 end
 
 -- Registering -------------------------------------------------------------------------------------

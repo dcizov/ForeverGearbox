@@ -580,7 +580,7 @@ function SkillUp.StartTrip()
     end
     local ok = SkillUp.FollowStop(stop)
     if ok then
-        ns.Say(module, L.SKILLUP_TRIP_FIRST:format(stop.place.name, stop.place.zone or "?"))
+        ns.Say(module, L.SKILLUP_TRIP_FIRST:format(Kit.Gold(stop.place.name), stop.place.zone or "?"))
     else
         ns.Refuse(L.SKILLUP_PIN_FAILED)
     end
@@ -613,7 +613,7 @@ local function closed(kind)
             return
         end
         if SkillUp.FollowStop(nextStop) then
-            module:Print(L.SKILLUP_TRIP_NEXT:format(nextStop.place.name, nextStop.place.zone or "?"))
+            module:Print(L.SKILLUP_TRIP_NEXT:format(Kit.Gold(nextStop.place.name), nextStop.place.zone or "?"))
         end
     end)
 end

@@ -193,8 +193,11 @@ local function pass()
     sweep = false
     local _, now = watchList()
     last = now
-    if untracked > 0 then module:Print(L.QUESTLEVEL_UNTRACKED:format(untracked)) end
-    if tracked > 0 then module:Print(L.QUESTLEVEL_TRACKED:format(tracked)) end
+    if untracked == 0 and tracked == 0 then return end
+    Kit.WhenQuiet(module, function()
+        if untracked > 0 then module:Print(L.QUESTLEVEL_UNTRACKED:format(untracked)) end
+        if tracked > 0 then module:Print(L.QUESTLEVEL_TRACKED:format(tracked)) end
+    end)
 end
 
 local queue, cancel = Kit.Coalesce(module, DELAY, pass)

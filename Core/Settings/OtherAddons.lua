@@ -26,9 +26,6 @@ local HELPERS = {
 }
 Other.HELPERS = HELPERS -- for the checks
 
--- How an addon in the way is named: its .toc Title without colour codes, else its folder.
-local function titleOf(addon) return ns.AddonTitle(addon) end
-
 function Other.State(addon)
     local api = C_AddOns
     if api.IsAddOnLoaded(addon) then return "loaded" end
@@ -79,7 +76,7 @@ function Other.List()
     for addon, lines in pairs(byAddon) do
         if not helper[addon] then
             local state = Other.State(addon)
-            others[#others + 1] = { addon = addon, name = titleOf(addon), state = state, icon = iconOf(addon, state), lines = lines }
+            others[#others + 1] = { addon = addon, name = ns.AddonTitle(addon), state = state, icon = iconOf(addon, state), lines = lines }
         end
     end
     table.sort(others, function(a, b) return a.name < b.name end)

@@ -11,7 +11,7 @@ assert(Needs and module, "BuffReminderButtons.lua loads after BuffReminder.lua (
 local spellName = Needs.SpellName
 
 local WELL_FED = Needs.WELL_FED -- the Edit Mode sample's icon
-local ICON = 40       -- an icon button's size
+local ICON = 45       -- an icon button's size: the action bars' (their frame art is made for it)
 local CELL = ICON + 4 -- the room each one takes across (the icon and the spell flyout's gap);
                       -- what a button is for is in its tooltip, as on the action bars
 -- The Edit Mode box: three buttons' room, whatever shows, so it never changes size; the buttons
@@ -197,7 +197,7 @@ local function setAction(button, row)
 end
 
 -- Positions the Edit Mode anchor and puts the secure holder at the same spot and scale (out of
--- combat only), both as Kit.EditMode places frames: the center at x, y from the screen's center,
+-- combat, or once it ends), both as Kit.EditMode places frames: the center at x, y from the screen's center,
 -- in UIParent units whatever the scale. The holder gets the same numbers rather than an anchor to
 -- the anchor: anchoring a secure frame to another frame makes that frame protected, and Edit Mode
 -- cannot move protected frames. The buttons line up on the holder's center, so the row stays
@@ -206,11 +206,12 @@ local function placeAnchor()
     local scale, x, y = module.db.scale / 100, module.db.x, module.db.y
     anchor:SetScale(scale)
     Kit.EditMode.Place(anchor, x, y)
-    if holder and not InCombatLockdown() then
+    Kit.AfterCombat(function()
+        if not holder then return end
         holder:SetScale(scale)
         holder:ClearAllPoints()
         holder:SetPoint("CENTER", UIParent, "CENTER", x / scale, y / scale)
-    end
+    end)
 end
 
 -- Where button i of n sits: in a row across the holder's (the box's) centre.

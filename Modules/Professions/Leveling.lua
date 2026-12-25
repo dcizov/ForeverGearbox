@@ -66,7 +66,6 @@ local module = ns.Register("ExtrasSkillUp", L.SKILLUP_DESC, {
     listMark = true,      -- gold * on the route's recipes in Blizzard's recipe list
     markup = 10,          -- percent on auction prices: buying many goes past the cheapest listing
     maxAge = 7,           -- days an auction price or listing stays good; 0: no limit
-    tripWorth = 50,       -- no longer used (Fastest counts stops itself); kept for saved data
     checkOnOpen = false,  -- check the route's materials when the auction house opens
     elsewhere = true,     -- say how many wait in the mail and on alts (Syndicator)
     -- Data, not settings:
@@ -158,7 +157,7 @@ SkillUp.StopFollowing = none
 SkillUp.TripListen = none       -- (module) registers the trip's events
 -- LevelingAuction.lua
 local function no() return false end
-SkillUp.Check = { Answered = none, Running = no, HouseOpen = no, Item = none, Listen = none, Stop = none }
+SkillUp.Check = { Answered = none, Running = no, Item = none, Listen = none, Stop = none }
 
 function SkillUp.Fastest()
     return module.db.mode == "fastest"

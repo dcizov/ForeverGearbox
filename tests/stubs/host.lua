@@ -29,6 +29,7 @@ local function initializer(kind, data)
   function i:AddShownPredicate(fn) table.insert(self.shown, fn) end
   function i:SetParentInitializer(parent, modify) self.parent, self.modify = parent, modify end
   function i:AddModifyPredicate(fn) self.modify = fn end
+  function i:AddSearchTags(...) self.tags = self.tags or {}; for _, t in ipairs({ ... }) do table.insert(self.tags, t:upper()) end end
   function i:IsShown() for _, fn in ipairs(self.shown) do if not fn() then return false end end return true end
   return i
 end
@@ -40,7 +41,8 @@ Settings = {
   RegisterCanvasLayoutSubcategory = function(parent, frame, name) local c = category(name, parent); c.frame = frame; return c end,
   RegisterAddOnCategory = function(cat) SETTINGS.addon = cat end,
   RegisterProxySetting = function(cat, variable, kind, name, default, get, set)
-    return { variable = variable, kind = kind, name = name, default = default, GetValue = get, SetValue = set }
+    return { variable = variable, kind = kind, name = name, default = default, GetValue = get, SetValue = set,
+      NotifyUpdate = function(self) self.notified = (self.notified or 0) + 1 end }
   end,
   RegisterInitializer = function(cat, init) element(cat, init) end,
   CreateElementInitializer = function(template, data)

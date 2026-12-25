@@ -37,7 +37,7 @@ check(count() == 5 and last():find("this hour", 1, true) and last():find("frees 
 
 local chat = {}
 local oldAdd = DEFAULT_CHAT_FRAME.AddMessage
-DEFAULT_CHAT_FRAME.AddMessage = function(_, m) chat[#chat + 1] = m end
+DEFAULT_CHAT_FRAME.AddMessage = function(_, m) chat[#chat + 1] = asRead(m) end
 fire("UI_ERROR_MESSAGE", 1, TRANSFER_ABORT_TOO_MANY_INSTANCES)
 check(chat[1] and chat[1]:find("frees up at", 1, true), "instance limit: when the game turns you away, when it frees up")
 chat = {}; SlashCmdList.FGBINSTANCES("")
@@ -68,3 +68,18 @@ leave(); runUntil(now + 3700); chat = {}; SlashCmdList.FGBINSTANCES("")
 check(chat[1] and chat[1]:find("No dungeon entries", 1, true) and count() == 0, "instance limit: gone after the hour")
 DEFAULT_CHAT_FRAME.AddMessage = oldAdd
 UnitGUID = oldGUID; mobGUID = nil; INSTANCE = { false }
+
+-- Surnames: a character with your first name has entries of its own; ones saved before surnames
+-- counted ("First-") become this character's.
+do
+  local plain, before = UnitName, ns.DB().instances
+  function UnitName() return "Ivayi", "Dawnfield" end
+  ns.DB().instances = {
+    { t = GetServerTime(), id = 36, name = "Deadmines", char = "Ivayi-" },
+    { t = GetServerTime(), id = 36, name = "Deadmines", char = "Ivayi Stone" } }
+  disable(il); enable(il)
+  local e = ns.DB().instances
+  check(e[1].char == "Ivayi Dawnfield" and e[2].char == "Ivayi Stone", "instance limit: entries belong to a first name and surname")
+  UnitName, ns.DB().instances = plain, before
+  disable(il); enable(il)
+end

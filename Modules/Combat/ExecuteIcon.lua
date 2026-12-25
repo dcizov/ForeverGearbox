@@ -149,9 +149,23 @@ local function extraPower()
     return math.max(0, have - cost)
 end
 
+-- The spell's hit and damage per extra point, read again only when the description or the combo points
+-- changed: the same text comes back many times a second in a fight.
+local readText, readPoints, readLow, readPerPoint
+local function describedHit()
+    local desc = C_Spell.GetSpellDescription(ability.id)
+    if not Kit.IsText(desc, true) then return nil end -- also a secret one, which can't be compared
+    local points = ability.info.combo and comboPoints() or 1
+    if desc ~= readText or points ~= readPoints then
+        readText, readPoints = desc, points
+        readLow, readPerPoint = parse(desc, points)
+    end
+    return readLow, readPerPoint
+end
+
 -- The hit before the learned ratio (what a fight's damage is compared with), or nil.
 local function rawHit()
-    local low, perPoint = parse(C_Spell.GetSpellDescription(ability.id), ability.info.combo and comboPoints() or 1)
+    local low, perPoint = describedHit()
     if not low then return nil end
     return low + perPoint * extraPower()
 end
@@ -274,6 +288,9 @@ local function update()
     frame:Show()
 end
 
+-- Health, power and usability change together and many times a second: one update for a burst.
+local updateSoon = Kit.Coalesce(module, 0.05, update)
+
 -- Edit Mode: the icon in full as the sample.
 local function showPreview(active)
     preview = active
@@ -299,9 +316,9 @@ module.OnEnable = function(self)
     place()
     findAbility()
     self:On("PLAYER_TARGET_CHANGED", update)
-    self:OnUnit("UNIT_HEALTH", { "target" }, update)
-    self:OnUnit("UNIT_POWER_FREQUENT", { "player" }, update)
-    self:On("SPELL_UPDATE_USABLE", update)
+    self:OnUnit("UNIT_HEALTH", { "target" }, updateSoon)
+    self:OnUnit("UNIT_POWER_FREQUENT", { "player" }, updateSoon)
+    self:On("SPELL_UPDATE_USABLE", updateSoon)
     self:On("SPELLS_CHANGED", relearnAbility)
     self:OnUnit("UNIT_SPELLCAST_SUCCEEDED", { "player" }, onCast)
     self:On("PLAYER_REGEN_ENABLED", function() learn(METER_TRIES) end)

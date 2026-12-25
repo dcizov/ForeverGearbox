@@ -15,14 +15,12 @@
 --     makes the icons pulse until it ends;
 --   * Hunter aspect mistakes (one switch, `aspects`): Cheetah/Pack with a hostile target before a
 --     pull, Pack inside a dungeon, and a red error-text alert when combat starts with Cheetah or
---     Pack active (both daze on hit; Pack dazes the group). Their four separate switches and the
---     Cheetah-for-travel suggestion went on 2026-12-17.
+--     Pack active (both daze on hit; Pack dazes the group).
 --
 -- A row of icon buttons in the action bars' frame art, one per thing missing, in order (weapons,
 -- food, the class buff, an aspect mistake), centred on its Edit Mode box: the minutes left in the
 -- corner of a weapon running out, a red border on an aspect mistake. Each one's tooltip says what
--- it is for and what a click puts on. (Until 2026-12-18 one
--- text box showed the most pressing and listed the rest in its tooltip.)
+-- it is for and what a click puts on.
 -- Left click applies the fix through SecureActionButtonTemplate: items use type="item" plus the
 -- "target-slot" attribute so the item is applied to that weapon slot; spells are cast by name so
 -- the client picks the highest known rank. Right click dismisses the row for `dismiss` minutes.
@@ -109,7 +107,7 @@ local WHERE = { { "always", L.BUFFREM_WHERE_ALWAYS }, { "group", L.BUFFREM_WHERE
 module.options = {
     { key = "weapons", name = L.BUFFREM_WEAPONS, description = L.BUFFREM_WEAPONS_DESC, choices = WHERE },
     { key = "soon", advanced = true, name = L.BUFFREM_SOON, description = L.BUFFREM_SOON_DESC, min = 0, max = 10, step = 1,
-      zero = L.BUFFREM_SOON_ZERO },
+      format = L.MINUTES, zero = L.BUFFREM_SOON_ZERO },
     { key = "food", name = L.BUFFREM_FOOD, description = L.BUFFREM_FOOD_DESC, choices = WHERE },
     { key = "xpFood", name = L.BUFFREM_XP_FOOD, description = L.BUFFREM_XP_FOOD_DESC, shown = function() return leveling() end },
     { key = "sleepingBag", name = L.BUFFREM_SLEEP, description = L.BUFFREM_SLEEP_DESC, shown = function() return leveling() end },
@@ -118,7 +116,7 @@ module.options = {
     { key = "group", name = L.BUFFREM_GROUP, description = L.BUFFREM_GROUP_DESC, choices = WHERE, shown = givesBuffs },
     { key = "fury", name = L.BUFFREM_FURY, description = L.BUFFREM_FURY_DESC, shown = isPaladin },
     { key = "aspects", name = L.BUFFREM_ASPECTS, description = L.BUFFREM_ASPECTS_DESC, shown = isHunter },
-    { key = "dismiss", advanced = true, name = L.BUFFREM_DISMISS, description = L.BUFFREM_DISMISS_DESC, min = 1, max = 60, step = 1 },
+    { key = "dismiss", advanced = true, name = L.BUFFREM_DISMISS, description = L.BUFFREM_DISMISS_DESC, min = 1, max = 60, step = 1, format = L.MINUTES },
 }
 
 function module:IsAvailable()

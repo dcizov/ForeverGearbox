@@ -49,6 +49,7 @@ check(#rows == 1 and rows[1].row.key == "aspect", "buff reminder: a weapon with 
 WEAPONBUFF[16] = 2 * 60 * 1000; brRefresh(); rows = brRows()
 check(#rows == 2 and rows[1].row.label == "Main Hand" and rows[1].face.left._text == "2m"
   and rows[1].row.title == "Main Hand: 2 min left", "buff reminder: the minutes left in the corner of a weapon running out")
+check(rows[1]._w == 45, "buffs: icons the size of the action bars' buttons")
 check(rows[1]._w == rows[2]._w and rows[1]._w == rows[1]._h
   and EDITREG.ExtrasBuffReminder.frame._w > 2 * rows[1]._w,
   "buff reminder: every button one size; the Edit Mode box holds three")
@@ -93,6 +94,11 @@ do
   br.db.scale, br.db.x, br.db.y = 50, 100, -40; br.OnOptionChanged(br, "scale"); EDITREG.ExtrasBuffReminder.apply()
   check(anchorF._point[4] == 200 and anchorF._point[5] == -80 and holderDriver._point[4] == 200 and holderDriver._point[5] == -80,
     "buff reminder: the button sits where its Edit Mode box is, at half size too")
+  local holderF = find(function(f) return f._template == "SecureHandlerStateTemplate" end)
+  COMBAT = true; br.db.scale = 150; EDITREG.ExtrasBuffReminder.apply()
+  check(holderF._scale == 0.5, "buff reminder: resized in combat, the buttons wait")
+  COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED")
+  check(holderF._scale == 1.5 and anchorF._scale == 1.5, "buff reminder: and take the new size after it")
   br.db.scale, br.db.x, br.db.y = 100, 0, -180; EDITREG.ExtrasBuffReminder.apply()
 end
 

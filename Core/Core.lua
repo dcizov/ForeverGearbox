@@ -5,7 +5,7 @@
 -- the module's page says so (Core/Settings/OtherAddons.lua).
 --
 -- The files share only what is listed here, on the addon's namespace `ns`; everything else stays
--- local to its file. The .toc loads Locales/, then Core/, then the modules, then Settings.lua and SettingsPages.lua.
+-- local to its file. The .toc loads Locales/, then Core/, then Data/, then the modules, then Core/Settings/.
 --
 --   ns.L                      every text, by key (Locales/enUS.lua, Locales/deDE.lua)
 --   ns.Kit                    helpers the modules use: secret-value checks, error reporting, timers,
@@ -28,6 +28,7 @@
 --   ns.Profile()              /fgb profile: starts timing, or reports and stops (Core/Diagnostics.lua)
 --   ns.Say(module, text)      a chat line the player asked for (this file)
 --   ns.Hint(tooltip, text)    a green "Click to ..." line in a tooltip (this file)
+--   ns.RefuseOff(module)      ns.Refuse: the module is off, and where to turn it on (this file)
 --   ns.Refuse(text)           "can't do that now" as red error text, as Blizzard shows it (this file)
 --   ns.DB()                   the account-wide ForeverGearboxDB, with its tables made
 --   ns.CharDB()               the per-character ForeverGearboxCharDB, with its tables made
@@ -69,8 +70,9 @@
 --                             SettingsPages, MapPinWatcher, Mover (also Select, Dialog, Glow),
 --                             LevelingRecipes (LearnSkill), LevelingText (ItemName, StepMenu),
 --                             LevelingTrip (ForgetPlaces), and a module's locals by its name
---                             (AmmoCount, DotKill, DrawerEditor, ExecuteIcon, GatherSkill, LootHistory,
---                             LootMethod, ManaCost, MinimapButton, ProfCooldowns, ThreatPlates)
+--                             (AmmoCount, DotKill, DrawerEditor, ExecuteIcon, GatherSkill, LootFeed,
+--                             LootHistory, LootMethod, ManaCost, MinimapButton, ProfCooldowns,
+--                             ThreatPlates, Trinkets, Troubleshoot, Version)
 --
 -- tests/checks/core/core.lua checks this list against what the files define.
 local _, ns = ...
@@ -82,14 +84,25 @@ ns.loadStarted = debugprofilestop and debugprofilestop()
 local L = ns.L
 
 
--- Prints a reply to something the player did (a click, a slash command), prefixed with the
--- module's title. Always shown: unsolicited messages go through module:Print instead, which
--- respects the module's Chat Messages option.
+-- Slash commands in a chat line, gold like the names in it (Kit.Gold), with the word that belongs
+-- to them. A "/" inside a word ("and/or", a texture's path) isn't one.
+local COMMAND_WORDS = { profile = true, test = true, why = true }
+local function colorCommands(message)
+    return (message:gsub("%f[/%w](/%l%l+)( ?)(%l*)", function(command, space, word)
+        if COMMAND_WORDS[word] then return "|cffffd100" .. command .. space .. word .. "|r" end
+        return "|cffffd100" .. command .. "|r" .. space .. word
+    end))
+end
+
+-- Prints a reply to something the player did (a click, a slash command). The line starts with the
+-- addon's name and the module's title ("Gearbox Trinkets:"). Always shown: unsolicited messages
+-- go through module:Print instead, which respects the module's Chat Messages option, and through
+-- Kit.WhenQuiet when they can wait.
 ---@param module GearboxModule|nil the module whose title prefixes the line; nil for the addon
 ---@param message string
 function ns.Say(module, message)
-    local title = module and module.title or L.ADDON_TITLE
-    DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99" .. title .. ":|r " .. message)
+    local title = module and L.CHAT_PREFIX:format(module.title or module.name) or L.ADDON_TITLE
+    DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99" .. title .. ":|r " .. colorCommands(message))
 end
 
 -- Tells the player why something they clicked can't happen now: red error text, as Blizzard's own
@@ -101,6 +114,12 @@ function ns.Refuse(message)
     else
         ns.Say(nil, message)
     end
+end
+
+-- The answer to a command or button of a module that is off.
+---@param module GearboxModule
+function ns.RefuseOff(module)
+    ns.Refuse(L.MODULE_OFF:format(module.title or module.name))
 end
 
 -- A "Click to ..." line in a tooltip, green as Blizzard's instruction lines
@@ -119,6 +138,9 @@ end
 -- ForeverGearboxDB (account):
 --   modules[name]   each module's settings the player changed (Core/Host.lua)
 --   imported[key]   replaced addons and import steps already done (ns.ImportOnce)
+--   newSince, newSeen   what the player has seen of new modules and options (Core/Settings/Settings.lua)
+--   lastVersion     the version that ran last, to say once that it was updated (Core/Settings/SettingsPages.lua)
+--   newerVersion, newerAt   a newer version other players have, and when it was heard (Core/Version.lua)
 --   other keys      what modules keep that isn't a setting: buttonOrder, bagKeep, petAway, junk,
 --                   instances, openSkip, spy, professions (made lazily by each module)
 -- ForeverGearboxCharDB (character):
@@ -251,9 +273,10 @@ end
 -- The addon compartment (the .toc names these) -----------------------------------------------------
 -- The ForeverGearbox_OnCompartment* globals must exist at load time because the .toc's
 -- AddonCompartmentFunc* lines name them. A module can redirect them with ns.SetCompartment({
--- click = fn(button), tooltip = fn(GameTooltip) }); the default opens our settings.
+-- active = fn(), click = fn(button), tooltip = fn(GameTooltip) }), which holds while active() says so;
+-- otherwise it opens our settings.
 
-local compartment = {
+local settingsEntry = {
     click = function()
         ns.OpenSettings()
     end,
@@ -263,19 +286,23 @@ local compartment = {
     end,
 }
 
----@param handlers { click: fun(button: string), tooltip: fun(tooltip: GameTooltip) }
+local moduleEntry
+---@param handlers { active: (fun(): boolean), click: fun(button: string), tooltip: fun(tooltip: GameTooltip) }
 function ns.SetCompartment(handlers)
-    compartment = handlers
+    moduleEntry = handlers
+end
+local function compartment()
+    return moduleEntry and moduleEntry.active() and moduleEntry or settingsEntry
 end
 
 function ForeverGearbox_OnCompartmentClick(_, button)
-    compartment.click(button)
+    compartment().click(button)
 end
 
 function ForeverGearbox_OnCompartmentEnter(_, owner)
     if GameTooltip:IsForbidden() then return end
     GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
-    compartment.tooltip(GameTooltip)
+    compartment().tooltip(GameTooltip)
     GameTooltip:Show()
 end
 

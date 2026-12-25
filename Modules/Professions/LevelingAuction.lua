@@ -35,12 +35,6 @@ local waitTimer, retryTimer, sentTimer = Kit.Timer(module), Kit.Timer(module), K
 
 -- Pure logic -------------------------------------------------------------------------------------
 
-local function houseOpen()
-    local frame = _G.AuctionHouseFrame
-    return frame ~= nil and frame:IsShown() and true or false
-end
-Check.HouseOpen = houseOpen
-
 -- Whether Blizzard's window shows one item's auctions, which a search answer would redraw: the Buy views of one item, the Auctions tab's
 -- item views, or a Sell tab with an item in its box. Unknown modes count as not showing.
 local function listingsShown()
@@ -98,9 +92,9 @@ local function finish()
     current = nil
     cancelTimers()
     Check.done = Check.done + 1
-    if browse == itemID and SkillUp.SearchAuction then
+    if browse == itemID then
         browse = nil
-        SkillUp.SearchAuction(itemID)
+        Kit.SearchAuctionHouse(itemID)
     end
     changed()
     sendNext()
@@ -118,7 +112,7 @@ function sendNext()
         SkillUp.CheckEnded() -- plan once with all the new prices
         return
     end
-    if not houseOpen() then
+    if not Kit.AuctionHouseOpen() then
         Check.Stop()
         return
     end
@@ -172,7 +166,7 @@ end
 -- A row click: this item first, then show it in the Buy tab once answered. While its search is
 -- already out, only the Buy tab part is added.
 function Check.Item(itemID)
-    if not houseOpen() then return end
+    if not Kit.AuctionHouseOpen() then return end
     browse = itemID
     if current == itemID then return end
     for i, id in ipairs(Check.queue) do
@@ -231,14 +225,6 @@ function Check.Listen(mod)
     mod:On("COMMODITY_SEARCH_RESULTS_RECEIVED", onReceived)
 end
 
--- Opens an item in Blizzard's Buy tab through the house window's own search (SetSearchText and the
--- search bar's StartSearch, as a Shift click on a link does): Buy mode when SetSearchText refuses in
--- the current one, the category filter cleared. Nothing while the house is closed or the item's name
--- isn't loaded yet.
-function SkillUp.SearchAuction(itemID)
-    Kit.SearchAuctionHouse(itemID)
-end
-
 -- Send to Auctionator ------------------------------------------------------------------------------
 
 local SENT_SHOWN = 3 -- seconds the button says how many went
@@ -265,7 +251,10 @@ end
 function SkillUp.SendList(route)
     local list = SkillUp.ListToSend(route)
     local sent = ns.Auctionator.SendList(list.name, list.items)
-    if not sent then return nil end
+    if not sent then
+        ns.Refuse(L.SHOPPING_LIST_FAILED)
+        return nil
+    end
     ns.Say(module, L.SKILLUP_SENT_SAY:format(sent, list.name))
     SkillUp.sent = { text = L.SKILLUP_SENT:format(sent), untilTime = GetTime() + SENT_SHOWN }
     changed()

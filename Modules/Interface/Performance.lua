@@ -8,8 +8,7 @@
 --
 -- No tooltip: the Game Menu micro button's own (MainMenuBarPerformanceBarFrame_OnEnter,
 -- Blizzard_PerformanceBar) already lists both latencies, framerate, bandwidth and the addons using
--- the most memory; this adds only what the game lacks, the numbers always on screen. (Click to free
--- memory went on 2026-12-17: the game manages its own garbage.)
+-- the most memory; this adds only what the game lacks, the numbers always on screen.
 --
 -- Settings are documented on the defaults below. Events: PLAYER_REGEN_DISABLED/ENABLED (for
 -- `show` = "combat"/"noCombat"). Updates run on a Kit.Timer every `every` seconds.
@@ -49,7 +48,7 @@ module.options = {
     { key = "mouseover", name = L.PERF_MOUSEOVER, description = L.PERF_MOUSEOVER_DESC },
     { key = "fpsWarn", advanced = true, name = L.PERF_FPS_WARN, description = L.PERF_FPS_WARN_DESC, min = 10, max = 120, step = 5 },
     { key = "msWarn", advanced = true, name = L.PERF_MS_WARN, description = L.PERF_MS_WARN_DESC, min = 50, max = 500, step = 25 },
-    { key = "every", advanced = true, name = L.PERF_EVERY, description = L.PERF_EVERY_DESC, min = 0.5, max = 5, step = 0.5 },
+    { key = "every", advanced = true, name = L.PERF_EVERY, description = L.PERF_EVERY_DESC, min = 0.5, max = 5, step = 0.5, format = L.SECONDS_TENTHS },
     { key = "units", advanced = true, name = L.PERF_UNITS, description = L.PERF_UNITS_DESC },
     { key = "colors", advanced = true, name = L.PERF_COLORS, description = L.PERF_COLORS_DESC },
     { key = "vertical", editMode = true, advanced = true, name = L.PERF_VERTICAL, description = L.PERF_VERTICAL_DESC },

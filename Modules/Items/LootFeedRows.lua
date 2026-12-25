@@ -29,7 +29,7 @@
 --   short     function(entry) -> the short form for Compact Lines ("17x"), or nil for none
 --   onMerge   function(entry), called after a merge updated count (e.g. to recolor or rename)
 --   replace   true: a merge copies this entry's fields over the live row's instead of adding
---             counts (rows that show a current state: bag space, an objective, a skill level)
+--             counts (rows that show a current state: bag space, a skill level)
 --   duration  seconds this row stays, instead of the `duration` option (longer rare loot)
 --   glow      {r, g, b}: a glow around the icon (an item that starts a quest)
 --   preview   true for Edit Mode samples: never expire, never merge, cleared when Edit Mode closes

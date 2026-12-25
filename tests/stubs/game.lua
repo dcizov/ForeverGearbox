@@ -67,7 +67,19 @@ function runTimers()
 end
 function geterrorhandler() return function(e) note("ERROR " .. tostring(e)); FAILED = true end end
 function GetLocale() return "enUS" end
-DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) note("CHAT " .. m) end }
+-- A text as the player reads it: without color codes, and |4one:many; chosen by the number before it.
+function asRead(s)
+  s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+  while true do
+    local a, b, one, many = s:find("|4([^:;]*):([^:;]*);")
+    if not a then return s end
+    local n
+    for d in s:sub(1, a - 1):gmatch("%d+") do n = tonumber(d) end
+    s = s:sub(1, a - 1) .. (n == 1 and one or many) .. s:sub(b + 1)
+  end
+end
+RAWCHAT = {} -- every chat line as it was sent, codes and all; `log` has it as read
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) RAWCHAT[#RAWCHAT + 1] = m; note("CHAT " .. asRead(m)) end }
 function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 function wipe(t) for k in pairs(t) do t[k] = nil end return t end
 tinsert = table.insert
@@ -156,6 +168,10 @@ function mock(name)
     elseif k == "SetText" then f = function(s, v) s._text = v end
     elseif k == "SetFontObject" then f = function(s, v) s._fontObject = v end
     elseif k == "GetRegions" then f = function(s) return unpack(s._regions or {}) end
+    elseif k == "SetStatusBarColor" then f = function(s, r, g, b, a) s._sbColor = { r, g, b, a } end
+    elseif k == "SetColorTexture" then f = function(s, r, g, b, a) s._solid = { r, g, b, a } end
+    elseif k == "SetHorizTile" then f = function(s, v) s._horizTile = v end
+    elseif k == "SetVertTile" then f = function(s, v) s._vertTile = v end
     elseif k == "SetValue" then f = function(s, v) s._value = v end
     elseif k == "SetMinMaxValues" then f = function(s, lo, hi) s._min, s._max = lo, hi end
     elseif k == "GetStatusBarTexture" then f = function(s) s._fill = s._fill or mock(); return s._fill end
@@ -186,8 +202,12 @@ function mock(name)
     elseif k == "SetTexCoord" then f = function(s, ...) s._texcoord = { ... } end
     elseif k == "SetTexture" then f = function(s, t, wrap) s._texture = t; s._wrap = wrap end
     elseif k == "SetDesaturated" then f = function(s, v) s._desaturated = v end
+    elseif k == "AddMaskTexture" then f = function(s, m) s._mask = m end
+    elseif k == "GetAtlas" then f = function(s) return s._atlas end
     elseif k == "SetAtlas" then f = function(s, a) s._atlas = a end
     elseif k == "GetTexCoord" then f = function(s) return 0, 0, 0, 1, 1, 0, 1, 1 end
+    elseif k == "SetDrawLayer" then f = function(s, layer, sub) s._layer, s._sublayer = layer, sub end
+    elseif k == "SetClipsChildren" then f = function(s, v) s._clips = v end
     elseif k == "SetBlendMode" then f = function(s, m) s._blend = m end
     elseif k == "SetHeight" then f = function(s, h) s._h = h end
     elseif k == "GetWidth" then f = function(s) return s._w or 1000 end
@@ -221,7 +241,10 @@ function mock(name)
     elseif k == "GetChildren" then f = function(s) return unpack(s._kids or {}) end
     elseif k == "GetCenter" then f = function(s) if s._center then return s._center[1], s._center[2] end end
     elseif k == "IsObjectType" then f = function(s, t) return s._type == t end
-    elseif k == "GetEffectiveScale" then f = function() return 1 end
+    elseif k == "GetEffectiveScale" then f = function(s) return s._effectiveScale or 1 end
+    elseif k == "SetReverseFill" then f = function(s, v) s._reverse = v end
+    elseif k == "SetAllPoints" then f = function(s, to) s._allPoints = to end
+    elseif k == "GetTextColor" then f = function(s) return unpack(s._color or { 1, 1, 1 }) end
     elseif k == "GetTop" then f = function(s) return s._top end
     elseif k == "GetBottom" then f = function(s) return s._bottom end
     elseif k == "GetLeft" then f = function(s) return s._left end
@@ -235,6 +258,7 @@ end
 -- Every frame goes into FRAMES (run.lua's gameEvent walks it) and named ones become globals. A few
 -- templates get the child regions modules expect; other templates add nothing.
 FRAMES = {}
+function GetPhysicalScreenSize() return 2560, 1440 end
 function CreateFrame(kind, name, parent, template) local f = mock(name); f._parent = parent; FRAMES[#FRAMES+1] = f; if template == "ButtonFrameTemplate" then f.Inset = mock() end
   f._template = template
   if type(template) == "string" and template:find("ActionButtonTemplate") then f.icon, f.cooldown, f.Count = mock(), mock(), mock() end
@@ -358,6 +382,8 @@ ADDON_SENT = {}
 C_ChatInfo = { GetChannelInfoFromIdentifier = function(id) return CHANNELS[id] end,
   RegisterAddonMessagePrefix = function(p) ADDON_PREFIX = p return true end,
   SendAddonMessage = function(p, m, kind, target) ADDON_SENT[#ADDON_SENT + 1] = { p, m, kind, target } return 0 end }
+Enum.SendAddonMessageResult = { Success = 0, AddonMessageThrottle = 3, ChannelThrottle = 8, AddOnMessageLockdown = 11 }
+LE_PARTY_CATEGORY_INSTANCE = 2
 LEFT = {}
 function LeaveChannelByLocalID(id) LEFT[#LEFT+1] = id end
 -- Cast bar.
@@ -407,7 +433,6 @@ ERR_INV_FULL = "Inventory is full."
 SOUNDS = {}  -- sound IDs played, in order
 SKILL_RANK_UP = "Your skill in %s has increased to %d."
 ERR_QUEST_ADD_KILL_SII = "%s slain: %d/%d"
-ERR_QUEST_OBJECTIVE_COMPLETE_S = "%s (Complete)"
 ITEM_STARTS_QUEST = "This Item Begins a Quest"
 XPNOW = { xp = 100, max = 1000, level = 10 }  -- the player's experience
 function UnitXP() return XPNOW.xp end
@@ -790,6 +815,11 @@ ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot)
 ItemLocation.CreateFromEquipmentSlot = function(_, slot)
   return { equipmentSlot = slot, IsValid = function() return true end } end
 EQUIP_LOCKED = {} -- equipment slot -> true while a swap there is on its way
+UNBOUND = {} -- item ID -> its bind type (Enum.ItemBind), while a copy in the bags isn't bound
+Enum.ItemBind = { None = 0, OnAcquire = 1, OnEquip = 2, OnUse = 3, Quest = 4 }
+C_Item.IsBound = function(loc) return UNBOUND[C_Container.GetContainerItemID(loc.bag, loc.slot)] == nil end
+Constants = Constants or {}
+Constants.CharacterNameSeparatorConsts = { CHARACTERNAME_SURNAME_SEPARATOR = " " }
 C_Item.IsLocked = function(loc) return EQUIP_LOCKED[loc.equipmentSlot] == true end
 Enum.ItemCommodityStatus = { Unknown = 0, Item = 1, Commodity = 2 }
 Enum.AuctionHouseSortOrder = { Price = 0, Name = 1, Level = 2, Bid = 3, Buyout = 4 }
@@ -826,3 +856,16 @@ end
 GRAY_FONT_COLOR = GRAY_FONT_COLOR or fontColor(0.5, 0.5, 0.5)
 RED_FONT_COLOR = RED_FONT_COLOR or fontColor(1, 0.1, 0.1)
 NORMAL_FONT_COLOR = NORMAL_FONT_COLOR or fontColor(1, 0.82, 0)
+
+-- The game's addon profiler: SlowAddon kept the last frame busy.
+Enum = Enum or {}
+Enum.AddOnProfilerMetric = { SessionAverageTime = 0, RecentAverageTime = 1, LastTime = 3, PeakTime = 4 }
+C_AddOnProfiler = {
+  IsEnabled = function() return true end,
+  GetOverallMetric = function() return 95 end,
+  GetApplicationMetric = function() return 118 end,
+  GetTopKAddOnsForMetric = function()
+    return { { addOnName = "SlowAddon", metricValue = 80.3 }, { addOnName = "OtherAddon", metricValue = 4 },
+      { addOnName = "IdleAddon", metricValue = 0.2 } }
+  end,
+}

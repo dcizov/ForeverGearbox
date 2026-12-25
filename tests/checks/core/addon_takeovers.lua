@@ -54,7 +54,7 @@ t = ammoText()
 check(t and t._text == 180 and t._color[1] == 1 and t._color[2] == 0.82, "ammo: 180 on the quiver's bag button, yellow")
 check(quiver.Count._alpha == 0, "ammo: the game's own count hidden there")
 warnFrame = EDITREG.ExtrasAmmoCount and EDITREG.ExtrasAmmoCount.frame
-check(warnFrame and warnFrame._shown and warnFrame.text._text == "Low Ammo: only 180 arrows left!", "ammo: warning below 200")
+check(warnFrame and warnFrame._shown and asRead(warnFrame.text._text) == "Low Ammo: only 180 arrows left!", "ammo: warning below 200")
 check(#SOUNDS == 1, "ammo: sound once")
 fire("BAG_UPDATE"); runUntil(now + 0.2); check(#SOUNDS == 1, "ammo: no second sound while still low")
 BAGS[2512] = 450; fire("BAG_UPDATE"); runUntil(now + 0.2)
@@ -125,6 +125,36 @@ zeta.kids[1].set()
 check(ZETA._parent == Minimap and ns.DB().bagKeep.LibDBIcon10_Zeta, "button bag: Keep on Minimap gives the button back")
 fire("PLAYER_REGEN_ENABLED"); check(ZETA._parent == Minimap, "button bag: and a rescan leaves it there")
 menuEntry("Zeta").kids[1].set(); check(ZETA._parent ~= Minimap, "button bag: unticked, it goes back in the bag")
+-- Full looks ask only about children that could be a button; a new one is still collected.
+do
+  local asked = 0
+  local pin = minimapButton(nil, 430, 450); pin.GetName = function() asked = asked + 1 end
+  Minimap._kids[#Minimap._kids + 1] = pin
+  Minimap.GetNumChildren = function(s) return #s._kids end
+  runUntil(now + 3.1); local first = asked
+  runUntil(now + 65)
+  check(first == 1 and asked == 1, "button bag: a map pin is looked at once, not at every scan (" .. asked .. ")")
+  local looks, kids = 0, Minimap.GetChildren
+  Minimap.GetChildren = function(s) looks = looks + 1; return kids(s) end
+  fire("PLAYER_REGEN_ENABLED")
+  check(looks == 0, "button bag: nothing new after a fight, nothing looked through")
+  COMBAT = true
+  LATE = minimapButton("LateAddonMinimapButton", 500, 425); Minimap._kids[#Minimap._kids + 1] = LATE
+  runUntil(now + 3.1); check(LATE._parent == Minimap, "button bag: a new button waits for the end of combat")
+  COMBAT = false; fire("PLAYER_REGEN_ENABLED")
+  check(looks == 1 and LATE._parent ~= Minimap, "button bag: and is collected right after it")
+  -- Unticking Keep on Minimap in combat: collected after it, with no new child.
+  menuEntry("Zeta").kids[1].set()
+  COMBAT = true; menuEntry("Zeta").kids[1].set(); check(ZETA._parent == Minimap, "button bag: unticked in combat, it stays for now")
+  COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED"); check(ZETA._parent ~= Minimap, "button bag: and goes into the bag after it")
+  COMBAT = true; menuEntry("Zeta").kids[1].set(); check(ZETA._parent ~= Minimap, "button bag: ticked in combat, it stays in the bag for now")
+  COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED"); check(ZETA._parent == Minimap, "button bag: and is back on the minimap after it")
+  menuEntry("Zeta").kids[1].set()
+  menuEntry("LateAddon").kids[1].set() -- out again, for the checks below
+  ns.DB().bagKeep.LateAddonMinimapButton = nil
+  Minimap._kids[#Minimap._kids], Minimap._kids[#Minimap._kids - 1] = nil, nil
+  Minimap.GetChildren, Minimap.GetNumChildren = kids, nil
+end
 menuEntry("BugSack").kids[2].fn()
 check(ns.DB().buttonOrder[1] == "LibDBIcon10_BugSack", "button bag: Move Earlier changes the order")
 bb.db.buttonScale = 50; bb.OnOptionChanged(bb, "buttonScale"); check(tray._scale == 0.5, "button bag: Button Size scales the buttons")

@@ -23,6 +23,24 @@ check(caught and tostring(caught):find("watcher broke") and heard[#heard] == Sto
 enable(sp)
 check(heard[#heard] == Stockpile.CHANGE.STATE, "core: turning Stockpile on tells watchers its state changed")
 
+-- Kit.Call: the error is reported while the failing function is still on the stack.
+do
+  local onStack = false
+  local function theCulprit() local x = nil; return x.field end
+  savedHandler = geterrorhandler
+  geterrorhandler = function() return function()
+    for level = 1, 30 do
+      local info = debug.getinfo(level, "f")
+      if not info then break end
+      if info.func == theCulprit then onStack = true end
+    end
+  end end
+  local ok, err = ns.Kit.Call(theCulprit)
+  geterrorhandler = savedHandler
+  check(ok == false and tostring(err):find("nil value") and onStack,
+    "core: Kit.Call reports an error with the stack of the line that failed")
+end
+
 -- Kit.CallOnce: a rule asked on every refresh reports its error the first time only.
 local reports = 0
 savedHandler = geterrorhandler
@@ -70,7 +88,7 @@ LOADED.TestOldAddon = nil
 
 -- The compartment: the .toc's globals go to whatever handlers a module set.
 clicked, entered = nil, nil
-ns.SetCompartment({ click = function(button) clicked = button end, tooltip = function(tip) entered = tip end })
+ns.SetCompartment({ active = function() return true end, click = function(button) clicked = button end, tooltip = function(tip) entered = tip end })
 ForeverGearbox_OnCompartmentClick(nil, "LeftButton"); ForeverGearbox_OnCompartmentEnter(nil, UIParent)
 ForeverGearbox_OnCompartmentLeave()
 check(clicked == "LeftButton" and entered == GameTooltip, "core: compartment click and tooltip reach the module's handlers")
@@ -92,6 +110,105 @@ table.sort(missing); table.sort(extra)
 check(#extra == 0, "locales: no German text for a key English doesn't have" .. (#extra > 0 and (" (" .. table.concat(extra, ", ") .. ")") or ""))
 check(#missing == 0, "locales: every English text has a German one" .. (#missing > 0 and (" (missing: " .. table.concat(missing, ", ") .. ")") or ""))
 
+
+-- Counts and units in both languages (the rules: DEVELOPING.md, "Texts").
+do
+  local other = { L = setmetatable({}, { __index = function() return nil end }) }
+  GetLocale = function() return "deDE" end
+  assert(loadfile(HOME .. "Locales/deDE.lua"))("ForeverGearbox", other)
+  GetLocale = savedLocale
+  local notPlural = { this = true, is = true, was = true, has = true, its = true, yours = true, less = true }
+  -- "%d items", "%d extra crafts": a counted word that doesn't change for 1.
+  local function fixedPlural(text)
+    for rest in text:gmatch("%%d()") do
+      local first, second = text:sub(rest):match("^ (%a+) ?(%a*)")
+      for _, word in ipairs({ first or "", second or "" }) do
+        if word:find("%as$") and not notPlural[word] then return word end
+      end
+    end
+  end
+  -- One short form for each unit; the number on a small icon is as short as the game's own ("5m").
+  local units = {
+    en = { sec = true, min = true, hr = true, ms = true, yd = true },
+    de = { ["Sek."] = true, ["Min."] = true, ["Std."] = true, ms = true, m = true },
+  }
+  local otherForms = { en = { "s", "secs?", "seconds?", "m", "mins", "minutes?", "h", "hrs", "hours?", "d", "yds", "yards?", "sec%.", "min%.", "hr%." },
+    de = { "s", "Sek", "Sekunden?", "Min", "Minuten?", "h", "Std", "Stunden?", "Tg%.?", "sec", "min" } }
+  local onIcon = { BUFFREM_MINUTES = true }
+  local function wrongUnit(text, lang)
+    for unit in text:gmatch("%%%.?%d*[df] ?([%a]+%.?)") do
+      if not units[lang][unit] then
+        for _, form in ipairs(otherForms[lang]) do
+          if unit:find("^" .. form .. "$") and not units[lang][unit:gsub("%.$", "")] then return unit end
+        end
+      end
+    end
+  end
+  check(fixedPlural("%d items") and fixedPlural("Only %d bag slots free") and not fixedPlural("%d |4item:items;")
+    and not fixedPlural("entry %d of %d this hour"), "locales: the plural check finds a fixed plural")
+  check(wrongUnit("%d seconds", "en") and wrongUnit("%d h %d min", "en") and wrongUnit("%d Sekunden", "de") and wrongUnit("%d Min", "de")
+    and not wrongUnit("%d sec: here", "en") and not wrongUnit("%d hr %d min.", "en") and not wrongUnit("%d Std. %d Min.", "de"),
+    "locales: the unit check finds another form")
+  local plurals, unitsWrong, broken = {}, {}, {}
+  for key, text in pairs(english.L) do
+    local de = other.L[key] or ""
+    if fixedPlural(text) then plurals[#plurals + 1] = key end
+    -- "%d mal" doesn't change with the number.
+    if text:find("|4", 1, true) and not de:find("|4", 1, true) and not de:find("%d mal", 1, true) then plurals[#plurals + 1] = key .. " (deDE)" end
+    if not onIcon[key] and wrongUnit(text, "en") then unitsWrong[#unitsWrong + 1] = key end
+    if not onIcon[key] and wrongUnit(de, "de") then unitsWrong[#unitsWrong + 1] = key .. " (deDE)" end
+    for _, t in ipairs({ text, de }) do
+      local _, starts = t:gsub("|4", "")
+      local _, whole = t:gsub("|4[^:;|]+:[^:;|]+;", "")
+      if starts ~= whole then broken[#broken + 1] = key end
+    end
+  end
+  table.sort(plurals); table.sort(unitsWrong)
+  check(#plurals == 0, "locales: counted words have a singular (|4one:many;)" .. (#plurals > 0 and ": " .. table.concat(plurals, ", ") or ""))
+  check(#unitsWrong == 0, "locales: one short form for each unit" .. (#unitsWrong > 0 and ": " .. table.concat(unitsWrong, ", ") or ""))
+  check(#broken == 0, "locales: every |4 has both forms and its ;" .. (#broken > 0 and ": " .. table.concat(broken, ", ") or ""))
+  check(asRead(english.L.SPELLRANKS_DONE:format("X", 1, 2, 1)):find("on 1 button.", 1, true)
+    and asRead(english.L.SPELLRANKS_DONE:format("X", 1, 2, 3)):find("on 3 buttons.", 1, true), "locales: 1 button, 3 buttons")
+end
+
+-- Chat lines: the addon named first, commands and names colored, and what can wait held back in
+-- combat and during a loading screen.
+do
+  local Kit = ns.Kit
+  local function raw() return RAWCHAT[#RAWCHAT] end
+  local quiet = { title = "Quiet Test", name = "QuietTest", enabled = true, db = {} }
+  ns.Say(quiet, "Type /fgb, then /dotkill test and/or go on.")
+  check(raw() == "|cff33ff99Gearbox Quiet Test:|r Type |cffffd100/fgb|r, then |cffffd100/dotkill test|r and/or go on.",
+    "chat: a module's line names the addon, its commands are gold (" .. raw() .. ")")
+  ns.Say(nil, "(type /fgb)")
+  check(raw() == "|cff33ff99ForeverGearbox:|r (type |cffffd100/fgb|r)", "chat: the addon's own line")
+  local icon = "|TInterface/Icons/coin:0|t"
+  ns.Say(nil, icon); check(raw():sub(-#icon) == icon, "chat: a texture's path is no command")
+  quiet.Print = GB.modules.ExtrasStockpile.Print
+  quiet:Print("Hello."); check(raw() == "|cff33ff99Gearbox Quiet Test:|r Hello.", "chat: a module's own lines look the same")
+  local lines = #RAWCHAT
+  quiet.db.chat = false; quiet:Print("Hello."); check(#RAWCHAT == lines, "chat: Chat Messages off, nothing")
+  check(Kit.Gold("X") == "|cffffd100X|r" and Kit.ItemText(3030) == "|Hitem:3030|h" and Kit.ClassText("Ann", nil) == Kit.Gold("Ann"),
+    "chat: names in gold, items as links")
+  local colors = RAID_CLASS_COLORS
+  RAID_CLASS_COLORS = { MAGE = { WrapTextInColorCode = function(_, s) return "<mage>" .. s end } }
+  check(Kit.ClassText("Ann", "MAGE") == "<mage>Ann", "chat: a character in the class color")
+  RAID_CLASS_COLORS = colors
+
+  local ran = {}
+  local function add(n) return function() ran[#ran + 1] = n end end
+  Kit.WhenQuiet(quiet, add(1)); check(#ran == 1, "quiet: at once when nothing is going on")
+  COMBAT = true
+  Kit.WhenQuiet(quiet, add(2)); Kit.WhenQuiet(nil, add(3)); check(#ran == 1, "quiet: waits in combat")
+  COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED"); check(#ran == 1, "quiet: and a moment after it")
+  COMBAT = true; runUntil(now + 4); check(#ran == 1, "quiet: a new fight in that moment: waits on")
+  COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED"); runUntil(now + 4)
+  check(#ran == 3 and ran[2] == 2 and ran[3] == 3, "quiet: then said, in order, once")
+  gameEvent("LOADING_SCREEN_ENABLED"); Kit.WhenQuiet(quiet, add(4)); check(#ran == 3, "quiet: waits for a loading screen")
+  gameEvent("LOADING_SCREEN_DISABLED"); runUntil(now + 4); check(#ran == 4, "quiet: said after it")
+  COMBAT = true; Kit.WhenQuiet(quiet, add(5)); quiet.enabled = false
+  COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED"); runUntil(now + 4); check(#ran == 4, "quiet: dropped when the module turned off")
+end
 
 -- /fgb profile: times every module event while on; nothing kept while off. Reports the slowest frame
 -- we made, frames over 5 ms, each call's figures, and what starting up cost.
@@ -125,7 +242,7 @@ do
   end
   head = said[1] or ""
   check(not Kit.PerfOn() and found and found:find(" ms ", 1, true), "profile: again, the slowest calls by module and event (" .. tostring(found) .. ")")
-  check(head:find("6.0 ms (Slow: work)", 1, true) and head:find(": 1. ", 1, true) and slow and slow:find("2 calls, 1 over 5 ms", 1, true),
+  check(head:find("6.0 ms (Slow: work)", 1, true) and head:find(": 1. ", 1, true) and slow and asRead(slow):find("2 calls, 1 over 5 ms", 1, true),
     "profile: the slowest frame, frames over 5 ms, calls over 5 ms (" .. head .. " / " .. tostring(slow) .. ")")
 end
 

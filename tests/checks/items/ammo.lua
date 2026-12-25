@@ -3,7 +3,7 @@ local ac = GB.modules.ExtrasAmmoCount
 local A = ns.Test.AmmoCount
 local Lx = ns.L
 local savedMoney = MONEY
-local savedBags, savedPrice, savedLimit, savedStack = BAGS[3030], VENDOR[1].price, GB.modules.ExtrasStockpile.db.spendLimit, C_Item.GetItemMaxStackCount
+local savedBags, savedPrice, savedLimit, savedStack = BAGS[3030], VENDOR[1].price, GB.modules.ExtrasStockpile.db.spendLimit, C_Item.GetItemMaxStackSizeByID
 AMMO = 3030; ITEMCLASS[3030] = { 6, 2 }; BAGS[3030] = 300
 function GetInventoryItemID(_, slot) if slot == 0 then return AMMO end end
 FAMILY = { [2] = 1 }
@@ -13,7 +13,7 @@ QUIVERBAG = { { itemID = 3030, stackCount = 150 }, { itemID = 3030, stackCount =
 local oldSlots, oldInfo = C_Container.GetContainerNumSlots, C_Container.GetContainerItemInfo
 C_Container.GetContainerNumSlots = function(b) if b == 2 then return 8 end return oldSlots(b) end
 C_Container.GetContainerItemInfo = function(b, s) if b == 2 then return QUIVERBAG[s] end return oldInfo(b, s) end
-C_Item.GetItemMaxStackCount = function() return 200 end
+C_Item.GetItemMaxStackSizeByID = function() return 200 end
 disable(ac); enable(ac)
 
 local space = A.Space(3030)
@@ -62,6 +62,6 @@ ac.db.buy = false; MerchantFrame._shown = false
 C_Container.GetContainerNumSlots, C_Container.GetContainerItemInfo = oldSlots, oldInfo
 runUntil(now + 5)
 AMMO = 2512
-BAGS[3030], VENDOR[1].price, C_Item.GetItemMaxStackCount = savedBags, savedPrice, savedStack
+BAGS[3030], VENDOR[1].price, C_Item.GetItemMaxStackSizeByID = savedBags, savedPrice, savedStack
 GB.modules.ExtrasStockpile.db.spendLimit = savedLimit
 BUYS = {}; MONEY = savedMoney

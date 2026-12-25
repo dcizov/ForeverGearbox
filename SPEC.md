@@ -73,9 +73,10 @@ counts on alts and in the mail).
 ## UI outline
 
 - **Settings:** Blizzard's Options window (Esc > Options > AddOns > ForeverGearbox, `/fgb`). A short
-  first page (what it is, chat commands), a page per group, and an Other Addons page last.
-  Each module: a header, a one-line description, Enable, its options (advanced ones behind Show
-  Advanced Options).
+  first page (what it is, what all characters share, chat commands), a page per group, and an Other Addons page last.
+  Each module: a header, a one-line description, Enable and, while it is on, its options
+  (advanced ones behind each feature's Show Advanced Options; subheadings where there are many) and Reset Options.
+  New modules and options are marked until seen.
 - **Placement:** our own frames are placed in Blizzard's Edit Mode; Blizzard's frames are never
   moved.
 - **Windows:** Blizzard's templates, fonts and art, so each part reads as part of the game.

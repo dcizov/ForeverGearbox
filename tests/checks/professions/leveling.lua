@@ -369,8 +369,8 @@ do
   check(same == true, "compare: the same route says so")
   check(SkillUp.CompareText({ result = cheap, other = { mode = "fastest", result = { total = 1, crafts = 1, stops = 1, reached = 300, unpriced = true } } }) == nil
     and SkillUp.CompareText({ result = cheap }) == nil, "compare: nothing while a material has no price or there is no other plan")
-  check(SkillUp.CompareText({ result = { total = 0, crafts = 2, stops = 1, reached = 300 }, other = { mode = "fastest", result = { total = 0, crafts = 1, stops = 0, reached = 300 } } })
-    :find(L.SKILLUP_FEWER_CRAFT, 1, true), "compare: one craft in the singular")
+  check(asRead(SkillUp.CompareText({ result = { total = 0, crafts = 2, stops = 1, reached = 300 }, other = { mode = "fastest", result = { total = 0, crafts = 1, stops = 0, reached = 300 } } }))
+    :find("1 fewer craft,", 1, true), "compare: one craft in the singular")
 end
 -- Re-planning only when something the route reads changed: the recipe read is kept, list updates, other items in the bags,
 -- other skills and other auction searches plan nothing; crafting plans once it has paused.

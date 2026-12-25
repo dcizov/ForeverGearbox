@@ -102,12 +102,41 @@ check(bagInit and bagInit.data.options.format(0) == ns.L.SLIDER_OFF and bagInit.
 local fake = { options = { { key = "a", advanced = true }, { key = "b", requires = "a" } } }
 check(ns.Test.Settings.IsAdvancedOption(fake, fake.options[2]), "settings: an option under an advanced one counts as advanced")
 local pullInit = Pages.inits[GB.modules.ExtrasPerformance].every
-Pages.advanced.SetValue(false)
-check(pullInit and not pullInit:IsShown(), "settings: advanced options hidden")
-Pages.advanced.SetValue(true)
-check(ForeverGearboxDB.advanced == true and pullInit:IsShown(), "settings: Show Advanced Options shows them, and is saved")
-Pages.advanced.SetValue(false)
-check(ForeverGearboxDB.advanced == nil, "settings: and cleared again")
+-- Show Advanced Options: one per feature that has advanced options, under its other options.
+do
+  local pf, feedM = GB.modules.ExtrasPerformance, GB.modules.ExtrasLootLog
+  local box, feedBox = Pages.advanced[pf], Pages.advanced[feedM]
+  local lines = Pages.inits[feedM].lines
+  local pfWas, feedWas = pf.db.enabled, feedM.db.enabled
+  pf.db.enabled, feedM.db.enabled = true, true
+  box.data.setting.SetValue(false); feedBox.data.setting.SetValue(false)
+  check(not pullInit:IsShown() and not lines:IsShown(), "settings: advanced options hidden")
+  box.data.setting.SetValue(true)
+  check(ForeverGearboxDB.advanced.ExtrasPerformance == true and pullInit:IsShown(), "settings: a feature's Show Advanced Options shows them, and is saved")
+  check(not lines:IsShown() and feedBox.data.setting.GetValue() == false, "settings: and leaves other features alone")
+  box.data.setting.SetValue(false)
+  check(ForeverGearboxDB.advanced.ExtrasPerformance == nil and not pullInit:IsShown(), "settings: and cleared again")
+  local at = {}
+  for i, e in ipairs(Pages.pages.interface.elements) do at[e] = i end
+  check(box.parent == Pages.inits[pf].enabled and at[box] > at[pullInit] and at[box] < at[Pages.resets[pf]],
+    "settings: it stands under the feature's options, before Reset")
+  local shown = box:IsShown(); pf.db.enabled = false
+  check(shown and not box:IsShown(), "settings: gone while the feature is off")
+  pf.db.enabled, feedM.db.enabled = pfWas, feedWas
+  local count, right = 0, true
+  for _, g in ipairs(Model.Groups()) do for _, m in ipairs(g.modules) do
+    if Pages.advanced[m] then count = count + 1 end
+    right = right and (Pages.advanced[m] ~= nil) == Model.AnyAdvanced(m)
+  end end
+  check(right and count == 9, "settings: only the features with advanced options have one (" .. count .. ")")
+  -- The one switch there was before: on, every feature with advanced options keeps showing them.
+  local was = ForeverGearboxDB.advanced
+  ForeverGearboxDB.advanced = true
+  check(Model.ShowAdvanced(pf) and Model.ShowAdvanced(feedM) and ForeverGearboxDB.advanced.GearboxTrinkets == nil, "settings: the old switch for all, on, is kept for each feature")
+  ForeverGearboxDB.advanced = nil
+  check(not Model.ShowAdvanced(pf), "settings: and off stays off")
+  ForeverGearboxDB.advanced = was
+end
 local trinkets = GB.modules.GearboxTrinkets
 local dawnWas = trinkets.db.dawn
 trinkets.db.dawn = "off"
@@ -118,6 +147,151 @@ check(find(Pages.pages.character, "button", function(e) return e.data.click ~= n
 local drawers = GB.modules.ExtrasDrawers
 local tipText = Pages.inits[drawers].enabled.data.tooltip()
 check(not Model.ModuleOn(drawers) or tipText:find(ns.L.DRAWERS_HOWTO, 1, true), "settings: a module's notice in its Enable tooltip while it's on")
+
+-- Search: the header and Enable are found by the module's title and its options' names.
+do
+  local function has(init, word)
+    for _, t in ipairs(init.tags or {}) do if t:find(word:upper(), 1, true) then return true end end
+    return false
+  end
+  check(has(header, stock.title) and has(enable, stock.title) and has(header, fps.data.setting.name) and has(enable, warn.data.setting.name),
+    "settings: a search for a module, or one of its options, finds its header and Enable")
+end
+
+-- Off: only the header, the description and Enable are left; a button and a color row go too.
+do
+  local tp = GB.modules.ExtrasThreatPlates
+  local why = find(Pages.pages.combat, "button", function(e) return e.data.name == ns.L.THREATPLATES_WHY_NAME end)
+  local color = find(Pages.pages.combat, "color", function() return true end)
+  local tpWas, advWas = tp.db.enabled, Model.ShowAdvanced(tp)
+  Model.SetShowAdvanced(tp, true); local pfM = GB.modules.ExtrasPerformance; local pfAdv = Model.ShowAdvanced(pfM); Model.SetShowAdvanced(pfM, true)
+  tp.db.enabled, stock.db.enabled = true, true
+  local on = fps:IsShown() and why:IsShown() and color:IsShown()
+  tp.db.enabled, stock.db.enabled = false, false
+  check(on and not fps:IsShown() and not why:IsShown() and not color:IsShown() and enable:IsShown(),
+    "settings: a module's options, buttons and colors are listed only while it is on")
+  tp.db.enabled, stock.db.enabled = tpWas, true
+  -- Turned off in combat, the page is read again once that is done.
+  local setting = enable.data.setting
+  local before = setting.notified or 0
+  COMBAT = true; setting.SetValue(false); COMBAT = false
+  check((setting.notified or 0) == before, "settings: nothing to read again while the change waits")
+  gameEvent("PLAYER_REGEN_ENABLED")
+  check((setting.notified or 0) > before and not fps:IsShown(), "settings: a change made after combat shows on the page")
+  setting.SetValue(true)
+  -- Changed and changed back in one fight. As Blizzard's SettingMixin:ApplyValue: a value equal to the
+  -- one the setting reads never reaches the setter.
+  local function click(s, value) if s.GetValue() ~= value then s.SetValue(value) end end
+  COMBAT = true; click(setting, false)
+  check(setting.GetValue() == false and stock.db.enabled, "settings: in combat a setting reads as set, the change waits")
+  click(setting, true); COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED")
+  check(setting.GetValue() == true and stock.db.enabled and stock.enabled, "settings: turned off and on again in one fight stays on")
+  COMBAT = true; click(setting, false); click(setting, true); click(setting, false); COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED")
+  check(setting.GetValue() == false and not stock.enabled, "settings: the last choice of a fight counts")
+  click(setting, true)
+  local tint = color.data.setting; local tintWas = tint.GetValue()
+  COMBAT = true; click(tint, "FF123456"); click(tint, tintWas); COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED")
+  check(tint.GetValue() == tintWas, "settings: a color changed back in one fight stays as it was")
+  Model.SetShowAdvanced(tp, advWas); Model.SetShowAdvanced(pfM, pfAdv)
+end
+
+-- Sections: subheadings in a module with many options, its other rows first; none in a short one.
+do
+  local rows, order, sectionOf, mixed = Model.Rows(feed), {}, nil, false
+  for _, row in ipairs(rows) do
+    if row.kind == "section" then order[#order + 1] = row.text; sectionOf = row.text
+    elseif row.option and row.option.section ~= sectionOf then mixed = true end
+  end
+  check(table.concat(order, "|") == ns.L.LOOTFEED_SECTION_SHOW .. "|" .. ns.L.LOOTFEED_SECTION_LOOK and not mixed,
+    "settings: Loot Feed's options under two subheadings")
+  local ammoOrder = {}
+  for _, row in ipairs(Model.Rows(ammo)) do
+    ammoOrder[#ammoOrder + 1] = row.kind == "section" and "#" or row.option and not row.leave and row.option.key or nil
+  end
+  check(table.concat(ammoOrder, " ") == "size colors showSpace # warnAt sound soundKey soundWhen # buy buyTo buyAmount chat",
+    "settings: options of one section stand together, those without one first")
+  local short = true
+  for _, row in ipairs(Model.Rows(GB.modules.ExtrasCastBar)) do short = short and row.kind ~= "section" end
+  check(short, "settings: no subheadings in a short module")
+  local sub = find(Pages.pages.items, "element", function(e) return e.data.text == ns.L.LOOTFEED_SECTION_SHOW end)
+  local feedWas = feed.db.enabled
+  feed.db.enabled = true; local shown = sub:IsShown()
+  feed.db.enabled = false
+  check(shown and not sub:IsShown(), "settings: a subheading goes with its options")
+  feed.db.enabled = feedWas
+end
+
+-- Reset and Undo, a module's last row.
+do
+  local tp = GB.modules.ExtrasThreatPlates
+  local reset, back = Pages.resets[stock], Pages.undos[stock]
+  local saved = {}
+  for _, row in ipairs(Model.Rows(stock)) do if row.option then saved[row.option.key] = stock.db[row.option.key]; stock.db[row.option.key] = nil end end
+  stock.db.x = 123
+  check(not reset:IsShown() and not back:IsShown(), "settings: no Reset while every option is at its default")
+  Model.Set(stock, { kind = "checkbox", option = { key = "fps" } }, not stock.defaults.fps)
+  check(reset:IsShown() and not back:IsShown(), "settings: Reset once an option was changed")
+  local told, changed = fps.data.setting.notified or 0, nil
+  local onChange = stock.OnOptionChanged
+  stock.OnOptionChanged = function(_, key, value) changed = key .. tostring(value) end
+  reset.data.click()
+  check(stock.db.fps == stock.defaults.fps and ns.Test.Host.SavedValue(stock, "fps") == nil and changed == "fps" .. tostring(stock.defaults.fps)
+    and stock.db.x == 123 and stock.db.enabled, "settings: Reset clears the options and tells the module; its place and on/off stay")
+  check((fps.data.setting.notified or 0) > told and not reset:IsShown() and back:IsShown(), "settings: the page shows it, with Undo in Reset's place")
+  back.data.click()
+  check(stock.db.fps == not stock.defaults.fps and not back:IsShown() and reset:IsShown(), "settings: Undo brings the options back")
+  stock.OnOptionChanged = onChange
+  reset.data.click()
+  warn.data.setting.SetValue(warn.data.options.min)
+  check(not back:IsShown(), "settings: no Undo once an option changed after the reset")
+  stock.db.x = nil
+  for _, row in ipairs(Model.Rows(stock)) do if row.option then stock.db[row.option.key] = saved[row.option.key] end end
+  -- Colors: back to the default palette's, and back again.
+  local colors, palette = tp.db.colors, tp.db.palette
+  tp.db.colors = {}; tp.db.palette = "traffic"
+  local row = tp.colorRows[1]
+  Model.SetColor(tp, row, "123456")
+  Model.Reset(tp)
+  check(tp.db.palette == "blue" and row.get() == row.default and not Model.Changed(tp), "settings: Reset puts colors back too")
+  Model.Undo(tp)
+  check(tp.db.palette == "traffic" and row.get() == "123456", "settings: and Undo brings them back")
+  tp.db.colors = colors; tp.db.palette = palette
+  local none = true
+  for m in pairs(Pages.resets) do none = none and (#(m.options or {}) > 0 or m.colorRows ~= nil) end
+  check(none and Pages.resets[GB.modules.ExtrasPetFood] == nil, "settings: no Reset in a module without options")
+end
+
+-- New: marked until seen, and not on a first install.
+do
+  local db = ns.DB()
+  local since, seen, welcomed = db.newSince, db.newSeen, db.welcomed
+  local function module(name, added, optionAdded)
+    return { name = name, added = added, options = { { key = "a" }, { key = "b", added = optionAdded } } }
+  end
+  db.newSince, db.newSeen, db.welcomed = nil, nil, true
+  local a = module("TestNewA", nil, "0.5.0")
+  check(Model.NewMark(a) == "options" and Model.NewMark(a, a.options[2]) == "option" and Model.NewMark(a, a.options[1]) == nil
+    and db.newSince == "0.4.0", "new: an option added since the player's version is marked, and its module")
+  local b = module("TestNewB", "0.10.0", "0.10.0")
+  check(Model.NewMark(b) == "module" and Model.NewMark(b, b.options[2]) == nil, "new: a new module has one mark, not one per option")
+  Model.MarkSeen(a)
+  check(db.newSeen.TestNewA == "0.5.0" and Model.NewMark(a) == "options", "new: seen is saved; the mark stays for the session")
+  local c = module("TestNewC", nil, "0.5.0"); db.newSeen.TestNewC = "0.5.0"
+  local d = module("TestNewD", nil, "0.6.0"); db.newSeen.TestNewD = "0.5.0"
+  check(Model.NewMark(c) == nil and Model.NewMark(d) == "options", "new: gone at the next login, until something newer comes")
+  db.newSince, db.newSeen, db.welcomed = nil, nil, nil
+  local e = module("TestNewE", nil, "0.5.0")
+  check(Model.NewMark(e) == nil and db.newSince == "0.5.0", "new: nothing is marked on a first install")
+  db.newSince, db.newSeen, db.welcomed = since, seen, welcomed
+  -- The description coming into view is what counts as seen.
+  local calls, real = 0, Model.MarkSeen
+  Model.MarkSeen = function(m) if m == stock then calls = calls + 1 end end
+  local frame = { Text = { SetText = function() end, SetFontObject = function(self, f) self.font = f end } }
+  ForeverGearboxSettingsTextMixin.Init(frame, Pages.descriptions[stock])
+  Model.MarkSeen = real
+  check(calls == 1 and frame.Text.font == "GameFontHighlightSmall", "new: a module is seen once its description is drawn")
+  check(Pages.about.intro._text:find(ns.L.SETTINGS_SHARED, 1, true), "settings: the first page says what all characters share")
+end
 
 -- Other Addons: the last page, the addons Gearbox works with (Core/Settings/OtherAddons.lua).
 local Other = ns.OtherAddons

@@ -426,7 +426,7 @@ local function copyMenu(owner)
             root:CreateButton(label, function()
                 local ok, reason, copied = Stockpile.CopyFrom(other.key)
                 if ok then
-                    ns.Say(module, L.STOCKPILE_COPIED:format(copied.added, copied.name))
+                    ns.Say(module, L.STOCKPILE_COPIED:format(copied.added, ns.Kit.ClassText(copied.name, copied.class)))
                 else
                     Stockpile.SayReason(reason)
                 end
@@ -603,7 +603,7 @@ end
 -- Toggles the window, docked to the vendor if one is open, else at its saved free position.
 function toggleWindow()
     if not Stockpile.Ready() then
-        Stockpile.SayReason("STOCKPILE_MODULE_OFF")
+        Stockpile.SayReason("MODULE_OFF")
         return
     end
     if not frame then create() end
@@ -735,9 +735,10 @@ SlashCmdList.FGBSTOCKPILE = function(msg)
     end
 end
 
--- Addon compartment (Core.lua routes the .toc's compartment callbacks here): left-click toggles the
+-- Addon compartment (Core.lua routes the .toc's compartment callbacks here while Stockpile is on): left-click toggles the
 -- window, right-click opens the options.
 ns.SetCompartment({
+    active = Stockpile.Ready,
     click = function(button)
         if button == "RightButton" then openOptions() else toggleWindow() end
     end,

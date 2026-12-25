@@ -166,6 +166,9 @@ fire("LOOT_READY", true)
 check(#LOOTED == 0 and noticeShown(fl, ns.L.FASTLOOT_SPEEDY) == true, "instant loot: waits while SpeedyAutoLoot is loaded")
 check(fl.db.fullSound == true and fl.db.sound == "alarm" and fl.db.autoLootOn == true, "instant loot: SpeedyAutoLoot's settings copied")
 fire("LOOT_CLOSED")
+CVARS.autoLootDefault = false; ns.SetOption(fl, "autoLootOn", true)
+check(CVARS.autoLootDefault == false, "instant loot: changing an option while it waits leaves the game's auto loot alone")
+CVARS.autoLootDefault = true
 LOADED.SpeedyAutoLoot = nil; SpeedyAutoLootDB = nil
 fl.db.sound = nil; fl.db.autoLootOn = nil
 disable(fl); enable(fl)
@@ -266,7 +269,7 @@ lreg.sample(true); check(byKey("preview1") and byKey("preview3"), "loot log: Edi
 check(byKey("preview1").entry.quality == 4 and byKey("preview2").entry.quality == 1 and byKey("preview4").entry.kind == "money",
   "loot log: the examples are of different qualities, so each Icon Style shows what it does")
 lreg.sample(false); check(byKey("preview1") == nil, "loot log: examples go when Edit Mode closes")
--- Experience, skill-ups, objectives, bag space, highlights, mouse.
+-- Experience, skill-ups, quest progress, bag space, highlights, mouse.
 XPNOW.xp = 400; fire("PLAYER_XP_UPDATE", "player")
 xp = byKey("xp"); check(xp and xp.name._text == "+300 experience" and xp.sub._text == "40% of the way to level 11", "loot feed: experience gained, with the level's progress")
 XPNOW.xp, XPNOW.level, XPNOW.max = 50, 11, 1200; fire("PLAYER_XP_UPDATE", "player")
@@ -274,12 +277,13 @@ check(byKey("xp").name._text == "+950 experience", "loot feed: a level-up counts
 fire("CHAT_MSG_SKILL", "Your skill in Tailoring has increased to 51.")
 fire("CHAT_MSG_SKILL", "Your skill in Tailoring has increased to 52.")
 sk = byKey("skill:Tailoring"); check(sk and sk.sub._text == "Skill 52" and sk.entry.count == 52, "loot feed: a skill-up shows the new rank, not a sum")
-fire("UI_INFO_MESSAGE", 0, "Kobold Vermin slain: 3/8"); check(byKey("obj:Kobold Vermin") == nil, "loot feed: objectives off by default")
-ll.db.objectives = true
+-- Quest progress is the game's own message at the top of the screen: no row, no option, also where it was on.
+ForeverGearboxDB.modules.ExtrasLootLog.objectives = true
+disable(ll); enable(ll)
 fire("UI_INFO_MESSAGE", 0, "Kobold Vermin slain: 3/8")
-ob = byKey("obj:Kobold Vermin"); check(ob and ob.sub._text == "3/8", "loot feed: objective progress")
-fire("UI_INFO_MESSAGE", 0, "Kobold Vermin slain: 8/8"); check(byKey("obj:Kobold Vermin").sub._text == "8/8", "loot feed: objective updated in place")
-ll.db.objectives = false
+check(byKey("obj:Kobold Vermin") == nil and option(ll, "objectives") == nil and ll.db.objectives == nil,
+  "loot feed: quest progress is left to the game, also with the old option saved as on")
+ForeverGearboxDB.modules.ExtrasLootLog.objectives = nil
 -- Bag space.
 local savedInfo, savedSlots, savedFree = C_Container.GetContainerItemInfo, C_Container.GetContainerNumSlots, C_Container.GetContainerNumFreeSlots
 FREENOW = 10; C_Container.GetContainerNumFreeSlots = function(b) if b == 0 then return FREENOW, 0 end return 0, 0 end
@@ -288,8 +292,8 @@ fire("CHAT_MSG_LOOT", "You receive loot: |cff9d9d9d|Hitem:2934::::::::|h[Ruined 
 fire("BAG_UPDATE_DELAYED")
 check(byKey("item:2934") ~= nil and byKey("junk") == nil, "loot feed: junk is loot like any other, no junk summary")
 FREENOW = 4; fire("BAG_UPDATE_DELAYED")
-bg = byKey("bags"); check(bg and bg.name._text == "Only 4 bag slots free", "loot feed: warns as bags fill")
-FREENOW = 3; fire("BAG_UPDATE_DELAYED"); check(byKey("bags").name._text == "Only 4 bag slots free", "loot feed: no new warning further down")
+bg = byKey("bags"); check(bg and asRead(bg.name._text) == "Only 4 bag slots free", "loot feed: warns as bags fill")
+FREENOW = 3; fire("BAG_UPDATE_DELAYED"); check(asRead(byKey("bags").name._text) == "Only 4 bag slots free", "loot feed: no new warning further down")
 FREENOW = 0; fire("BAG_UPDATE_DELAYED"); check(byKey("bags").name._text == "Your bags are full", "loot feed: and again when full")
 C_Container.GetContainerItemInfo, C_Container.GetContainerNumSlots, C_Container.GetContainerNumFreeSlots = savedInfo, savedSlots, savedFree
 -- Quest starter glow, longer rare loot.
@@ -410,6 +414,9 @@ LOADED.RPGLootFeed = true
 disable(ll); enable(ll)
 check(noticeShown(ll, ns.L.LOOTFEED_RPG) == true and not chatFilter("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:2589::::::::|h[Linen Cloth]|h|r."),
   "loot feed: waits while RPGLootFeed is loaded, chat left alone")
+ns.SetOption(ll, "hideChat", true)
+check(not chatFilter("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:2589::::::::|h[Linen Cloth]|h|r."),
+  "loot feed: changing an option while it waits leaves chat alone")
 LOADED.RPGLootFeed = nil
 disable(ll); enable(ll)
 

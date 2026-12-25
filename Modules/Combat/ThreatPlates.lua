@@ -145,28 +145,45 @@ local function isTank(unit)
     return UnitGroupRolesAssigned ~= nil and known(UnitGroupRolesAssigned(unit)) == "TANK"
 end
 
+-- Whether `unit` (not the player) has `mob` on it, and whether the threat API said so.
+local function holds(unit, mob)
+    if not known(UnitExists(unit)) or known(UnitIsUnit(unit, "player")) then return false end
+    local status = known(UnitThreatSituation(unit, mob))
+    if status ~= nil then return status == 3, true end
+    return known(UnitIsUnit(mob .. "target", unit)) == true
+end
+
+local lastTank = {} -- nameplate unit -> the unit found tanking it last
+
 -- The group member or pet (not the player) securely tanking `mob`, asked of each through the
 -- threat API, else by the mob's target where that is readable: the threat of a pet (yours too)
 -- can be nil or secret while it is the one being hit, and before your first hit you aren't on
 -- the mob's list either, so the plate would keep Blizzard's red.
 local function otherTank(mob)
-    local function holds(unit)
-        if not known(UnitExists(unit)) or known(UnitIsUnit(unit, "player")) then return false end
-        local status = known(UnitThreatSituation(unit, mob))
-        if status ~= nil then return status == 3 end
-        return known(UnitIsUnit(mob .. "target", unit)) == true
+    -- The last one first: a raid is up to 80 units to ask, several times a second per plate. Only
+    -- one unit has status 3 on a mob, so while this one has it nobody else needs asking.
+    local last = lastTank[mob]
+    if last then
+        local still, sure = holds(last, mob)
+        if still and sure then return last end
+        lastTank[mob] = nil
+    end
+    local function found(unit)
+        local yes, sure = holds(unit, mob)
+        if yes and sure then lastTank[mob] = unit end
+        return yes
     end
     if IsInRaid() then
         for i = 1, GetNumGroupMembers() do
-            if holds("raid" .. i) then return "raid" .. i end
-            if holds("raidpet" .. i) then return "raidpet" .. i end
+            if found("raid" .. i) then return "raid" .. i end
+            if found("raidpet" .. i) then return "raidpet" .. i end
         end
         return nil
     end
-    if holds("pet") then return "pet" end
+    if found("pet") then return "pet" end
     for i = 1, GetNumSubgroupMembers() do
-        if holds("party" .. i) then return "party" .. i end
-        if holds("partypet" .. i) then return "partypet" .. i end
+        if found("party" .. i) then return "party" .. i end
+        if found("partypet" .. i) then return "partypet" .. i end
     end
 end
 
@@ -409,6 +426,7 @@ module.OnEnable = function(self)
     end
     self:On("NAME_PLATE_UNIT_ADDED", function(_, unit) refresh(unit) end)
     self:On("NAME_PLATE_UNIT_REMOVED", function(_, unit)
+        if unit then lastTank[unit] = nil end -- the token goes to another mob
         local plate = plateOf(unit)
         if plate then
             restore(plate)
@@ -440,6 +458,7 @@ end
 
 module.OnDisable = function()
     replaced.Stop()
+    wipe(lastTank)
     for plate in pairs(painted) do restore(plate) end
     for plate in pairs(layers) do hideLayers(plate) end
 end
@@ -489,8 +508,7 @@ for _, group in ipairs(GROUPS) do
     end
 end
 
--- /threatplates: the settings page, at this module, where the colors are. (Its color, reset and
--- status words went on 2026-12-17; the color rows do the same.)
+-- /threatplates: the settings page, at this module, where the colors are.
 function ThreatPlates.OpenColors()
     ns.OpenSettings(module.name)
 end

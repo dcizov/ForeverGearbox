@@ -3,18 +3,23 @@
 --
 --   AddOns
 --     ForeverGearbox        a canvas page: what ForeverGearbox is in a line, and the chat commands
---       Automation          one page per group: Show Advanced Options, each module a section
+--       Automation          one page per group, each module a section:
 --       Character           header, its description as a visible text row (Core/Settings/SettingsText.xml),
---       ...                 "Enable <module>", then its options and buttons
+--       ...                 "Enable <module>", then its options and buttons, Show Advanced
+--                           Options where it has some, and Reset
 --       Other Addons        a canvas page: the addons it works with (Core/Settings/OtherAddons.lua: icon,
 --                           name, whether installed, what ForeverGearbox leaves to it)
 --
 -- Every value is a proxy setting read and written through the model (Model.Get/Set, so Host's
 -- ns.SetOption; ns.SetEnabled for a module's on/off). An option sits under the option it `requires`
--- (or the module's Enable) and is greyed out while Model.RowUsable says no; advanced options and
--- ones whose `shown()` says no are hidden (Model.RowShown); Blizzard re-checks both whenever a
--- setting changes. Notices (another addon doing the job) are in the
--- Enable checkbox's tooltip. Blizzard's own Defaults button and search cover what our window did.
+-- (or the module's Enable) and is greyed out while Model.RowUsable says no; a module's options while
+-- it is off, advanced options and ones whose `shown()` says no are hidden (Model.RowShown); Blizzard
+-- re-checks what is hidden whenever a setting changes. Notices (another addon doing the job) are in
+-- the Enable checkbox's tooltip. Blizzard's search looks at names only, and only at what is listed:
+-- the header and Enable carry the module's title and its options' names as search tags, so a search
+-- shows which module a hit belongs to and finds one that is off. Blizzard's Defaults button resets a
+-- whole page, on/off included; each module's last row resets its own options, and then undoes that.
+-- A new module or option has "New" after its name (Model.NewMark).
 -- A change made in combat is applied when combat ends. Only Blizzard's API is called; no Blizzard frame or table is touched.
 --
 --   ns.OpenSettings(name)   opens Options at the module's page (or Gearbox's first page); in combat
@@ -22,27 +27,78 @@
 --   ns.Test.SettingsPages   for the checks: root, pages (group key -> category), settings (variable
 --                           -> setting), inits[module][key], about (the first page's frame), other
 --                           (the Other Addons page's frame: its Refresh(), and addons: one entry
---                           frame per other addon)
+--                           frame per other addon), Login (the welcome or update line)
 local ADDON, ns = ...
 local L = ns.L
 local Model = ns.SettingsModel
 
-local Pages = { pages = {}, settings = {}, inits = {}, colors = {} }
+local Pages = { pages = {}, settings = {}, inits = {}, colors = {}, byModule = {}, headers = {},
+    descriptions = {}, advanced = {}, resets = {}, undos = {} }
 ns.Test.SettingsPages = Pages
 
 local NOTICE = "|cffff9933%s|r"
+local NEW = "%s  |cff19ff19%s|r"
+local NEW_WORDS = { module = L.SETTINGS_NEW, option = L.SETTINGS_NEW, options = L.SETTINGS_NEW_OPTIONS }
+
+-- A name, with "New" after it while Model.NewMark says so. In the text, not Blizzard's own label: that
+-- one follows Blizzard's list of its new settings.
+local function marked(name, mark)
+    return mark and NEW:format(name, NEW_WORDS[mark]) or name
+end
+
+-- Has Blizzard read a module's values again: its controls, and what is listed.
+local function refresh(module)
+    for _, setting in ipairs(Pages.byModule[module] or {}) do
+        if setting.NotifyUpdate then setting:NotifyUpdate() end
+    end
+end
+
+local function keep(module, setting)
+    Pages.byModule[module] = Pages.byModule[module] or {}
+    table.insert(Pages.byModule[module], setting)
+end
 
 -- A change made in combat waits for combat to end (modules own secure frames), and says so once.
 local told = false
-local function apply(fn)
+local function apply(module, fn)
     if InCombatLockdown() and not told then
         told = true
         ns.Say(nil, L.SETTINGS_AFTER_COMBAT)
     end
+    local waited = InCombatLockdown()
     ns.Kit.AfterCombat(function()
         told = false
         fn()
+        -- Blizzard redrew the page when the player clicked, before the change was made: again now.
+        if waited and module then refresh(module) end
     end)
+end
+
+-- What the player set in this fight, by setting variable: { value = ... } until combat ends. The
+-- setting reads as that value meanwhile: Blizzard's SettingMixin:ApplyValue skips a value equal to
+-- the one read, so changing a setting back would be lost and the first change made after combat.
+local pending = {}
+
+-- A proxy setting's getter and setter around `get` and `set`; the last value set in a fight counts.
+local function waiting(module, var, get, set)
+    return function()
+        if pending[var] then return pending[var].value end
+        return get()
+    end, function(value)
+        local mine
+        if InCombatLockdown() then
+            mine = { value = value }
+            pending[var] = mine
+        end
+        apply(module, function()
+            if mine then
+                if pending[var] ~= mine then return end -- set again later in the fight
+                pending[var] = nil
+                if get() == value then return end -- changed back: nothing to do
+            end
+            set(value)
+        end)
+    end
 end
 
 local function variable(module, key)
@@ -78,9 +134,10 @@ local function enableSetting(module, category)
     if setting then return setting end
     setting = Settings.RegisterProxySetting(category, var, Settings.VarType.Boolean,
         L.SETTINGS_ENABLE, module.defaults.enabled == true, -- under the module's header, so no name
-        function() return Model.ModuleOn(module) end,
-        function(value) apply(function() ns.SetEnabled(module, value and true or false) end) end)
+        waiting(module, var, function() return Model.ModuleOn(module) end,
+            function(value) ns.SetEnabled(module, value and true or false) end))
     Pages.settings[var] = setting
+    keep(module, setting)
     return setting
 end
 
@@ -93,15 +150,15 @@ local function rowSetting(module, row, title, category)
     local kind = type(default) == "number" and Settings.VarType.Number
         or type(default) == "string" and Settings.VarType.String or Settings.VarType.Boolean
     setting = Settings.RegisterProxySetting(category, var, kind, title, default,
-        function() return Model.Get(module, row) end,
-        function(value) apply(function()
+        waiting(module, var, function() return Model.Get(module, row) end, function(value)
             Model.Set(module, row, value)
             -- An option can change the colors shown (Threat Plates' palette): show them again.
             for _, color in ipairs(Pages.colors[module] or {}) do
                 if color.NotifyUpdate then color:NotifyUpdate() end
             end
-        end) end)
+        end))
     Pages.settings[var] = setting
+    keep(module, setting)
     return setting
 end
 
@@ -111,7 +168,7 @@ local function addRow(category, module, row, parents)
     local option, action = row.option, row.action
     local init
     if option then
-        local title = option.name or option.key
+        local title = marked(option.name or option.key, Model.NewMark(module, option))
         local setting = rowSetting(module, row, title, category)
         if row.kind == "checkbox" then
             init = Settings.CreateCheckbox(category, setting, option.description)
@@ -133,7 +190,7 @@ local function addRow(category, module, row, parents)
     elseif action then
         init = addElement(category, CreateSettingsButtonInitializer(action.name or action.button,
             action.button or action.name, function()
-                apply(function() ns.Kit.Call(action.fn) end)
+                apply(module, function() ns.Kit.Call(action.fn) end)
             end, action.description, true))
     end
     if not init then return nil end
@@ -159,9 +216,10 @@ local function addColor(category, module, row, parents)
     local setting = Pages.settings[var]
     if not setting then
         setting = Settings.RegisterProxySetting(category, var, Settings.VarType.String, row.name, "FF" .. row.default,
-            function() return "FF" .. row.get() end,
-            function(value) apply(function() row.set(tostring(value):sub(-6):upper()) end) end)
+            waiting(module, var, function() return "FF" .. row.get() end,
+                function(value) Model.SetColor(module, row, tostring(value):sub(-6):upper()) end))
         Pages.settings[var] = setting
+        keep(module, setting)
         Pages.colors[module] = Pages.colors[module] or {}
         table.insert(Pages.colors[module], setting)
     end
@@ -169,60 +227,115 @@ local function addColor(category, module, row, parents)
     if init and init.SetParentInitializer and parents.enabled then
         init:SetParentInitializer(parents.enabled, function() return Model.ModuleOn(module) end)
     end
-    if init and init.AddShownPredicate and row.advanced then
-        init:AddShownPredicate(function() return Model.ShowAdvanced() end)
+    if init and init.AddShownPredicate then
+        init:AddShownPredicate(function()
+            return Model.ModuleOn(module) and (not row.advanced or Model.ShowAdvanced(module))
+        end)
     end
     return init
 end
 
--- Visible text on a vertical page: our template (Core/Settings/SettingsText.xml), as tall as the text wraps.
+-- Visible text on a vertical page: our template (Core/Settings/SettingsText.xml), as tall as the text
+-- wraps. Its rows are reused, so each sets its own font. `onDraw` runs when the row comes into view.
+local TEXT_FONT, SECTION_FONT = "GameFontHighlightSmall", "GameFontHighlight"
 ForeverGearboxSettingsTextMixin = {}
 function ForeverGearboxSettingsTextMixin:Init(initializer)
     local data = initializer.GetData and initializer:GetData() or initializer.data or {}
+    self.Text:SetFontObject(data.font or TEXT_FONT)
     self.Text:SetText(data.text or "")
+    if data.onDraw then data.onDraw() end
 end
 
 local TEXT_WIDTH = 560 -- the text's width on a page (the list is ~620 wide, less the indents)
 local measure
-local function textHeight(words)
+local function textHeight(words, font)
     if not measure then
         local holder = CreateFrame("Frame")
         holder:Hide()
-        measure = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        measure = holder:CreateFontString(nil, "OVERLAY", TEXT_FONT)
         measure:SetWidth(TEXT_WIDTH)
     end
+    measure:SetFontObject(font or TEXT_FONT)
     measure:SetText(words)
     local h = measure.GetStringHeight and measure:GetStringHeight() or 12
     return math.max(12, type(h) == "number" and h or 12)
 end
 
-local function addText(category, words)
+local function addText(category, words, font, onDraw)
     if not (Settings.CreateElementInitializer and words and words ~= "") then return nil end
-    local init = Settings.CreateElementInitializer("ForeverGearboxSettingsTextTemplate", { name = words, text = words })
-    local extent = textHeight(words) + 10
+    local init = Settings.CreateElementInitializer("ForeverGearboxSettingsTextTemplate", { name = words, text = words, font = font, onDraw = onDraw })
+    local extent = textHeight(words, font) + 10
     init.GetExtent = function() return extent end
     return addElement(category, init)
 end
 Pages.AddText = addText
 
-local function addModule(category, module)
-    local title = module.title or module.name
-    addElement(category, CreateSettingsListSectionHeaderInitializer(title, module.description))
-    Pages.descriptions = Pages.descriptions or {}
-    Pages.descriptions[module] = addText(category, module.description)
-    local parents = {}
-    parents.enabled = Settings.CreateCheckbox(category, enableSetting(module, category), moduleTooltip(module))
-    for _, row in ipairs(Model.Rows(module)) do addRow(category, module, row, parents) end
-    for _, row in ipairs(module.colorRows or {}) do addColor(category, module, row, parents) end
-    Pages.inits[module] = parents
+local function addSection(category, module, row)
+    local init = addText(category, row.text, SECTION_FONT)
+    if init and init.AddShownPredicate then
+        init:AddShownPredicate(function() return Model.RowShown(module, row) end)
+    end
 end
 
-local function advancedSetting(category)
-    if Pages.advanced then return Pages.advanced end
-    Pages.advanced = Settings.RegisterProxySetting(category, "ForeverGearbox_advanced", Settings.VarType.Boolean,
-        L.SETTINGS_ADVANCED, false, Model.ShowAdvanced, function(value) Model.SetShowAdvanced(value) end)
-    Pages.settings.ForeverGearbox_advanced = Pages.advanced
-    return Pages.advanced
+-- A module's last row: Reset while an option isn't at its default, then Undo until one changes again
+-- (instead of asking first: a question would need Blizzard's table of popups).
+local function addReset(category, module, parents)
+    local function button(key, name, label, description, fn, shown)
+        local init = addElement(category, CreateSettingsButtonInitializer(name, label, function()
+            apply(module, function()
+                fn(module)
+                refresh(module)
+            end)
+        end, description, false)) -- not found by a search: every module has one
+        if init.SetParentInitializer then
+            init:SetParentInitializer(parents.enabled, function() return Model.ModuleOn(module) end)
+        end
+        if init.AddShownPredicate then
+            init:AddShownPredicate(function() return Model.ModuleOn(module) and shown(module) end)
+        end
+        Pages[key][module] = init
+    end
+    local title = module.title or module.name
+    button("resets", L.SETTINGS_RESET, L.SETTINGS_RESET_BUTTON, L.SETTINGS_RESET_DESC:format(title), Model.Reset, Model.Changed)
+    button("undos", L.SETTINGS_UNDO, L.SETTINGS_UNDO_BUTTON, L.SETTINGS_UNDO_DESC:format(title), Model.Undo, Model.CanUndo)
+end
+
+-- Under the module's other options: lists its advanced ones too. Only while that changes anything.
+local function addAdvanced(category, module, parents)
+    local var = variable(module, "show_advanced")
+    local setting = Settings.RegisterProxySetting(category, var, Settings.VarType.Boolean, L.SETTINGS_ADVANCED, false,
+        function() return Model.ShowAdvanced(module) end, function(value) Model.SetShowAdvanced(module, value) end)
+    Pages.settings[var] = setting
+    local init = Settings.CreateCheckbox(category, setting, L.SETTINGS_ADVANCED_DESC)
+    if init.SetParentInitializer then
+        init:SetParentInitializer(parents.enabled, function() return Model.ModuleOn(module) end)
+    end
+    if init.AddShownPredicate then
+        init:AddShownPredicate(function() return Model.HasAdvanced(module) end)
+    end
+    Pages.advanced[module] = init
+end
+
+local function addModule(category, module)
+    local title = marked(module.title or module.name, Model.NewMark(module))
+    local header = addElement(category, CreateSettingsListSectionHeaderInitializer(title, module.description))
+    Pages.headers[module] = title -- what ns.OpenSettings scrolls to
+    Pages.descriptions[module] = addText(category, module.description, nil, function() Model.MarkSeen(module) end)
+    local parents = {}
+    parents.enabled = Settings.CreateCheckbox(category, enableSetting(module, category), moduleTooltip(module))
+    local words = Model.SearchWords(module)
+    for _, init in ipairs({ header, parents.enabled }) do
+        if init.AddSearchTags then init:AddSearchTags(unpack(words)) end
+    end
+    local options = false
+    for _, row in ipairs(Model.Rows(module)) do
+        if row.kind == "section" then addSection(category, module, row) else addRow(category, module, row, parents) end
+        options = options or (row.option ~= nil and not row.leave)
+    end
+    for _, row in ipairs(module.colorRows or {}) do addColor(category, module, row, parents) end
+    if Model.AnyAdvanced(module) then addAdvanced(category, module, parents) end
+    if options or module.colorRows then addReset(category, module, parents) end
+    Pages.inits[module] = parents
 end
 
 local C = ns.Kit.Colors
@@ -265,14 +378,15 @@ local function canvas(heading)
     return page
 end
 
--- The first page: one line on what ForeverGearbox is, then the chat commands. What each feature does
+-- The first page: what ForeverGearbox is and which characters the settings are for, then the chat commands. What each feature does
 -- is on its group's page, under its heading.
 local function aboutPage()
     local page = canvas(L.ADDON_TITLE)
     local WIDTH = 560
     local intro = text(page, "GameFontHighlight", WIDTH)
     intro:SetPoint("TOPLEFT", 37, -70)
-    intro:SetText(L.SETTINGS_PANEL_TEXT)
+    intro:SetText(L.SETTINGS_PANEL_TEXT .. "\n\n" .. L.SETTINGS_SHARED)
+    page.intro = intro
     local heading = text(page, "GameFontHighlightLarge")
     heading:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", -30, -24)
     heading:SetText(L.OVERVIEW_COMMANDS)
@@ -393,7 +507,6 @@ local function build()
     for _, group in ipairs(Model.Groups()) do
         local page = Settings.RegisterVerticalLayoutSubcategory(root, group.name)
         Pages.pages[group.key] = page
-        Settings.CreateCheckbox(page, advancedSetting(page), L.SETTINGS_ADVANCED_DESC)
         for _, module in ipairs(group.modules) do addModule(page, module) end
     end
     -- Other Addons last, after the groups (Blizzard's canvas subpage; Questie uses it on this client).
@@ -417,21 +530,36 @@ function ns.OpenSettings(name)
     local module = name and ns.Module(name)
     local page = module and Pages.pages[Model.GroupOf(module)] or Pages.root
     local id = page.GetID and page:GetID() or page.ID
-    Settings.OpenToCategory(id, module and (module.title or module.name) or nil)
+    Settings.OpenToCategory(id, module and (Pages.headers[module] or module.title or module.name) or nil)
     return true
 end
+
+-- Once per account: say where to find out what ForeverGearbox does. After an update: say so,
+-- and where its new options are, if it has any. A copy from before `lastVersion` was kept
+-- counts from newSince.
+local function greet()
+    local db, version = ns.DB(), ns.Version.Mine()
+    local last = db.lastVersion or db.newSince
+    if not db.welcomed then
+        db.welcomed = true
+        C_Timer.After(8, function() ns.Kit.WhenQuiet(nil, function() ns.Say(nil, L.WELCOME) end) end)
+    elseif type(last) == "string" and ns.Version.Newer(version, last) then
+        local text = L.UPDATED
+        for _, module in ipairs(ns.Modules()) do
+            if Model.NewMark(module) then text = L.UPDATED_NEW end
+        end
+        C_Timer.After(8, function() ns.Kit.WhenQuiet(nil, function() ns.Say(nil, text:format(version)) end) end)
+    end
+    db.lastVersion = version
+end
+Pages.Login = greet
 
 local loader = CreateFrame("Frame")
 loader:RegisterEvent("ADDON_LOADED")
 loader:RegisterEvent("PLAYER_LOGIN")
 loader:SetScript("OnEvent", function(self, event, name)
     if event == "PLAYER_LOGIN" then
-        -- Once per account: say where to find out what ForeverGearbox does.
-        local db = ns.DB()
-        if not db.welcomed then
-            db.welcomed = true
-            C_Timer.After(8, function() ns.Say(nil, L.WELCOME) end)
-        end
+        greet()
         return
     end
     if name ~= ADDON then return end

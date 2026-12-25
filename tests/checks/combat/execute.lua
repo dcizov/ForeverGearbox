@@ -40,12 +40,28 @@ check(frame and bar and bar._parent == frame.inner, "execute: the icon's frame a
 check(frame._shown and bar._max == 2000 and math.abs(bar._value - 975 * 0.65) < 1e-6,
   "execute: best rank's hit against the target's health, compared by the bar (" .. tostring(bar._value) .. ")")
 local secretHealth = {}; SECRET[secretHealth] = true
-HEALTH = secretHealth; fire("UNIT_HEALTH", "target")
+HEALTH = secretHealth; fire("UNIT_HEALTH", "target"); runUntil(now + 0.1)
 check(bar._max == secretHealth and frame._shown, "execute: secret health only passed on to the bar")
 HEALTH = 2000
-USABLE = false; fire("SPELL_UPDATE_USABLE"); check(not frame._shown, "execute: hidden while it can't be cast")
+USABLE = false; fire("SPELL_UPDATE_USABLE"); runUntil(now + 0.1); check(not frame._shown, "execute: hidden while it can't be cast")
 USABLE = true; ATTACKABLE.target = nil; fire("PLAYER_TARGET_CHANGED"); check(not frame._shown, "execute: no attackable target, no icon")
 ATTACKABLE.target = true; fire("PLAYER_TARGET_CHANGED"); check(frame._shown, "execute: back for an enemy")
+
+-- A burst of health, power and usability changes: one update; a new description is read at once.
+do
+  local reads, get, text = 0, C_Spell.GetSpellDescription, DESC[20660]
+  C_Spell.GetSpellDescription = function(id) reads = reads + 1; return get(id) end
+  for _ = 1, 10 do fire("UNIT_HEALTH", "target"); fire("UNIT_POWER_FREQUENT", "player"); fire("SPELL_UPDATE_USABLE") end
+  runUntil(now + 0.1); check(reads == 1, "execute: a burst of changes updates once (" .. reads .. ")")
+  RAGE = 50; fire("UNIT_POWER_FREQUENT", "player"); runUntil(now + 0.1)
+  check(math.abs(bar._value - 1125 * 0.65) < 1e-6, "execute: the same description, more rage: a bigger hit")
+  DESC[20660] = text:gsub("600", "700"); fire("UNIT_POWER_FREQUENT", "player"); runUntil(now + 0.1)
+  check(math.abs(bar._value - 1225 * 0.65) < 1e-6, "execute: a changed description is read again")
+  local hidden = {}; SECRET[hidden] = true; DESC[20660] = hidden; fire("UNIT_HEALTH", "target"); runUntil(now + 0.1)
+  check(not frame._shown, "execute: a secret description, no icon and no error")
+  DESC[20660], RAGE = text, 40; fire("UNIT_POWER_FREQUENT", "player"); runUntil(now + 0.1)
+  C_Spell.GetSpellDescription = get
+end
 
 -- Learning: two casts estimated at 975 each, the meter says 2340 after the fight, no crits: 1.2.
 function GetCritChance() return 0 end
@@ -58,7 +74,7 @@ fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g3", 78)
 fire("PLAYER_REGEN_ENABLED")
 check(ex.db.ratios[20660] and math.abs(ex.db.ratios[20660].ratio - 1.2) < 1e-6 and ex.db.ratios[20660].weight == 2,
   "execute: the damage meter teaches the ratio")
-fire("UNIT_POWER_FREQUENT", "player")
+fire("UNIT_POWER_FREQUENT", "player"); runUntil(now + 0.1)
 check(math.abs(bar._value - 975 * 1.2) < 1e-6, "execute: the learned ratio is used")
 -- A fight whose total is way off (another spell mixed in) teaches nothing.
 C_DamageMeter.GetCombatSessionSourceFromType = function() return { combatSpells = { { spellID = 20660, totalAmount = 9000 } } } end

@@ -1,15 +1,14 @@
 -- Loot Feed (module ExtrasLootLog): a stack of rows near screen center showing items, money,
 -- currency and reputation gained. Repeat gains of the same thing merge into the existing row.
--- Also: experience, skill-ups, quest objective progress and a warning as the bags fill. Item rows
--- can carry a glow for an item that starts a quest; rare and better loot can stay longer. Only what
--- you gain: others' loot stays in chat (who got what in a group), and junk is left to junk addons.
+-- Also: experience, skill-ups and a warning as the bags fill. Item rows can carry a glow for an item
+-- that starts a quest; rare and better loot can stay longer. Only what you gain: others' loot stays in chat (who got what in a group), and junk is left to junk addons.
 --
 -- Paired files: this file owns the module, its options, and parsing game events into entries. LootFeedRows.lua (loaded first, ns.LootFeedRows)
 -- owns the frame, row drawing, animation and expiry; see its header for the entry format.
 --
 -- Events: CHAT_MSG_LOOT, PLAYER_MONEY, CURRENCY_DISPLAY_UPDATE, CHAT_MSG_COMBAT_FACTION_CHANGE,
--- PLAYER_XP_UPDATE, CHAT_MSG_SKILL, UI_INFO_MESSAGE (objectives), BAG_UPDATE_DELAYED (bag space), PLAYER_REGEN_DISABLED/ENABLED (click-through in combat).
--- Settings: items, quality, money, currency, reputation, showCount, experience, skills, objectives,
+-- PLAYER_XP_UPDATE, CHAT_MSG_SKILL, BAG_UPDATE_DELAYED (bag space), PLAYER_REGEN_DISABLED/ENABLED (click-through in combat).
+-- Settings: items, quality, money, currency, reputation, showCount, experience, skills,
 -- bagWarn, questGlow, rareDuration, hideChat (read here); duration, lines, fontSize,
 -- background, side, look, compact, icons, growUp, tooltips, dismiss (read by LootFeedRows);
 -- x, y, scale (written by Edit Mode). The module key stays "ExtrasLootLog" so saved settings persist.
@@ -29,7 +28,6 @@ local module = ns.Register("ExtrasLootLog", L.LOOTFEED_DESC, {
     showCount = true,
     experience = true,
     skills = true,
-    objectives = false,
     bagWarn = 4,
     questGlow = true,
     rareDuration = 0,
@@ -69,7 +67,6 @@ module.options = {
     { key = "showCount", advanced = true, name = L.LOOTFEED_COUNT, description = L.LOOTFEED_COUNT_DESC, section = SHOW },
     { key = "experience", name = L.LOOTFEED_XP, description = L.LOOTFEED_XP_DESC, section = SHOW },
     { key = "skills", advanced = true, name = L.LOOTFEED_SKILLS, description = L.LOOTFEED_SKILLS_DESC, section = SHOW },
-    { key = "objectives", advanced = true, name = L.LOOTFEED_OBJECTIVES, description = L.LOOTFEED_OBJECTIVES_DESC, section = SHOW },
     { key = "bagWarn", advanced = true, name = L.LOOTFEED_BAGWARN, description = L.LOOTFEED_BAGWARN_DESC, section = SHOW,
       min = 0, max = 20, step = 1, format = "%d", zero = L.SLIDER_OFF },
     { key = "questGlow", advanced = true, name = L.LOOTFEED_QUESTGLOW, description = L.LOOTFEED_QUESTGLOW_DESC, section = SHOW,
@@ -103,12 +100,10 @@ local replaced = ns.Replaces(module, { addon = "RPGLootFeed", notice = { L.LOOTF
 local REP = "Interface\\Icons\\Achievement_Reputation_01"
 local XP = "Interface\\Icons\\Spell_Holy_SurgeOfLight"
 local SKILL = "Interface\\Icons\\INV_Misc_Note_01"
-local QUEST = "Interface\\GossipFrame\\AvailableQuestIcon"
 local BAG = "Interface\\Icons\\INV_Misc_Bag_08"
 local XP_COLOR = { 0.58, 0.42, 1 }   -- the experience bar's purple
 local SKILL_COLOR = { 0.25, 0.75, 1 }
 local QUEST_GLOW = Kit.Colors.gold
-local DONE = Kit.Colors.green
 local RED = Kit.Colors.red
 local RARE = 3 -- item quality from which `rareDuration` applies
 local UP, DOWN = Kit.Colors.green, Kit.Colors.red
@@ -175,10 +170,6 @@ local readRepUp = reader({ "FACTION_STANDING_INCREASED", "FACTION_STANDING_INCRE
     "FACTION_STANDING_INCREASED_BONUS", "FACTION_STANDING_INCREASED_DOUBLE_BONUS" })
 local readRepDown = reader({ "FACTION_STANDING_DECREASED" })
 local readSkill = reader({ "SKILL_RANK_UP" })
--- Objective progress the game prints at the top of the screen: name, count, needed.
-local readObjective = reader({ "ERR_QUEST_ADD_KILL_SII", "ERR_QUEST_ADD_PLAYER_KILL_SII", "ERR_QUEST_ADD_FOUND_SII",
-    "ERR_QUEST_ADD_ITEM_SII" })
-local readObjectiveDone = reader({ "ERR_QUEST_OBJECTIVE_COMPLETE_S" })
 
 -- Event handlers -> feed entries ------------------------------------------------------------------
 
@@ -395,26 +386,6 @@ local function onSkill(_, text)
         sub = function() return L.LOOTFEED_SKILL_LINE:format(rank) end })
 end
 
--- Quest objective progress, from the messages at the top of the screen.
-local function onInfo(_, _, message)
-    if not module.db.objectives or not Kit.IsText(message) then return end
-    local args = readObjective(message)
-    if args and args[1] and tonumber(args[2]) and tonumber(args[3]) then
-        local have, need = tonumber(args[2]), tonumber(args[3])
-        local done = have >= need
-        feed.Add({ kind = "objective", key = "obj:" .. args[1], replace = true, count = have, name = args[1],
-            icon = QUEST, color = Rows.GOLD, nameColor = Rows.WHITE, subColor = done and DONE or nil,
-            sub = function() return L.LOOTFEED_OBJECTIVE_LINE:format(have, need) end })
-        return
-    end
-    args = readObjectiveDone(message)
-    if args and args[1] then
-        feed.Add({ kind = "objective", key = "obj:" .. args[1], replace = true, count = 1, name = args[1],
-            icon = QUEST, color = Rows.GOLD, nameColor = Rows.WHITE, subColor = DONE,
-            sub = function() return L.LOOTFEED_OBJECTIVE_DONE end })
-    end
-end
-
 -- Bags: the general-purpose bags only (family 0); quivers and profession bags hold one kind of thing.
 local function freeSlots()
     local Container = C_Container
@@ -478,7 +449,7 @@ local function setFilters(on)
     end
     filtering = on
 end
-module.ShownInFeed = shownInFeed -- for the checks
+ns.Test.LootFeed = { ShownInFeed = shownInFeed }
 
 -- Lifecycle -----------------------------------------------------------------------------------------
 
@@ -495,7 +466,6 @@ module.OnEnable = function(self)
     self:On("CHAT_MSG_COMBAT_FACTION_CHANGE", onFaction)
     self:On("PLAYER_XP_UPDATE", onXP)
     self:On("CHAT_MSG_SKILL", onSkill)
-    self:On("UI_INFO_MESSAGE", onInfo)
     self:On("BAG_UPDATE_DELAYED", onBags)
     -- Rows let the mouse through in combat : redraw as combat starts and ends.
     self:On("PLAYER_REGEN_DISABLED", feed.Redraw)
@@ -510,7 +480,7 @@ module.OnDisable = function()
 end
 
 module.OnOptionChanged = function()
-    if module.enabled then
+    if replaced.Running() then -- idle: the other addon shows the loot, so chat keeps its lines
         setFilters(module.db.hideChat)
         feed.Redraw()
     end

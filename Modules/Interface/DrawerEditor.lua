@@ -97,13 +97,17 @@ end
 -- 2026-12-18). Rejects bodies that would exceed MAX_BODY once the /click line is appended (99 is
 -- a stand-in for the widest handler index). Not in combat: EditMacro is blocked there.
 local function commit(header, entries, others)
+    if InCombatLockdown() then
+        ns.Refuse(L.DRAWERS_EDITOR_IN_COMBAT)
+        return false
+    end
     local body = join(header, entries, others)
     if #Drawers.WithClick(body, 99) > Drawers.MAX_BODY then
         ns.Refuse(L.DRAWERS_EDITOR_TOO_LONG)
         return false
     end
     local index = selectedMacro()
-    if InCombatLockdown() or not index then return false end
+    if not index then return false end
     EditMacro(index, nil, nil, body)
     return true
 end

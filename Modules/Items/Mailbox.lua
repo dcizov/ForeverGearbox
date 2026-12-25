@@ -255,7 +255,7 @@ local function sayWhatCame()
         if count > 0 then
             if named < SUMMARY_ITEMS then
                 named = named + 1
-                local name = got.links[itemID] or C_Item.GetItemNameByID(itemID) or L.MAIL_ITEM:format(itemID)
+                local name = got.links[itemID] or C_Item.GetItemNameByID(itemID) and Kit.ItemText(itemID) or L.MAIL_ITEM:format(itemID)
                 parts[#parts + 1] = count > 1 and L.MAIL_COUNT:format(name, count) or name
             else
                 rest = rest + 1

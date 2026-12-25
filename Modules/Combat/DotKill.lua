@@ -1,5 +1,5 @@
 -- DoT Kill Prediction (module GearboxDotKill): the damage your damage-over-time spells will still
--- do to your target, shaded on the end of its health bar (target frame and nameplate), and a
+-- do to your target, striped on the end of its health bar (target frame and nameplate), and a
 -- skull beside the bar while that is enough to kill it, so you can stop casting and move on.
 --
 -- Which debuffs: every harmful aura you cast on the target (C_UnitAuras.GetUnitAuras "HARMFUL|
@@ -30,12 +30,14 @@
 -- Mind Flay) count while you channel them: their total over the channel's own start and end
 -- (UnitChannelInfo: haste and pushback included), ended by UNIT_SPELLCAST_CHANNEL_STOP.
 --
--- Look: as Blizzard draws its own predictions on a bar (heal prediction on the target frame): the
--- health bar's own texture (read from its fill: atlas or file) again, in a colour, here purple;
--- Blizzard's Absorb-Edge shadow (Interface\RaidFrame\Absorb-Edge) where the DoT damage starts.
--- (Absorb-Fill, tried first, is dark red of its own: tinted purple it turned the bar maroon.) the skull left of the target frame's bar, above the right end of a nameplate's
+-- Look: dark stripes (Textures/DotStripes.tga) over that part of the health, a little
+-- brighter, and a white line where the DoT damage starts. A mask cuts all of it to the bar's shape, as Blizzard's own overlays are:
+-- on the target frame Blizzard's mask atlas, on a nameplate, which has none, ours (DotShape.tga: the cut
+-- corners and dark rim of the health texture). Both files: tools/gen_dot_stripes.py.
+-- No color of its own: the bar's says the threat (Threat Colors), and stays readable.
+-- The skull is left of the target frame's bar, above the right end of a nameplate's
 -- (clear of quest and raid icons left of it), SKULL_FRAME / SKULL_PLATE px times the size option.
--- A reversed health bar (draining toward the other side) gets the tint from its other end. The
+-- A reversed health bar (draining toward the other side) gets the stripes from its other end. The
 -- update loop's frame is hidden (no OnUpdate) while nothing is tracked.
 --
 -- Troubleshooting Log (Kit.Log, while the player has it on): each DoT tracked (name; aura, cast or
@@ -47,7 +49,10 @@
 -- measuring it (GetRight) is blocked ("Can't measure restricted regions", 2026-12-19).
 --
 -- Frames: ours, anchored to TargetFrame...HealthBarsContainer.HealthBar's fill and the target's
--- nameplate (plate.UnitFrame.healthBar); never parented to or set on Blizzard's.
+-- nameplate (plate.UnitFrame.healthBar); nothing is set on Blizzard's. The game restacks nameplates
+-- all the time, so our level is read from the bar again at every update. The stripes still lie over
+-- the name and health numbers (seen in game, at the bar's own level), so on a nameplate they are drawn
+-- once more above it, cut off to that part: outside it Blizzard's own show.
 local _, ns = ...
 local L = ns.L
 local Kit = ns.Kit
@@ -87,10 +92,15 @@ local TICK_FORM = { [18265] = 3, [18879] = 3, [18880] = 3, [18881] = 3, -- Sipho
     [689] = 1, [699] = 1, [709] = 1, [7651] = 1, [11699] = 1, [11700] = 1, -- Drain Life
     [403677] = 1, [403685] = 1, [403686] = 1, [403687] = 1, [403688] = 1, [403689] = 1 }
 local SKULL_FRAME, SKULL_PLATE = 26, 22
-local TINT = { 0.78, 0.45, 1, 0.8 } -- purple, on the bar's own (greyscale) texture
-local FILL = "Interface\\TargetingFrame\\UI-StatusBar" -- when the bar's own can't be read
-local EDGE = "Interface\\RaidFrame\\Absorb-Edge"
-local EDGE_WIDTH = 8
+-- White and black over the health, so the bar keeps its color.
+local GAP = { 1, 1, 1, 0.1 } -- between the stripes; brighter, one threat blue passes for the other
+local STRIPE = { 0, 0, 0, 0.75 }
+local LINE = { 1, 1, 1, 0.95 }
+local STRIPES = "Interface\\AddOns\\ForeverGearbox\\Textures\\DotStripes"
+local SHAPE = "Interface\\AddOns\\ForeverGearbox\\Textures\\DotShape"
+local OUTSIDE = "CLAMPTOBLACKADDITIVE" -- a mask's wrap mode: nothing shows beyond it
+local LINE_WIDTH = 2
+local FILL = "Interface\\Buttons\\WHITE8X8"
 local sentGUID, sentName -- the last cast UNIT_SPELLCAST_SENT named, and its target name
 
 local tracked = {}   -- auraInstanceID (or "cast:"..name) -> { name, id, dot, direct, applied, duration, expires }
@@ -383,17 +393,35 @@ local function newDisplay()
     d.holder = CreateFrame("Frame", nil, UIParent)
     d.shade = CreateFrame("StatusBar", nil, d.holder)
     d.shade:SetStatusBarTexture(FILL)
-    d.shade:SetStatusBarColor(TINT[1], TINT[2], TINT[3], TINT[4])
+    d.shade:SetStatusBarColor(GAP[1], GAP[2], GAP[3], GAP[4])
     d.shade:SetReverseFill(true)
-    d.edge = d.shade:CreateTexture(nil, "OVERLAY")
-    d.edge:SetTexture(EDGE)
-    d.edge:SetWidth(EDGE_WIDTH)
+    -- The stripes keep their size and place on the bar; this frame cuts them, and the line, to the part.
+    d.stripeFrame = CreateFrame("Frame", nil, d.shade)
+    d.stripeFrame:SetClipsChildren(true)
+    d.stripes = d.stripeFrame:CreateTexture(nil, "ARTWORK")
+    d.stripes:SetTexture(STRIPES, "REPEAT", "REPEAT")
+    d.stripes:SetHorizTile(true)
+    d.stripes:SetVertTile(true)
+    d.stripes:SetVertexColor(STRIPE[1], STRIPE[2], STRIPE[3], STRIPE[4])
+    d.line = d.stripeFrame:CreateTexture(nil, "ARTWORK", nil, 1)
+    d.line:SetColorTexture(LINE[1], LINE[2], LINE[3], LINE[4])
+    d.line:SetWidth(LINE_WIDTH)
+    d.mask = d.shade:CreateMaskTexture()
+    d.mask:SetTexture(SHAPE, OUTSIDE, OUTSIDE)
+    d.shade:GetStatusBarTexture():AddMaskTexture(d.mask)
+    d.stripes:AddMaskTexture(d.mask)
+    d.line:AddMaskTexture(d.mask)
+    d.textClip = CreateFrame("Frame", nil, d.holder) -- the bar's texts again, only where the stripes are
+    d.textClip:SetClipsChildren(true)
+    d.textFrame = CreateFrame("Frame", nil, d.textClip)
+    d.textFrame:SetAllPoints(d.textClip)
+    d.texts = {}
     d.window = CreateFrame("Frame", nil, d.holder)
     d.window:SetClipsChildren(true)
     d.window:SetFrameStrata("HIGH") -- above the target frame's own art, which covered it
     d.skullBar = CreateFrame("StatusBar", nil, d.window)
     d.skullBar:SetPoint("RIGHT", d.window, "RIGHT")
-    d.skullBar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    d.skullBar:SetStatusBarTexture(FILL)
     d.skullBar:SetStatusBarColor(0, 0, 0, 0)
     d.skull = d.skullBar:CreateTexture(nil, "ARTWORK")
     d.skull:SetTexture(SKULL)
@@ -402,39 +430,147 @@ local function newDisplay()
     return d
 end
 
--- Puts a display on a health bar (ours anchored to it; nothing set on theirs).
-local function attach(d, healthBar, size, plate)
+-- Keeps a display at its health bar's own level, stripes and copied texts above it.
+-- What can't be read stays as it was.
+local function keepLevel(d)
+    local level, strata = d.bar:GetFrameLevel(), d.bar:GetFrameStrata()
+    level = Kit.IsNumber(level) and level or d.level
+    strata = Kit.IsText(strata) and strata or d.strata
+    if level == d.level and strata == d.strata then return end
+    d.level, d.strata = level, strata
+    if strata then d.holder:SetFrameStrata(strata) end
+    if level then
+        d.holder:SetFrameLevel(level)
+        d.shade:SetFrameLevel(level)
+        d.stripeFrame:SetFrameLevel(level + 1)
+        d.textClip:SetFrameLevel(level + 2)
+        d.textFrame:SetFrameLevel(level + 3)
+    end
+    d.window:SetFrameStrata("HIGH") -- after the holder's, which its children take on
+end
+
+-- Copies the look and place of the texts on a nameplate's bar: name, health and percent.
+local function attachTexts(d, plate, healthBar)
+    d.sources = plate and { plate.name, healthBar.Text, healthBar.LeftText, healthBar.RightText } or {}
+    d.textClip:ClearAllPoints()
+    d.textClip:SetAllPoints(d.shade:GetStatusBarTexture())
+    for i = 1, 4 do
+        local source, copy = d.sources[i], d.texts[i]
+        if source then
+            if not copy then
+                copy = d.textFrame:CreateFontString(nil, "OVERLAY", "SystemFont_NamePlate")
+                copy:SetWordWrap(false)
+                copy:SetSmoothScaling(true) -- as Blizzard's, so both draw the letters alike
+                d.texts[i] = copy
+            end
+            local font, height = source:GetFontObject(), source:GetFontHeight()
+            if font then copy:SetFontObject(font) end
+            if Kit.IsNumber(height) and height > 0 then copy:SetTextHeight(height) end
+            copy:SetJustifyH(source:GetJustifyH())
+            copy:ClearAllPoints()
+            copy:SetAllPoints(source)
+        elseif copy then
+            copy:Hide()
+        end
+    end
+end
+
+-- Lays the part over the health bar's fill. On a nameplate a little inside it (one unit of the plate, in
+-- whole pixels, at least one): at the fill's own size it came out a pixel taller at the top and bottom,
+-- over the inner lines of Blizzard's border. Placed again only when a scale changed.
+local function placeShade(d)
+    local inset = 0
+    if d.onPlate then
+        local theirs, ours = d.bar:GetEffectiveScale(), d.shade:GetEffectiveScale()
+        if not (Kit.IsNumber(ours) and ours > 0) then ours = 1 end
+        if not (Kit.IsNumber(theirs) and theirs > 0) then theirs = ours end
+        local _, height = GetPhysicalScreenSize()
+        local perPixel = 768 / height -- the UI is 768 units high at scale 1
+        inset = math.max(1, math.floor(theirs / perPixel + 0.5)) * perPixel / ours
+    end
+    if d.inset == inset then return end
+    d.inset = inset
+    d.shade:ClearAllPoints()
+    d.shade:SetPoint("TOPLEFT", d.fill, "TOPLEFT", inset, -inset)
+    d.shade:SetPoint("BOTTOMRIGHT", d.fill, "BOTTOMRIGHT", -inset, inset)
+    if d.onPlate then -- the shape of the whole bar, which its fill is a part of
+        d.mask:ClearAllPoints()
+        d.mask:SetPoint("TOPLEFT", d.bar, "TOPLEFT", inset, -inset)
+        d.mask:SetPoint("BOTTOMRIGHT", d.bar, "BOTTOMRIGHT", -inset, inset)
+    end
+end
+
+-- The target frame's mask, read from Blizzard's at every update: small mobs have another.
+local function followMask(d)
+    local theirs = d.theirMask
+    if not theirs then return end
+    local atlas = theirs:GetAtlas()
+    if not (Kit.IsText(atlas) and atlas ~= "") or atlas == d.maskAtlas then return end
+    d.maskAtlas = atlas
+    d.mask:SetAtlas(atlas, false, nil, true, OUTSIDE, OUTSIDE)
+    d.mask:ClearAllPoints()
+    d.mask:SetAllPoints(theirs)
+end
+
+-- Brings the copied texts up to date. A name, number or color may be secret: only passed on. The
+-- plate's scale changes as it moves or becomes the target; where it can't be read there is no copy.
+local function updateTexts(d)
+    local first = d.sources[1]
+    if not first then return d.textClip:Hide() end
+    local theirs, ours = first:GetEffectiveScale(), d.textClip:GetEffectiveScale()
+    if not (Kit.IsNumber(theirs) and Kit.IsNumber(ours)) or theirs <= 0 or ours <= 0 then
+        return d.textClip:Hide()
+    end
+    if d.textScale ~= theirs / ours then
+        d.textScale = theirs / ours
+        d.textFrame:SetScale(d.textScale)
+    end
+    for i = 1, 4 do
+        local source, copy = d.sources[i], d.texts[i]
+        if source then
+            local shown = source:IsShown()
+            if Kit.IsReadable(shown) and shown then
+                copy:SetText(source:GetText())
+                copy:SetTextColor(source:GetTextColor())
+                copy:Show()
+            else
+                copy:Hide()
+            end
+        end
+    end
+    d.textClip:Show()
+end
+
+-- Puts a display on a health bar (ours anchored to it; nothing set on theirs). `plate`: the nameplate's
+-- unit frame, nil for the target frame, which has a `mask`.
+local function attach(d, healthBar, size, plate, mask)
     if d.bar == healthBar then return end
     d.bar = healthBar
     local fill = healthBar:GetStatusBarTexture()
-    d.holder:SetFrameStrata(healthBar:GetFrameStrata())
-    -- At the bar's own level, as Blizzard keeps its prediction parts in the bar itself: over the
-    -- fill, under the border and the name above it (at +5 it darkened the border and the name).
-    d.holder:SetFrameLevel(healthBar:GetFrameLevel())
-    d.shade:SetFrameLevel(healthBar:GetFrameLevel())
-    d.window:SetFrameStrata("HIGH") -- after the holder's, which its children take on
     d.holder:ClearAllPoints()
     d.holder:SetAllPoints(healthBar)
-    -- The health bar's own texture, read (never set) from its fill: an atlas, else a file.
-    local atlas = fill and fill.GetAtlas and fill:GetAtlas()
-    local file = fill and fill.GetTexture and fill:GetTexture()
-    local asset = (Kit.IsText(atlas) and atlas ~= "" and atlas)
-        or ((Kit.IsText(file) and file ~= "" or Kit.IsNumber(file)) and file) or FILL
-    if d.shade:SetStatusBarTexture(asset) == false then d.shade:SetStatusBarTexture(FILL) end
-    d.shade:SetStatusBarColor(TINT[1], TINT[2], TINT[3], TINT[4])
-    d.shade:ClearAllPoints()
-    d.shade:SetPoint("TOPLEFT", fill, "TOPLEFT")
-    d.shade:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT")
-    -- A bar that drains toward the other side has its health's end at the fill's other edge.
-    local reversed = healthBar.GetReverseFill and healthBar:GetReverseFill() == true
+    d.fill, d.onPlate, d.inset = fill, plate ~= nil, nil -- placed by show, which follows the plate's scale
+    -- A bar that drains toward the other side has its health's end at the fill's other edge. The game may
+    -- hide which side (seen on nameplates, though undocumented): then the usual one.
+    local reversed = healthBar.GetReverseFill and healthBar:GetReverseFill()
+    reversed = Kit.IsReadable(reversed) and reversed == true
     d.shade:SetReverseFill(not reversed)
+    d.theirMask, d.maskAtlas = mask, nil
+    if not plate then -- until Blizzard's mask is read, or without it
+        d.mask:SetTexture(SHAPE, OUTSIDE, OUTSIDE)
+        d.mask:ClearAllPoints()
+        d.mask:SetAllPoints(healthBar)
+    end
     local tint = d.shade:GetStatusBarTexture()
-    d.edge:ClearAllPoints()
+    d.stripeFrame:ClearAllPoints()
+    d.stripeFrame:SetAllPoints(tint)
+    d.stripes:ClearAllPoints()
+    d.stripes:SetAllPoints(healthBar)
+    d.line:ClearAllPoints()
     local side = reversed and "RIGHT" or "LEFT"
-    d.edge:SetPoint("TOP" .. side, tint, "TOP" .. side)
-    d.edge:SetPoint("BOTTOM" .. side, tint, "BOTTOM" .. side)
-    -- Its shadow falls inward: mirrored on a right-hand start, as Blizzard flips its right one.
-    if reversed then d.edge:SetTexCoord(1, 0, 0, 1) else d.edge:SetTexCoord(0, 1, 0, 1) end
+    d.line:SetPoint("TOP" .. side, tint, "TOP" .. side)
+    d.line:SetPoint("BOTTOM" .. side, tint, "BOTTOM" .. side)
+    attachTexts(d, plate, healthBar)
     size = math.floor(size * module.db.skullSize / 100 + 0.5)
     d.window:SetSize(size, size)
     d.window:ClearAllPoints()
@@ -448,6 +584,10 @@ local function attach(d, healthBar, size, plate)
 end
 
 local function show(d, health, left)
+    keepLevel(d)
+    placeShade(d)
+    followMask(d)
+    updateTexts(d)
     d.shade:SetMinMaxValues(0, health)
     d.shade:SetValue(left)
     d.skullBar:SetMinMaxValues(0, health)
@@ -461,10 +601,10 @@ end
 
 local function targetHealthBar()
     local f = TargetFrame
-    local bar = f and f.TargetFrameContent and f.TargetFrameContent.TargetFrameContentMain
+    local container = f and f.TargetFrameContent and f.TargetFrameContent.TargetFrameContentMain
         and f.TargetFrameContent.TargetFrameContentMain.HealthBarsContainer
-        and f.TargetFrameContent.TargetFrameContentMain.HealthBarsContainer.HealthBar
-    if bar and not (bar.IsForbidden and bar:IsForbidden()) and f:IsVisible() then return bar end
+    local bar = container and container.HealthBar
+    if bar and not (bar.IsForbidden and bar:IsForbidden()) and f:IsVisible() then return bar, container.HealthBarMask end
 end
 
 local function plateHealthBar()
@@ -472,7 +612,7 @@ local function plateHealthBar()
     if not plate or (plate.IsForbidden and plate:IsForbidden()) then return nil end
     local frame = plate.UnitFrame
     local bar = frame and frame.healthBar
-    if bar and not (bar.IsForbidden and bar:IsForbidden()) and bar:IsVisible() then return bar end
+    if bar and not (bar.IsForbidden and bar:IsForbidden()) and bar:IsVisible() then return bar, frame end
 end
 
 local KINDS = { "frame", "plate" }
@@ -502,13 +642,16 @@ local function update()
         return
     end
     local health = UnitHealth("target")
-    bars.frame = module.db.targetFrame and targetHealthBar() or nil
-    bars.plate = module.db.plates and plateHealthBar() or nil
+    local plate, mask
+    bars.frame, bars.plate = nil, nil
+    if module.db.targetFrame then bars.frame, mask = targetHealthBar() end
+    if module.db.plates then bars.plate, plate = plateHealthBar() end
     for _, kind in ipairs(KINDS) do
         local hb = bars[kind]
         if hb then
             displays[kind] = displays[kind] or newDisplay()
-            attach(displays[kind], hb, kind == "frame" and SKULL_FRAME or SKULL_PLATE, kind == "plate")
+            attach(displays[kind], hb, kind == "frame" and SKULL_FRAME or SKULL_PLATE, kind == "plate" and plate or nil,
+                kind == "frame" and mask or nil)
             show(displays[kind], health, left)
         else
             hide(displays[kind])
@@ -532,20 +675,23 @@ local function onHit(_, _, _, _, amount)
     Kit.LogCount(module, Kit.IsNumber(amount) and "hitsReadable" or "hitsSecret")
 end
 
--- /dotkill test: the skull and a full tint on the current target for TEST_FOR seconds, to see where
+-- /dotkill test: the skull and a fully striped bar on the current target for TEST_FOR seconds, to see where
 -- they sit. Nothing is tracked, so the next update clears it.
 local TEST_FOR = 5
 testUntil = 0
 function test()
-    if not module.enabled then return ns.Refuse(L.DOTKILL_OFF) end
+    if not module.enabled then return ns.RefuseOff(module) end
     if not UnitExists("target") then return ns.Say(module, L.DOTKILL_TEST_NONE) end
-    local found = { frame = module.db.targetFrame and targetHealthBar(), plate = module.db.plates and plateHealthBar() }
+    local found, plate, mask = {}, nil, nil
+    if module.db.targetFrame then found.frame, mask = targetHealthBar() end
+    if module.db.plates then found.plate, plate = plateHealthBar() end
     local any = false
     for kind, hb in pairs(found) do
         if hb then
             displays[kind] = displays[kind] or newDisplay()
             displays[kind].bar = nil
-            attach(displays[kind], hb, kind == "frame" and SKULL_FRAME or SKULL_PLATE, kind == "plate")
+            attach(displays[kind], hb, kind == "frame" and SKULL_FRAME or SKULL_PLATE, kind == "plate" and plate or nil,
+                kind == "frame" and mask or nil)
             show(displays[kind], 1, 1)
             any = true
         end

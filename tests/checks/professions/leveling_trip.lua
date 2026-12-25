@@ -93,6 +93,43 @@ C_Item.GetItemNameByID = oldName
 -- The price check's queue: an item waiting or being searched is pending, others not.
 SkillUp.Check.Stop()
 check(not SkillUp.Check.Pending(951) and not SkillUp.Check.Running(), "auction check: nothing pending while nothing runs")
+do
+  local Check, ah, searched = SkillUp.Check, C_AuctionHouse, {}
+  local oldSend, oldReady, oldFrame, oldSearch = ah.SendSearchQuery, ah.IsThrottledMessageSystemReady, AuctionHouseFrame, ns.Kit.SearchAuctionHouse
+  local ready, browsed = true, nil
+  ah.SendSearchQuery = function(key) searched[#searched + 1] = key.itemID end
+  ah.IsThrottledMessageSystemReady = function() return ready end
+  ns.Kit.SearchAuctionHouse = function(id) browsed = id end
+  Check.All({ 951 })
+  check(#searched == 0 and not Check.Running(), "auction check: nothing is searched while the auction house is closed")
+  AuctionHouseFrame = { IsShown = function() return true end }
+  check(Check.All({ 951, 952, 951, 953 }) == 3 and #searched == 1 and Check.total == 3,
+    "auction check: each item once, one search out at a time")
+  Check.Answered(999)
+  check(#searched == 1, "auction check: another item's answer doesn't move it on")
+  Check.Item(953)
+  Check.Answered(951)
+  check(searched[2] == 953 and Check.done == 1, "auction check: a clicked item goes before the others")
+  ready = false
+  Check.Answered(953)
+  check(browsed == 953 and #searched == 2 and Check.Running(), "auction check: the clicked item opens in the Buy tab; the next waits for the throttle")
+  ready = true
+  fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+  check(searched[3] == 952, "auction check: goes on once the throttle is ready")
+  runTimers()
+  check(not Check.Running() and Check.total == 0, "auction check: a search never answered is given up")
+  Check.All({ 951, 952 }); Check.Stop()
+  check(not Check.Running() and not Check.Pending(952), "auction check: closing the house drops the rest")
+  ah.SendSearchQuery, ah.IsThrottledMessageSystemReady, AuctionHouseFrame, ns.Kit.SearchAuctionHouse = oldSend, oldReady, oldFrame, oldSearch
+end
+do -- a list Auctionator won't take is said, not swallowed
+  local refused, oldRefuse, oldSendList = nil, ns.Refuse, ns.Auctionator.SendList
+  ns.Refuse = function(text) refused = text end
+  ns.Auctionator.SendList = function() return nil end
+  check(SkillUp.SendList({ line = 197, target = 150, result = { shopping = {} } }) == nil and refused == L.SHOPPING_LIST_FAILED,
+    "auction list: a list that couldn't be made is said")
+  ns.Refuse, ns.Auctionator.SendList = oldRefuse, oldSendList
+end
 
 -- Your mail (Syndicator's counts): owned, fetched at a mailbox, never bought.
 do

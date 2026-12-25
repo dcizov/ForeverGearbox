@@ -9,7 +9,7 @@
 -- map pins and unnamed buttons are left alone. A collected button still shows and hides as its addon decides; we only
 -- own its parent and position, and restore both when the module is disabled.
 --
--- Scans run every RESCAN seconds and after combat, never in combat: reparenting and moving a
+-- Scans run every RESCAN seconds and after combat (when something changed), never in combat: reparenting and moving a
 -- frame that later becomes protected would be blocked or taint.
 --
 -- Right-click the bag for a menu of the collected buttons, where
@@ -308,11 +308,20 @@ local function libraryPins()
     return pins and type(pins.minimapPins) == "table" and pins.minimapPins or nil
 end
 
+-- Children that can never be collected: not a Button, nameless, or Blizzard's own. None of that changes,
+-- so each is asked once; map pins make up most of the minimap's children. Weak keys let discarded
+-- frames go.
+local never = setmetatable({}, { __mode = "k" })
+
 local function addonButton(frame, pins)
+    if never[frame] then return false end
     if frame == bag or taken[frame] or (pins and pins[frame]) then return false end
-    if not frame:IsObjectType("Button") or frame:IsProtected() then return false end
-    local name = frame:GetName()
-    if not name or issecurevariable(name) then return false end -- nameless, or Blizzard's own
+    local name = frame:IsObjectType("Button") and frame:GetName()
+    if not name or issecurevariable(name) then
+        never[frame] = true
+        return false
+    end
+    if frame:IsProtected() then return false end
     if kept()[name] then return false end
     return onEdge(frame)
 end
@@ -361,17 +370,20 @@ local function move(name, step)
     layout()
 end
 
+-- Gives the button back or collects it, after combat if need be, as it is ticked by then.
 local function setKept(name, keep)
     kept()[name] = keep or nil
-    if InCombatLockdown() then return end -- the next scan after combat sorts it out
-    if keep then
-        for _, button in ipairs(order) do
-            if button:GetName() == name then release(button) break end
+    Kit.AfterCombat(function()
+        if not module.enabled then return end
+        if kept()[name] then
+            for _, button in ipairs(order) do
+                if button:GetName() == name then release(button) break end
+            end
+            layout()
+        else
+            scan()
         end
-        layout()
-    else
-        scan()
-    end
+    end)
 end
 
 -- Right-click menu: every collected or kept button, each with Keep on Minimap and Move
@@ -502,6 +514,14 @@ local function rescan()
     scanTimer:Start(RESCAN, rescan)
 end
 
+-- After combat: only when a button came during the fight.
+local function afterCombat()
+    local count = childCount()
+    if count == lastCount then return end
+    lastCount, sinceFull = count, 0
+    scan()
+end
+
 -- Returns every collected button to its addon, newest first.
 local function releaseAll()
     close()
@@ -531,7 +551,7 @@ module.OnEnable = function(self)
     placeBag()
     applyScale()
     placeInEditMode()
-    self:On("PLAYER_REGEN_ENABLED", scan)
+    self:On("PLAYER_REGEN_ENABLED", afterCombat)
     lastCount = nil -- a full look when turned on
     rescan()
 end

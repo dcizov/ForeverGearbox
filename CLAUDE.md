@@ -46,7 +46,7 @@ sets up what it relies on, so each also runs on its own.
 Generated data: `Data/RecipeSources.lua`, `Data/VendorPrices.lua` and `Data/AuctionHouses.lua`
 (Profession Leveling), made by `tools/gen_recipe_sources.py` and `tools/gen_vendor_prices.py` from the
 client's tables and `tools/gen_auction_houses.py` from the installed QuestieDB; `Data/DotDurations.lua`
-(DoT Kill Prediction) by `tools/gen_dot_durations.py`; never edit them by hand. The old copy of everything cut on 2026-12-17 is in the game's `Interface/ForeverGearbox_backup_2026-12-17`.
+(DoT Kill Prediction) by `tools/gen_dot_durations.py`, its textures (`Textures/`) by `tools/gen_dot_stripes.py`; never edit them by hand. The old copy of everything cut on 2026-12-17 is in the game's `Interface/ForeverGearbox_backup_2026-12-17`.
 
 In game: `/reload` picks up Lua edits; a new file in the `.toc` needs a full client restart.
 
@@ -76,7 +76,8 @@ In game: `/reload` picks up Lua edits; a new file in the `.toc` needs a full cli
   from module declarations with Blizzard's Settings API. `Core/Settings/Settings.lua` is the model (groups by
   `category`, rows, shown/usable rules; no frames), `Core/Settings/SettingsPages.lua` registers a page per
   group under a first canvas page of ours (intro, Other Addons): proxy settings through the model, options under what they require,
-  advanced ones behind Show Advanced Options, changes in combat applied after it. `/fgb`, `/gearbox`.
+  listed only while the module is on, advanced ones behind the module's own Show Advanced Options, changes in combat applied
+  after it. `section` = a subheading (8 options or more); `added = "<version>"` = marked New until seen. `/fgb`, `/gearbox`.
 - **Waiting for other addons**: a module that would clash with an installed addon doing the same job
   (see the `.toc`'s OptionalDeps) uses `ns.Replaces` (stay idle while that addon is loaded, show a
   notice) and `ns.ImportOnce` (take over its settings once per account).

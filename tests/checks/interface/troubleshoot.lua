@@ -26,11 +26,47 @@ Kit.LogSwitch(true)
 check(ns.Test.Diagnostics.LogData() == TL and TL.sessions == 2 and #TL.modules.GearboxManaCost.casts == 1
   and ForeverGearboxDB.troubleshoot["Other-Realm"].sessions == 3, "troubleshoot: one log per character, carried on across a /reload")
 
+-- Surnames: a log saved under the first name goes to the character of its class and race only.
+do
+  local plain, keep = UnitName, ForeverGearboxDB.troubleshoot
+  local realm = GetRealmName
+  function GetRealmName() return "" end
+  function UnitName() return "Ivayi", "Dawnfield" end
+  local _, class = UnitClass("player")
+  local _, race = UnitRace("player")
+  local mine, other = { modules = {}, sessions = 4, class = class, race = race }, { modules = {}, sessions = 7, class = "OTHER", race = race }
+  Kit.LogSwitch(false); ForeverGearboxDB.troubleshoot = { Ivayi = mine }; Kit.LogSwitch(true)
+  check(ForeverGearboxDB.troubleshoot["Ivayi Dawnfield"] == mine and ForeverGearboxDB.troubleshoot.Ivayi == nil and mine.sessions == 5,
+    "troubleshoot: your log moves to your full name")
+  Kit.LogSwitch(false); ForeverGearboxDB.troubleshoot = { Ivayi = other }; Kit.LogSwitch(true)
+  check(ForeverGearboxDB.troubleshoot.Ivayi == other and other.sessions == 7 and ForeverGearboxDB.troubleshoot["Ivayi Dawnfield"].sessions == 1,
+    "troubleshoot: a namesake's log stays theirs")
+  UnitName, GetRealmName = plain, realm
+  Kit.LogSwitch(false); ForeverGearboxDB.troubleshoot = keep; Kit.LogSwitch(true)
+end
+
+-- A stall: the addons busy in that frame and what had just happened; a normal frame notes nothing.
+do
+  local frame = ns.Test.Troubleshoot.Watch()
+  local update = frame._scripts.OnUpdate
+  fire("LOOT_READY"); update(frame, 0.016)
+  local mine = TL.modules.GearboxTroubleshoot
+  check(not (mine and mine.stalls), "troubleshoot: a normal frame notes nothing")
+  update(frame, 0.12)
+  mine = TL.modules.GearboxTroubleshoot
+  local s = mine and mine.stalls and mine.stalls[1]
+  check(s and s.ms == 120 and s.addons == 95 and s.game == 118 and s.busiest == "SlowAddon 80.3, OtherAddon 4"
+    and s.after == "LOOT_READY", "troubleshoot: a stall names the busiest addons, after what")
+  check(mine.counts["SlowAddon: stalls"] == 1 and mine.counts["SlowAddon: ms"] == 80.3 and not mine.counts["OtherAddon: stalls"],
+    "troubleshoot: and counts them per addon")
+end
+
 -- Off: the next cast notes nothing, and the log is gone.
 disable(tm)
 fire("UNIT_SPELLCAST_START", "player", "t2", 2643)
 fire("UNIT_SPELLCAST_SUCCEEDED", "player", "t2", 2643)
 runTimers()
+check(ns.Test.Troubleshoot.Watch()._scripts.OnUpdate == nil, "troubleshoot: off, no frame is watched")
 check(ForeverGearboxDB.troubleshoot == nil and not Kit.Logging(), "troubleshoot: off, Mana Cost Preview notes nothing")
 
 -- Off at login: an old log left in the saved file goes.

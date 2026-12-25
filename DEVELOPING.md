@@ -20,7 +20,7 @@ and change log. This file explains how the code is built and how to work on it.
 | `Core/Host.lua` | Modules: `ns.Register`, `module.db`, events and hooks, turning on and off, takeover |
 | `Core/Mover.lua` | `Kit.EditMode`: our own boxes in Blizzard's Edit Mode to move and scale a module's frame |
 | `Core/ItemMarks.lua` | `Kit.NewItemMarks`: icons on bag and merchant buttons (Stockpile) |
-| `Core/Version.lua` | Tells players with ForeverGearbox each other's version; says when a newer one is out |
+| `Core/Version.lua` | Tells players with ForeverGearbox each other's version; says when a newer one is out, also at the next logins |
 | `Core/Flyout.lua` | Shared flyout: a line of small action buttons on Blizzard's flyout strip (drawers, Pet Food, Trinkets menu) |
 | `Core/Chat.lua` | What the chat modules share (`ns.Chat`) |
 | `Core/Integrations/` | What other addons know, read only, nil without them: `Auctionator.lua` (`ns.Auctionator`), `QuestieDB.lua` (`ns.QuestieDB`), `MapPin.lua` (`ns.MapPin`, the game's pin arrow addons show) |
@@ -85,13 +85,17 @@ Module names (saved-data keys) and their files:
   the settings pages are built at ADDON_LOADED.
 - Options: `{ key, name, description }` plus `choices` (a dropdown), `min`/`max`/`step`/`format` (a
   slider; `zero` = the text its 0 shows, such as L.SLIDER_OFF), else a checkbox. `requires = key` nests it under another option; `shown = fn(db)` hides
-  it; `advanced = true` lists it (and the options under it) only while Show Advanced Options is on;
+  it; `advanced = true` lists it (and the options under it) only while the module's own Show Advanced Options is on;
   `editMode = true` also lists it in the module's Edit Mode dialog (a click on its box; Core/Mover.lua)
   for options about the frame's look and layout.
 - Color rows: `colorRows = { { key, name, default, get, set }, ... }` with colors as "RRGGBB";
   each becomes Blizzard's color swatch row under Enable (Threat Plates has the example).
   Mark as advanced what most players never change: exact sizes, sides, per-alert tuning. A module's
-  options are listed only while the module is on. `section` is not drawn yet.
+  options are listed only while the module is on. `section = <text>` puts an option under that
+  subheading in a module with 8 options or more, after the rows without one.
+- New: give a new module (`module.added`) or option (`added`) the version it will come out in, e.g.
+  `added = "0.5.0"`; it is marked "New" until the player has seen it. Old tags can go after a while.
+- Reset Options and Undo Reset are added to every module with options or colors; nothing to declare.
 - `module.db` holds the settings, reading the default for anything unsaved. Writing accepts only
   keys named in `defaults`, with each value of the default's type, so a typo errors at once;
   reading a key that is not a default gives nil (module:Print asks for `chat` that way).
@@ -152,6 +156,30 @@ Rules the existing modules follow:
   loaded, and `ns.ImportOnce` to take over its settings once.
 - Don't add warnings about another addon's feature that merely overlaps ours; report overlaps to
   the developer instead. A notice about another addon only explains why a module waits for it.
+
+## Texts
+
+How texts are written, in `Locales/enUS.lua` and `Locales/deDE.lua`. The tests check plurals and units.
+
+- Counts: a counted word has both forms, `%d |4item:items;` (the game picks by the number before
+  it). German needs it wherever English has it.
+- Units after a number: `sec`, `min`, `hr`, `ms`, `yd` and `|4day:days;`; German `Sek.`, `Min.`,
+  `Std.`, `ms`, `m` and `|4Tag:Tage;`. Only a number on a small icon is shorter (`5m`). In a sentence without
+  a number, write the word out ("how many seconds"). A slider with a unit shows it: `format = L.SECONDS`,
+  `L.SECONDS_TENTHS` or `L.MINUTES`.
+- English lists have a comma before the last "and" or "or" ("food, reagents, and ammo"); German ones don't.
+- A description says what the option does, in one or two sentences, up to about 165 characters in
+  English. It starts with a verb and leaves out how it works inside.
+- When a module is off, its commands answer with `ns.RefuseOff(module)`, always the same sentence.
+- A message says what happened, then what to do, if anything. Talk to the player as "you"; German uses Ihr/Euch.
+
+Chat lines:
+
+- Print through `ns.Say(module, text)` (an answer to the player) or `module:Print(text)` (unasked;
+  follows Chat Messages), never `AddMessage`: they put "Gearbox <module>:" first and color `/commands`.
+- Unasked lines that can wait go through `Kit.WhenQuiet(module, fn)`: not in combat or on a loading screen.
+- Names stand out: `Kit.ItemText(itemID)` for items (a link), `Kit.ClassText(name, class)` for
+  characters, `Kit.Gold(name)` for spells, places and NPCs.
 
 ## Tests
 

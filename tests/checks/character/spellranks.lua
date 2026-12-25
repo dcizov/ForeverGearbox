@@ -48,5 +48,29 @@ check(slot(1) == 145, "ranks: not while the cursor holds something")
 busy = false; runUntil(now + 1.5)
 check(slot(1) == 3140, "ranks: looked at again once the cursor is free")
 
+-- The best rank's text loads late: until then a rank 1 must not pass for the best.
+disable(sr)
+local unloaded, wanted = { [3140] = true }, {}
+local oldCached, oldLoad, oldSub = C_Spell.IsSpellDataCached, C_Spell.RequestLoadSpellData, C_Spell.GetSpellSubtext
+C_Spell.IsSpellDataCached = function(id) return not unloaded[id] end
+C_Spell.RequestLoadSpellData = function(id) wanted[#wanted + 1] = id end
+C_Spell.GetSpellSubtext = function(id) if not unloaded[id] then return RANKS[id] end end
+BOOK = { { id = 133, name = "Fireball", sub = "Rank 1" }, { id = 3140, name = "Fireball" } }
+ACTIONS = { [1] = { "spell", 3140 }, [5] = { "spell", 133 } }
+placed = 0; enable(sr); sr.Update()
+check(#wanted == 1 and wanted[1] == 3140, "ranks: a rank not loaded yet is asked for, once")
+fire("SPELL_DATA_LOAD_RESULT", 3140, false); runUntil(now + 1)
+check(#wanted == 1, "ranks: and not again when it fails to load")
+unloaded[3140] = nil; fire("SPELL_DATA_LOAD_RESULT", 3140, true); runUntil(now + 1); sr.Update()
+check(slot(5) == 133 and placed == 0, "ranks: a rank 1 kept on purpose stays when the best rank loads late")
+-- Learned while its text isn't loaded: put on the bars once it is.
+RANKS[8400], RANKNAMES[8400], SPELLNAMES[8400] = "Rank 5", "Fireball", "Fireball"
+unloaded[8400] = true; BOOK[#BOOK + 1] = { id = 8400, name = "Fireball" }
+fire("LEARNED_SPELL_IN_SKILL_LINE", 8400, 1, false); runUntil(now + 1)
+check(slot(1) == 3140, "ranks: a new rank waits for its text")
+unloaded[8400] = nil; fire("SPELL_DATA_LOAD_RESULT", 8400, true); runUntil(now + 1)
+check(slot(1) == 8400 and slot(5) == 133, "ranks: and then replaces the previous best only")
+C_Spell.IsSpellDataCached, C_Spell.RequestLoadSpellData, C_Spell.GetSpellSubtext = oldCached, oldLoad, oldSub
+
 disable(sr)
 GetCursorInfo = oldCursor

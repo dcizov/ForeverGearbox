@@ -118,3 +118,14 @@ _G.geterrorhandler = function() return function(e) caught = e end end
 MerchantFrame:Show(); fire("MERCHANT_SHOW"); runTimers(); BAGS[3030] = 0; Stockpile.BuyNow(); runTimers()
 _G.BuyMerchantItem, _G.geterrorhandler = realBuy, seterr
 check(caught and not Stockpile.IsBuying(), "an error mid-purchase is reported and doesn't leave Stockpile stuck buying")
+
+do -- The addon compartment entry: Stockpile's list while it is on, the settings while it is off.
+  local opened, oldOpen = 0, ns.OpenSettings
+  ns.OpenSettings = function() opened = opened + 1 end
+  disable(sp); ForeverGearbox_OnCompartmentClick(nil, "LeftButton")
+  local whenOff = opened
+  enable(sp); ForeverGearbox_OnCompartmentClick(nil, "LeftButton")
+  check(whenOff == 1 and opened == 1 and ForeverGearboxStockpile:IsShown(), "stockpile: the compartment entry opens the settings while Stockpile is off")
+  ForeverGearboxStockpile:Hide()
+  ns.OpenSettings = oldOpen
+end

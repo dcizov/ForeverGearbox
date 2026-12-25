@@ -24,19 +24,45 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   the slowest modules). Fight, loot, open the profession window, then `/fgb profile` again: our
   slowest frame and what was in it, frames over 5 ms, then the slowest calls with timers named by
   file and line ("Leveling: timer Leveling.lua:775"). No Lua error; in combat too.
-- [ ] **A1 Settings in Blizzard's Options.** `/fgb` opens Esc > Options at ForeverGearbox (Show
-  Advanced Options). Under it: Character, Chat, Combat, Dungeons & Groups, Interface, Items,
+- [ ] **A0b Performance fixes.** Troubleshooting Log on, play an hour with a few fights, `/reload`, read
+  the timings: Button Bag's scan timer well under 3 ms, no SPELL_UPDATE_USABLE for Drawer Macros while
+  drawers are closed. A drawer open in combat still shows cooldowns starting and unusable spells; one
+  whose item runs out loses that button after combat. A minimap button added by turning an addon's
+  icon on lands in the bag. In a raid the plates still follow a taunt. Execute Icon (warrior, paladin,
+  rogue, ...) still shows without a noticeable delay.
+- [ ] **A0c Changes in combat.** With Options open as a fight starts: turn a feature off and on again,
+  it is still on afterwards; turn one off, it goes off afterwards. Tick "Keep on Minimap" in the Button
+  Bag's menu: the button is back on the minimap after the fight. Drag a button in the drawer editor:
+  red text says no. No Lua error or blocked action.
+- [ ] **A0d DoT stripes.** Restart the game first (new texture file). DoT a mob: the end of its health, on the plate
+  and the target frame, has dark stripes over the bar's own color, a little brighter, and a white line where they
+  start; with Threat Colors the threat color stays easy to tell in the striped part. The stripes stand still while that part shrinks. With several mobs around, DoT one and move the camera and yourself:
+  the name on its plate stays as bright and sharp over the stripes as beside them, letters not doubled or shifted, and the stripes fade out before the border at the bottom, in the
+  corners and at both ends, and never cover the yellow or the bronze border, on the target's
+  larger plate and with full health too, also
+  with little DoT damage left at full health. Kill it or change target: no stripes left behind.
+- [ ] **A1 Settings in Blizzard's Options.** `/fgb` opens Esc > Options at ForeverGearbox. Under it: Character, Chat, Combat, Dungeons & Groups, Interface, Items,
   Professions. The ForeverGearbox page itself: a title, a line of intro and the chat
   commands; Other Addons is the last page, with Auctionator, QuestieDB and Syndicator. On a page each module is a header (hover: description),
-  "Enabled" (hover: description and any notice), then its options, indented and greyed
-  while the module is off. Try a checkbox, a dropdown (Ammo Count: Buy Up To, greyed while buying
-  is off) and a slider (FPS and Latency: FPS warning). Show Advanced Options shows e.g. FPS and
-  Latency's Update Every and Threat Plates' color rows. Blizzard's search finds module headers
-  (each module's checkbox is now just "Enabled") and option names. A slider where 0 turns
+  "Enabled" (hover: description and any notice), then its options, indented,
+  listed only while the module is on. Try a checkbox, a dropdown (Ammo Count: Buy Up To, greyed while buying
+  is off) and a slider (FPS and Latency: FPS warning). Show Advanced Options stands under a feature's
+  other options, only in features that have some, and shows that feature's alone: e.g. FPS and
+  Latency's Update Every and (under its own) Threat Plates' color rows. Blizzard's search finds modules
+  by title (each module's checkbox is just "Enabled") and by option name, on or off, with the header
+  above each hit. Loot Feed, Ammo Count and Stockpile have subheadings. Change an option: Reset
+  Options appears last in the module; Reset, then Undo Reset takes its place and brings it back.
+  Trinkets says "New Options" until its description was in view, then not after the next /reload. A slider where 0 turns
   something off reads "Off" (Loot Feed: Warn at Free Bag Slots), "No Limit" (Stockpile: Spending
   Limit), "One Row" (Button Bag). Defaults resets the page. In combat
   `/fgb` says it opens after combat; a change made in combat (Options opened before) says it waits
   and applies when combat ends. Look for: German text cut off, the slider value text.
+- [ ] **A1b Chat lines and texts.** Lines start "Gearbox <module>:"; commands gold, items clickable
+  links, characters in class color. Log in and start a fight within a few seconds: login lines come 3 s
+  after it. No "|4" anywhere: Profession Leveling's price age slider at 1 ("1 day") and 2 ("2 days"),
+  low ammo warning, Loot History's summary.
+- [ ] **A1c Review fixes.** Shift-click a material in Profession Leveling with the chat box open: it is
+  linked. Ammo Count's "how much more fits" matches the free quiver slots.
 - [ ] **A2 Notices.** With the game's own health-bar threat color on (Options > Nameplates), Threat
   Plates says so in a colored line.
 - [ ] **A5 FPS and Latency.** The text shows "60 fps 42 ms" with colored numbers, no box behind it
@@ -93,6 +119,8 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   sound-effects volume (muted with effects off).
 - [ ] **C13 Cast Bar.** Plain Look hides the name box and shows the spell name just above the bar,
   centered, in the game's small cast bar font; Outlined Timer keeps the timer's size.
+  Crafts Left: craft several in a row with the profession window open: only the time ("0:36 left")
+  above the bar; close the window mid-craft: "12 left · 0:36"; open it again: only the time.
 - [ ] **C15 Buff Reminder.** Every missing self-buff shows as an icon button in a row (weapon
   oil, food, aspect), in the action bars' frame art, no words under them; one alone sits in the
   box's middle. A weapon running out shows its minutes in the
@@ -221,6 +249,14 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
 
 ```
 /run local M,n=Enum.AddOnProfilerMetric,"ForeverGearbox" for _,k in ipairs({"RecentAverageTime","SessionAverageTime","PeakTime","CountTimeOver5Ms"}) do print(k,C_AddOnProfiler.GetAddOnMetric(n,M[k])) end
+```
+
+A stutter, whoever causes it: with the Troubleshooting Log on, do what stutters, `/reload`, and read `stalls` and
+`counts` of `GearboxTroubleshoot` in the saved file. Or by hand: the addons with the most frames over 50 ms since the game started. Run it,
+do what stutters, run it again: whose number went up?
+
+```
+/run for _,r in ipairs(C_AddOnProfiler.GetTopKAddOnsForMetric(Enum.AddOnProfilerMetric.CountTimeOver50Ms,8)) do print(r.addOnName,r.metricValue) end
 ```
 
 ```

@@ -24,6 +24,238 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-25: The log names the addon behind a stall
+
+- Reported: stutters after login, on accepting quests and on looting. The Troubleshooting Log (warlock, 954 s)
+  clears us: 1 frame over 5 ms, on looting at most 1.3 ms in one call. Over ten other installed addons react
+  to loot, so it is measured instead of guessed.
+- Troubleshooting Log: a frame of 50 ms or more is noted with its busiest addons (`C_AddOnProfiler`, LastTime),
+  the game's own time and what had just happened (loot, bags, quests, loading screen ...). Seen in game: LastTime read in
+  OnUpdate is the frame `elapsed` measures (`game` equals `ms` in every entry of the first log).
+- First log (2,124 s, 396 stalls): one other addon was behind 314 of them, 21.8 s in all, recomputing its gear
+  advice in steps of 40 to 250 ms after each gear change in the bags or worn, quest or zone change. A trinket
+  swapped on mounting (Trinkets) counts as such a change, so mounting stuttered too. Nothing of ours in it.
+- Fixed, seen in game (11 errors): DoT Kill Prediction compared a nameplate's `GetReverseFill`, which can be
+  secret though its documentation doesn't say so, and left the stripes half set up on that bar.
+
+### 2026-12-25: DoT Kill Prediction's stripes in the bar's own color
+
+- Green stripes mixed two messages: Threat Colors gives color a meaning (green is "all is well" in one
+  palette), and green over darkened health hid the threat color on the very mobs about to die. Chosen from
+  four previews: black stripes and a little white between them, so the health keeps its color, also one the
+  player picked, and a white line where the DoT damage starts. Nameplate and target frame alike.
+- The white is 10 %, not the preview's 22 %: there the blue for "you have aggro" looked nearer to the blue
+  for "another tank has it" (a check now compares them).
+- Calmer than green; the skull stays the signal for the kill. Not verified in game (`TESTING.md` A0d).
+
+### 2026-12-25: DoT Kill Prediction's stripes keep the bar's shape
+
+- Seen in game: on a nameplate the stripes ran into the border at the bottom and the corners. They were a
+  plain rectangle; the health texture (`UI-HUD-CoolDownManager-Bar`, its 2x art read) has cut corners, a rim
+  that darkens over five pixels and an empty last row, and Blizzard's selection border lies over it. Threat
+  Colors recolors that texture, so it always fits.
+- Now a mask cuts stripes, gaps and line. Target frame: the atlas of Blizzard's `HealthBarMask`, which its
+  own overlays use, read at every update (small mobs have another). Nameplate: Blizzard has no mask there, so
+  ours, `Textures/DotShape.tga`. Not the health texture in green: its left end is under half as bright, and
+  the stripes would fade there. The inset of a plate unit stays.
+- Previewed on the real art; not verified in game (`TESTING.md` A0d). A new file: full restart.
+
+### 2026-12-25: DoT Kill Prediction shows stripes
+
+- Seen in game: the pink tint couldn't be told from the bar colors either. Asked for: stripes. Now green
+  diagonal stripes over the darkened health, with a line where the DoT damage starts, on the nameplate
+  and the target frame. The pattern has a bright and a dark part, so one of them stands out on any bar
+  color, a green one too. Replaces the tint and the Absorb-Edge shadow.
+- The stripes are one 16 x 16 tile of our own, repeated over the whole bar and cut to the part, so they
+  don't move or stretch. A new file: the game shows it only after a full restart.
+- Seen in game on a nameplate, all of the health striped: stripes clear, name readable over them, bronze
+  and yellow border free, skull shown. Not yet seen: the target frame, a partly striped bar and a bar at
+  full health (`TESTING.md` A0d).
+
+### 2026-12-25: DoT Kill Prediction's tint is pink
+
+- Seen in game: the purple tint was hard to tell from Threat Colors' blue (8080FF) beside it. Compared by
+  CIE Lab distance, laid at 80 % over each threat color of both palettes: purple came as close as 15,
+  pink (1, 0, 0.78) stays 53 away. Only near-black scored higher, and looks like missing health. Colors
+  a player picks for Threat Colors aren't considered. Not verified in game (`TESTING.md` A0d).
+
+### 2026-12-25: DoT Kill Prediction stays inside the nameplate
+
+- Seen in game: the tint lay over the nameplate's name and border. Its level was read from the bar once,
+  but the game restacks nameplates all the time (inferred): once the plate went lower the tint was
+  above everything on it.
+- First fix, seen in game: no tint at all, only the skull. It had made the tint a child of the health bar
+  with SetUsingParentLevel. Why that hides it isn't known; don't use it here.
+- Second fix, seen in game: the tint is back and inside the frame, but still dims the part of the name
+  it covers, although its level and strata are now read from the bar at every update (0.1 s). So equal
+  levels don't put Blizzard's OVERLAY texts above our frame.
+- Now the name (and the bar's health numbers) are drawn once more above the tint, cut off to the tint's own
+  area, so nothing is drawn twice elsewhere. Text, color, font, height and scale come from Blizzard's;
+  a secret text is only passed on. The tint's shadow is cut off where the health ends (it is 8 px wide,
+  wider than a small tint). Seen in game: name readable.
+- Seen in the same screenshot, pixel by pixel: the tint was one pixel taller than the visible bar at the
+  top and at the bottom and covered the inner lines of the bronze border. On a nameplate it now keeps one
+  unit of the plate inside the fill, in whole pixels, at least one. Not verified in game (`TESTING.md` A0d).
+
+### 2026-12-25: Buff Reminder icons as large as the action bars'
+
+- 45 px instead of 40, the size its frame art is made for. Size 100% now matches the action bars at 100%.
+  Not verified in game.
+
+### 2026-12-25: Show Advanced Options per feature
+
+- One switch at the top of every settings page did nothing on some pages, and nobody could tell which
+  features it was about. Now each of the nine features with advanced options has its own, under its
+  other options and before Reset, listed while the feature is on; the shared one is gone. Saved
+  account-wide per feature (ForeverGearboxDB.advanced[module]); the old switch, if on, is kept for all
+  nine. Not verified in game.
+
+### 2026-12-25: Changes made in combat
+
+- Settings: changed and changed back in one fight, a setting still changed after it. Blizzard's
+  SettingMixin:ApplyValue skips a value equal to the one the setting reads, and ours still read the
+  old one. A waiting setting now reads as what was picked, and the last pick of a fight counts. Waiting
+  changes are still lost on a `/reload` in combat.
+- Button Bag: "Keep on Minimap" ticked in combat gives the button back after it.
+- Drawer Macros editor: dragging, dropping or right-clicking in combat says it can't be done.
+- Buff Reminder: a size picked in combat reaches the buttons after it, not only the Edit Mode box.
+- Not verified in game: all of it (`TESTING.md` A0c).
+
+### 2026-12-25: Performance, from the Troubleshooting Log
+
+- Seen in game (hunter, 6,242 s): 4.0 s of our work in all (0.06%), 6 frames over 5 ms, the worst
+  9.7 ms, from the Button Bag's look through the minimap's children (about 3 ms, every 30 s and after
+  every fight). Startup 89 ms.
+- Button Bag: a child that can never be collected (not a Button, nameless, Blizzard's own) is asked
+  once. After combat it looks only when the number of children changed or a button was unticked in
+  the menu during the fight.
+- Threat Colors: the group member found tanking a mob is asked first next time. In a 40-player raid
+  each repaint of a plate asked up to all 80 units; now one while the tank stays the same. A mob
+  nobody holds still asks everyone.
+- Drawer Macros: cooldown and usability events are listened for only while a drawer is open (74,000
+  calls in that session). A bag change rebuilds the drawers only when an item of theirs came or ran
+  out.
+- Profession Cooldowns: nothing is read during a fight, once after it.
+- Execute Icon: a burst of health, power and usability changes updates it once (0.05 s), and the
+  spell's description is only parsed again when its text or the combo points changed.
+- Not verified in game: all of it (`TESTING.md` A0b).
+
+### 2026-12-25: Crafts Left without the count while the profession window is open
+
+- Cast Bar's Crafts Left shows only the time ("0:36 left") while the profession window is open, since
+  the window shows how many are left. Closed, it stays "12 left · 0:36". It follows the window within
+  0.2 s, also in the middle of a craft.
+- Not verified in game (`TESTING.md` C13).
+
+### 2026-12-25: Loot Feed without Quest Objectives
+
+- The Quest Objectives option (off by default) is gone: the game already prints the same messages at
+  the top of the screen. Quest items still show as loot. A saved value of the option is ignored.
+- Not verified in game.
+
+### 2026-12-25: Review before new features
+
+- Ammo Count asked for the stack size through a function Forever's docs don't have, so it always took
+  200; now `C_Item.GetItemMaxStackSizeByID`.
+- Loot Feed and Instant Loot, waiting for another addon: changing one of their options still hid loot
+  lines from chat, or turned the game's Auto Loot on. Now nothing changes while they wait.
+- Profession Leveling's Shopping List says so when the list couldn't be made; Stockpile's no longer
+  says "search" for a list.
+- The addon compartment entry opens the settings while Stockpile is off; it said "is off" before.
+- Shift-click on a material links it through `ChatFrameUtil.InsertLink` where the client has it.
+- `Kit.Call` reports an error with the stack of the line that failed, not of the call around it.
+- The welcome line and the first settings page said to turn on what you want; most features are on
+  already, so they now say on or off.
+- Cleanup: one reader for a trinket's effect, Profession Leveling uses the Kit's auction house
+  helpers, an unused saved default (`tripWorth`) gone, wrong or outdated comments fixed, functions only
+  the checks use moved to `ns.Test`. The Check Prices queue has checks.
+- Not verified in game: ammo room with stacks other than 200, and the material link.
+
+### 2026-12-25: Chat lines and wording
+
+- Chat: every line starts with the addon ("Gearbox Trinkets:"); commands are gold, items are links,
+  characters have their class color (Profession Cooldowns saves the class at login, so other
+  characters turn from gold to it once they log in), other names are gold.
+- The update notices, welcome line, Profession Cooldowns, Instance Limit and quest tracking lines wait
+  while the player is in combat or on a loading screen, and 3 s after (`Kit.WhenQuiet`). Lost if the
+  player logs out first; Profession Cooldowns' login summary still lists what is ready.
+- Wording: counted words have a singular (`|4`), one short form for each unit, sliders for seconds and
+  minutes show them, one sentence for "this module is off", list commas, and the 12 longest descriptions cut.
+  The rules are in `DEVELOPING.md`, "Texts"; the tests check plurals and units.
+- Not verified in game: that `|4` picks the form in the settings' slider values and the red error
+  text, that LOADING_SCREEN_DISABLED fires as expected, and how the colors look.
+
+### 2026-12-25: Version messages reworked; the rotation says only what it put on
+
+- Version messages: text from other players was shown in chat as it came, so anyone could put words
+  (colors and links too) in the update notice. Now only a plain version number counts, at most one
+  major version ahead. A believable but made-up number still passes: there is nothing to check it with.
+- A newer version is remembered for 14 days after it was last heard and said at login until it is
+  installed. The line says what to do. After an update one line says so, and that new options are
+  marked when there are any (`lastVersion`; a copy from before it counts from `newSince`).
+- An older copy is answered on the channel it spoke on, after 1 to 5 s, unless someone else said the
+  same meanwhile; before, every newer copy whispered it. Someone who joins the group within a minute
+  of our last message is told when that minute is over; before, not at all. A battleground group is
+  told on INSTANCE_CHAT. A message the game refuses for now is tried again, 5 times at most.
+- A whisper's sender is secret while chat is locked (SecretInChatMessagingLockdown): those are left
+  alone. A player with your first name and another surname no longer counts as you.
+- Trinkets: the rotation said "Put on ..." when it asked for a swap, also when the game refused it,
+  and asked again at every look. Now it waits for a swap on its way, says it once the trinket is
+  worn, and after 3 refused tries leaves that trinket out for a minute (the next on the list goes on).
+- Each has offline checks. Not verified in game: the answers between two copies, INSTANCE_CHAT in a
+  battleground (the category constant isn't in the generated docs, so it is checked for), whispers
+  while chat is locked, and how a refused swap behaves.
+
+### 2026-12-25: Settings: search, shorter pages, reset, new marks
+
+- Search: Blizzard's settings search reads only names (search tags), a header has none, and each
+  module's checkbox is just "Enabled", so a module couldn't be found by its name and a hit didn't say
+  whose it was. The header and Enable now carry the module's title and its option, button and color
+  names as search tags, so both are listed with a hit.
+- A module that is off lists only its header, description and Enabled (Model.RowShown); its options,
+  buttons and colors come back when it is turned on. This also ends options two levels down staying
+  bright after their module was turned off. After a change made in combat the page is read again once
+  it is applied (`NotifyUpdate`).
+- Subheadings: an option's `section` is drawn in modules with 8 options or more (Loot Feed, Ammo
+  Count, Stockpile); options and buttons without one come first, then each section together.
+- Reset Options: a module's last row while an option or color isn't at its default. On/off, who does
+  the job, lists and places on screen stay. It doesn't ask first (that would write to Blizzard's table
+  of popups); Undo Reset takes its place until an option changes again or the UI reloads.
+- New marks: `added = "<version>"` on a module or option puts "New" after its name, or "New Options"
+  after the module's, until its description was in view once (`newSeen`, from the next login on). A
+  first install marks nothing (`newSince`). It is part of the name, as Blizzard's own label follows
+  Blizzard's list. Tagged now: Trinkets' three rotation options, 0.5.0.
+- The first page says the settings are shared by all characters and which lists are not.
+- Checked in Blizzard's UI source (forever branch): the search, what redraws a page, and that
+  Settings.OpenToCategory goes through C_SettingsUtil.OpenSettingsPanel, which opens the window from
+  the game's own event.
+- Not verified in game: how search results, subheadings, "New" and the Reset row look, the page
+  redrawing as Reset and Undo swap, German text widths, and any taint.
+
+### 2026-12-25: Trinkets, Best Spell Rank and surnames: cases that went wrong
+
+- Trinkets, the trinket a mount or Argent Dawn trinket replaced: it was forgotten as soon as the
+  swap back was asked for, or when it wasn't in the bags at that moment, so a refused swap (stunned)
+  or bags not shown yet around a loading screen left the mount trinket on. Now it stays in `saved`
+  until seen in its slot: asked for up to 6 times per ride or visit, looked for up to 30 s.
+- Trinkets: Feign Death no longer counts as dead (`UnitIsFeignDeath`); a flight is not riding
+  (`UnitOnTaxi`), so no mount trinket goes on for it.
+- Trinkets: automatic swaps leave out a trinket that would bind when equipped (`C_Item.IsBound`, the
+  item's bind type), and one the game asked about (EQUIP_BIND_CONFIRM and its TRADEABLE and
+  REFUNDABLE kin) until it was worn once. Before, every look asked again. The player's own click
+  still puts it on; the menu's tooltip says so.
+- Best Spell Rank: a spell whose rank text isn't loaded keeps its previous reading until
+  SPELL_DATA_LOAD_RESULT. Read too early, a rank 1 passed for the best rank, and buttons kept on
+  it on purpose were then replaced.
+- Surnames: UnitName's second value on Forever is the surname; new `Kit.FullName(unit)` joins the two
+  with the game's own separator. Instance Limit's entries and the Troubleshooting Log are kept by
+  full name (old entries move over; an old log only to a character of its class and race), Loot
+  Method Warning compares units instead of names, and Profession Cooldowns and Stockpile show the
+  surname. Another character's name gains its surname when it next logs in.
+- Each has offline checks, which fail on the code before. Not verified in game: that the game shows
+  bags late or refuses swaps as assumed, swapping during Feign Death, which question loot that can
+  still be traded brings up, and late rank texts.
+
 ### 2026-12-24: Trinkets mount swap no longer gives up on a swap still landing
 
 - Reported in game: the mount trinket sometimes did not go on when mounting, until a normal

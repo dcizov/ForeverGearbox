@@ -49,7 +49,7 @@ ns.Stockpile = Stockpile
 -- Shows a failure reason key from one of the calls below as the game's red error text (ns.Refuse).
 -- Nil is ignored, so callers can pass the second return value straight through.
 function Stockpile.SayReason(reason)
-    if reason then ns.Refuse(L[reason]) end
+    if reason == "MODULE_OFF" then ns.RefuseOff(module) elseif reason then ns.Refuse(L[reason]) end
 end
 
 module.title = L.STOCKPILE_TITLE
@@ -165,7 +165,7 @@ local function stateChanged()
 end
 
 function Stockpile.AddItem(input, target)
-    if not Stockpile.Ready() then return false, "STOCKPILE_MODULE_OFF" end
+    if not Stockpile.Ready() then return false, "MODULE_OFF" end
     local itemID = itemIDFrom(input)
     if not itemID then return false, "STOCKPILE_NOT_FOUND" end
     local items = Stockpile.Items()
@@ -179,14 +179,14 @@ function Stockpile.AddItem(input, target)
 end
 
 function Stockpile.RemoveItem(itemID)
-    if not Stockpile.Ready() then return false, "STOCKPILE_MODULE_OFF" end
+    if not Stockpile.Ready() then return false, "MODULE_OFF" end
     Stockpile.Items()[itemID] = nil
     stateChanged()
     return true
 end
 
 function Stockpile.SetTarget(itemID, target)
-    if not Stockpile.Ready() then return false, "STOCKPILE_MODULE_OFF" end
+    if not Stockpile.Ready() then return false, "MODULE_OFF" end
     local items = Stockpile.Items()
     if not items[itemID] then return false, "STOCKPILE_NOT_ON_LIST" end
     items[itemID] = ns.ClampInt(tonumber(target) or 0, 0, 99999)
@@ -207,9 +207,9 @@ function Stockpile.OtherLists()
 end
 
 -- Merges another character's list into this one; existing entries keep their target. Returns
--- ok, reason, and on success a third value { added = count, name = source character }.
+-- ok, reason, and on success a third value { added = count, name, class = the source character's }.
 function Stockpile.CopyFrom(key)
-    if not Stockpile.Ready() then return false, "STOCKPILE_MODULE_OFF" end
+    if not Stockpile.Ready() then return false, "MODULE_OFF" end
     local source = module.db.lists[key]
     if type(source) ~= "table" or type(source.items) ~= "table" then return false, "STOCKPILE_NO_OTHER_LISTS" end
     local items, added = Stockpile.Items(), 0
@@ -219,7 +219,7 @@ function Stockpile.CopyFrom(key)
         end
     end
     stateChanged()
-    return true, nil, { added = added, name = source.name or "?" }
+    return true, nil, { added = added, name = source.name or "?", class = source.class }
 end
 
 -- Import from the standalone Stockpile addon (via ns.ImportOnce). OLD_KEYS maps our setting name to
@@ -255,13 +255,13 @@ local function importOldLists()
     ns.Say(module, L.STOCKPILE_IMPORTED)
 end
 
--- Ensures this character's list exists and refreshes its display name ("Name - Realm") and class.
+-- Ensures this character's list exists and refreshes its display name ("Name Surname", " - Realm" where there is one) and class.
 local function prepareList()
     charKey = UnitGUID("player")
     local lists = module.db.lists
     local list = lists[charKey] or { items = {} }
     local realm = GetRealmName() or ""
-    list.name = UnitName("player") .. (realm ~= "" and (" - " .. realm) or "")
+    list.name = (Kit.FullName("player") or "?") .. (realm ~= "" and (" - " .. realm) or "")
     list.class = select(2, UnitClass("player"))
     list.items = type(list.items) == "table" and list.items or {}
     lists[charKey] = list
@@ -327,7 +327,7 @@ end
 -- target). Extended-cost items are never bought. Each item is planned from
 -- the first vendor slot that sells it.
 function Stockpile.Plan(wanted)
-    if not Stockpile.Ready() then return nil, "STOCKPILE_MODULE_OFF" end
+    if not Stockpile.Ready() then return nil, "MODULE_OFF" end
     if not Stockpile.MerchantOpen() then return nil, "STOCKPILE_OPEN_VENDOR_FIRST" end
     local jobs, total = {}, 0
     -- A copy: items are crossed off as a vendor slot is found for them.
@@ -391,7 +391,7 @@ local nextSearch = 0 -- the last item searched without Auctionator, so each clic
 -- Sends the list to Auctionator, or searches its next item at the auction house. Returns ok, and a
 -- reason key when nothing happened.
 function Stockpile.Shop()
-    if not Stockpile.Ready() then return false, "STOCKPILE_MODULE_OFF" end
+    if not Stockpile.Ready() then return false, "MODULE_OFF" end
     local items = Stockpile.ShoppingList()
     if #items == 0 then return false, "STOCKPILE_NOTHING_MISSING" end
     if ns.Auctionator.CanSendList() then
@@ -401,7 +401,7 @@ function Stockpile.Shop()
             if name then named[#named + 1] = { name, item.need } end
         end
         local sent = ns.Auctionator.SendList(L.STOCKPILE_LIST_NAME, named)
-        if not sent then return false, "STOCKPILE_LIST_FAILED" end
+        if not sent then return false, "SHOPPING_LIST_FAILED" end
         ns.Say(module, L.STOCKPILE_LIST_SENT:format(sent, L.STOCKPILE_LIST_NAME))
         return true
     end
@@ -409,7 +409,7 @@ function Stockpile.Shop()
     nextSearch = nextSearch % #items + 1
     local item = items[nextSearch]
     if not Kit.SearchAuctionHouse(item.itemID) then return false, "STOCKPILE_LIST_FAILED" end
-    ns.Say(module, L.STOCKPILE_LIST_SEARCH:format(nextSearch, #items, item.need, Stockpile.ItemName(item.itemID)))
+    ns.Say(module, L.STOCKPILE_LIST_SEARCH:format(nextSearch, #items, item.need, Kit.ItemText(item.itemID)))
     return true
 end
 
@@ -448,7 +448,7 @@ function Stockpile.BuyNow(wanted)
         stateChanged()
         local parts = {}
         for _, b in ipairs(bought) do
-            parts[#parts + 1] = L.STOCKPILE_BOUGHT_ITEM:format(b.count, Stockpile.ItemName(b.itemID))
+            parts[#parts + 1] = L.STOCKPILE_BOUGHT_ITEM:format(b.count, Kit.ItemText(b.itemID))
         end
         if #parts > 0 then
             module:Print(L.STOCKPILE_BOUGHT:format(table.concat(parts, ", "), Stockpile.FormatMoney(spent)))
@@ -491,7 +491,7 @@ function Stockpile.BuyNow(wanted)
             buyTimer:Start(GAP, guarded(step))
         elseif GetTime() - waitStart > WAIT then
             charge(got)
-            nextJob(L.STOCKPILE_BAGS_FULL:format(Stockpile.ItemName(job.itemID)))
+            nextJob(L.STOCKPILE_BAGS_FULL:format(Kit.ItemText(job.itemID)))
             buyTimer:Start(GAP, guarded(step))
         else
             buyTimer:Start(POLL, guarded(arrived))
@@ -517,12 +517,12 @@ function Stockpile.BuyNow(wanted)
             local byLimit = limit > 0 and math.floor((limit - visitSpent) / each) or count
             if byLimit < 1 then
                 -- Skip rather than stop: a cheaper item later may still fit. Note it only once.
-                nextJob(not limitNoted and L.STOCKPILE_LIMIT_REACHED:format(Stockpile.ItemName(job.itemID),
+                nextJob(not limitNoted and L.STOCKPILE_LIMIT_REACHED:format(Kit.ItemText(job.itemID),
                     Stockpile.FormatMoney(limit)) or nil)
                 limitNoted = true
                 return step()
             elseif byGold < 1 then
-                nextJob(L.STOCKPILE_NO_GOLD:format(Stockpile.ItemName(job.itemID)))
+                nextJob(L.STOCKPILE_NO_GOLD:format(Kit.ItemText(job.itemID)))
                 return step()
             end
             count = math.min(count, byGold, byLimit)

@@ -172,16 +172,21 @@ function Kit.LogSwitch(on)
         local all = type(db.troubleshoot) == "table" and db.troubleshoot or {}
         if all.modules then all = {} end -- the first build's single log
         db.troubleshoot = all
-        local name, realm = UnitName("player"), GetRealmName and GetRealmName()
-        local key = tostring(name or "?")
+        local first, realm = tostring((UnitName("player")) or "?"), GetRealmName and GetRealmName()
+        local key = Kit.FullName("player") or "?"
         if type(realm) == "string" and realm ~= "" then key = key .. "-" .. realm end -- empty on Forever
-        if all[key] == nil and all[key .. "-"] ~= nil then -- the first build added "-" for an empty realm
-            all[key], all[key .. "-"] = all[key .. "-"], nil
+        local _, class = UnitClass("player")
+        local _, race = UnitRace("player")
+        -- Logs from before the surname counted ("First", and "First-" from the first build): taken over
+        -- by the character of that class and race, since another one can share the first name.
+        for _, old in ipairs({ first, first .. "-" }) do
+            local was = all[old]
+            if all[key] == nil and type(was) == "table" and was.class == class and was.race == race then
+                all[key], all[old] = was, nil
+            end
         end
         local mine = all[key]
         if type(mine) ~= "table" or type(mine.modules) ~= "table" then mine = { modules = {}, sessions = 0 } end
-        local _, class = UnitClass("player")
-        local _, race = UnitRace("player")
         mine.class, mine.race, mine.level = class, race, UnitLevel("player")
         mine.sessions = (tonumber(mine.sessions) or 0) + 1
         mine.lastLogin = date and date("%Y-%m-%d %H:%M:%S") or "?"

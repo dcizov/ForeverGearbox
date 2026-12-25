@@ -36,8 +36,17 @@
 -- A swap takes a moment to land: places wait while one is on its way (the slot's item locked, or
 -- the asked-for trinket not shown yet, up to 2 s), and a trinket this module put on in the last
 -- 10 s (the rotation's) is not the player's choice: it becomes the one that comes back.
+-- What comes back stays in `saved` until it is seen in its slot: a refused swap is tried again (up
+-- to RETURN_TRIES times), and one not in the bags is waited for (up to FIND_WAIT s), since the game
+-- shows bags and gear a moment late around a loading screen. A flight is not riding.
 --
--- No automatic swap (rotation, places) while dead, casting, targeting a spell, holding something
+-- Automatic swaps leave out a trinket the game would ask about first: one that binds when equipped
+-- and isn't bound yet, or one a swap brought up a question for (loot that can still be traded or
+-- refunded). Once the player has put it on, it counts like any other.
+-- The rotation says what it put on once the trinket shows in its slot. One that doesn't get there
+-- in ROTATE_TRIES tries (stunned, say) is left out of the rotation for REFUSED_FOR s.
+--
+-- No automatic swap (rotation, places) while dead (Feign Death is not), casting, targeting a spell, holding something
 -- on the cursor, or under the Night Watchman's Torch buff: changing gear puts the torch out. The
 -- player's own picks still go on then.
 --
@@ -48,7 +57,7 @@
 -- Events: BAG_UPDATE_COOLDOWN, BAG_UPDATE_DELAYED, PLAYER_EQUIPMENT_CHANGED, UNIT_AURA, PLAYER_TOTEM_UPDATE, the
 -- player's UNIT_SPELLCAST_STOP / _SUCCEEDED / _CHANNEL_STOP, PLAYER_REGEN_ENABLED,
 -- PLAYER_REGEN_DISABLED, PLAYER_MOUNT_DISPLAY_CHANGED, ZONE_CHANGED_NEW_AREA, PLAYER_ENTERING_WORLD, PLAYER_ALIVE,
--- PLAYER_UNGHOST, coalesced to 0.2 s; a timer for when the next trinket gets ready, and a look again
+-- PLAYER_UNGHOST, coalesced to 0.2 s; EQUIP_BIND_CONFIRM and its TRADEABLE and REFUNDABLE kin; a timer for when the next trinket gets ready, and a look again
 -- after 1 s while something out of combat is in the way; GLOBAL_MOUSE_DOWN and Escape
 -- (CloseSpecialWindows, hooked) close the menu.
 -- Settings: rotation, priorityMode, rotationDelay, useDelay, hover, mount, mountPvP, dawn, dawnSlot, chat,
@@ -89,10 +98,11 @@ module.perCharacter = { list13 = true, list14 = true, priorities13 = true, prior
 
 module.options = {
     { key = "rotation", name = L.TRINKETS_ROTATION, description = L.TRINKETS_ROTATION_DESC },
-        { key = "priorityMode", name = L.TRINKETS_PRIORITY, description = L.TRINKETS_PRIORITY_DESC, requires = "rotation" },
-        { key = "rotationDelay", name = L.TRINKETS_DELAY, description = L.TRINKETS_DELAY_DESC,
+        { key = "priorityMode", name = L.TRINKETS_PRIORITY, description = L.TRINKETS_PRIORITY_DESC, requires = "rotation",
+            added = "0.5.0" },
+        { key = "rotationDelay", name = L.TRINKETS_DELAY, description = L.TRINKETS_DELAY_DESC, added = "0.5.0",
             requires = "rotation", min = 0, max = 60, step = 1, format = L.SECONDS, zero = L.SLIDER_OFF },
-        { key = "useDelay", name = L.TRINKETS_USE_DELAY, description = L.TRINKETS_USE_DELAY_DESC,
+        { key = "useDelay", name = L.TRINKETS_USE_DELAY, description = L.TRINKETS_USE_DELAY_DESC, added = "0.5.0",
             requires = "rotation", min = 0, max = 60, step = 1, format = L.SECONDS, zero = L.SLIDER_OFF },
     { key = "mount", name = L.TRINKETS_MOUNT, description = L.TRINKETS_MOUNT_DESC },
     { key = "mountPvP", name = L.TRINKETS_MOUNT_PVP, description = L.TRINKETS_MOUNT_PVP_DESC, requires = "mount" },
@@ -141,10 +151,6 @@ local function worn(slot)
     return Kit.IsNumber(id) and id or nil
 end
 
-local function nameOf(id)
-    return C_Item.GetItemNameByID and C_Item.GetItemNameByID(id) or ("item:" .. id)
-end
-
 local function hasUse(id)
     local name, spellID = C_Item.GetItemSpell(id)
     if not Kit.IsReadable(spellID) then return nil end
@@ -186,7 +192,9 @@ local function uncertainEffect(id, usedAt)
     if elapsed < EFFECT_WINDOW then return "unknown", math.min(1, EFFECT_WINDOW - elapsed) end
 end
 
-local function effectState(id, usedAt)
+-- Whether a used trinket's effect is still on: "effect" (and the seconds to wait, when known),
+-- "unknown" when the game won't say, or nil.
+local function readEffect(id, usedAt)
     local _, spellID, spellName = hasUse(id)
     local age = usedAt and GetTime() - usedAt
     local recent = age and age >= 0 and age < EFFECT_WINDOW
@@ -198,16 +206,13 @@ local function effectState(id, usedAt)
         if not ok or not Kit.IsReadable(aura) then
             unknown = true
         elseif aura ~= nil then
-            unknownSince[id] = nil
             return "effect"
         end
-    elseif not Kit.IsNumber(spellID) or not get then
+    else
         unknown = true
     end
     if not recent then
-        if unknown then return uncertainEffect(id, usedAt) end
-        unknownSince[id] = nil
-        return nil
+        return unknown and "unknown" or nil
     end
     if age < EFFECT_GRACE then return "effect", EFFECT_GRACE - age end
 
@@ -224,12 +229,10 @@ local function effectState(id, usedAt)
                 unknown = true
             else
                 if Kit.IsText(spellName, true) and name == spellName or Kit.IsNumber(spellID) and auraID == spellID then
-                    unknownSince[id] = nil
                     return "effect", 1
                 end
                 if source == "player" and Kit.IsNumber(duration) and Kit.IsNumber(expires)
                     and duration > 0 and duration <= 60 and math.abs(expires - duration - usedAt) <= 0.5 then
-                    unknownSince[id] = nil
                     return "effect", 1
                 end
             end
@@ -249,7 +252,6 @@ local function effectState(id, usedAt)
                     unknown = true
                 elseif present and Kit.IsNumber(start) and Kit.IsNumber(duration) and start > 0 and duration > 0
                     and math.abs(start - usedAt) <= 3 and start + duration > GetTime() then
-                    unknownSince[id] = nil
                     return "effect", 1
                 end
             end
@@ -257,9 +259,14 @@ local function effectState(id, usedAt)
     else
         unknown = true
     end
-    if unknown then return uncertainEffect(id, usedAt) end
+    return unknown and "unknown" or nil
+end
+
+local function effectState(id, usedAt)
+    local state, wait = readEffect(id, usedAt)
+    if state == "unknown" then return uncertainEffect(id, usedAt) end
     unknownSince[id] = nil
-    return nil
+    return state, wait
 end
 
 local function trinketWait(id)
@@ -271,19 +278,36 @@ local function trinketWait(id)
     return effectState(id, usedAt)
 end
 
--- The trinkets in the bags: item IDs in bag order, each once, and a set of them.
+-- Trinkets a swap brought up the game's bind, trade or refund question for: item ID -> true until worn.
+local asked = {}
+
+-- Whether equipping the trinket in this bag slot makes the game ask first. A binding it hasn't told
+-- us yet counts as asking: better a late swap than a question out of nowhere.
+local function wouldAsk(id, bag, slot)
+    if asked[id] then return true end
+    local ok, bound = pcall(C_Item.IsBound, ItemLocation:CreateFromBagAndSlot(bag, slot))
+    if not (ok and Kit.IsReadable(bound)) or bound then return false end
+    local bindType = select(14, C_Item.GetItemInfo(id))
+    return not Kit.IsNumber(bindType) or bindType == Enum.ItemBind.OnEquip
+end
+
+-- The trinkets in the bags: item IDs in bag order, each once, a set of them, and the set of those
+-- the game would ask about before equipping.
 local function bagTrinkets()
-    local list, set = {}, {}
+    local list, set, asks = {}, {}, {}
     for bag = 0, NUM_BAG_SLOTS or 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local id = C_Container.GetContainerItemID(bag, slot)
-            if id and not set[id] and isTrinket(id) then
-                set[id] = true
-                list[#list + 1] = id
+            if id and isTrinket(id) then
+                if not set[id] then
+                    set[id] = true
+                    list[#list + 1] = id
+                end
+                if wouldAsk(id, bag, slot) then asks[id] = true end
             end
         end
     end
-    return list, set
+    return list, set, asks
 end
 
 local function holdingTorch()
@@ -294,9 +318,14 @@ local function holdingTorch()
     return aura ~= nil
 end
 
+-- Really dead: a hunter feigning death counts as dead for the game's check, but can still swap.
+local function dead()
+    return UnitIsDeadOrGhost("player") and not UnitIsFeignDeath("player")
+end
+
 -- Something the game would refuse a swap for, or that a swap would spoil.
 local function busy()
-    return InCombatLockdown() or UnitIsDeadOrGhost("player") or UnitCastingInfo("player") ~= nil
+    return InCombatLockdown() or dead() or UnitCastingInfo("player") ~= nil
         or UnitChannelInfo("player") ~= nil or GetCursorInfo() ~= nil
         or (SpellIsTargeting and SpellIsTargeting()) or false
 end
@@ -352,7 +381,7 @@ local function mountTrinkets(have)
 end
 
 local function onMount()
-    if not (module.db.mount and IsMounted()) then return false end
+    if not (module.db.mount and IsMounted()) or UnitOnTaxi("player") then return false end
     if not module.db.mountPvP then
         local _, kind = IsInInstance()
         if kind == "pvp" or kind == "arena" then return false end
@@ -407,9 +436,15 @@ local OURS = 10 -- seconds a trinket this module put on still counts as its own
 local sent = {} -- slot -> { id =, at = } the last swap asked for there
 local ours = { [13] = {}, [14] = {} } -- slot -> item ID -> GetTime this module put it on
 
+local ROTATE_TRIES = 3
+local REFUSED_FOR = 60
+local rotating = {} -- slot -> { id =, at =, tries = } what the rotation asked for and hasn't seen there yet
+local refusedAt = {} -- item ID -> GetTime the rotation gave up on it
+
 -- `byPlayer`: the player's own pick (a click, or one queued from a click), not ours.
 local function equip(slot, id, byPlayer)
     sent[slot] = { id = id, at = GetTime() }
+    if byPlayer then rotating[slot] = nil end
     if byPlayer then wipe(ours[slot]) else ours[slot][id] = GetTime() end
     C_Item.EquipItemByName(id, slot)
 end
@@ -438,7 +473,7 @@ local function choose(slot, id)
         queued[slot] = nil
     elseif busy() then
         queued[slot] = id
-        module:Print(L.TRINKETS_QUEUED:format(nameOf(id)))
+        module:Print(L.TRINKETS_QUEUED:format(Kit.ItemText(id)))
         if not InCombatLockdown() then checkAgain(1) end -- the cursor or a cast: soon
     else
         queued[slot] = nil
@@ -522,11 +557,22 @@ end
 -- A place (`key` "mount" or "dawn") wants `id` in `slot`: put it on, remembering what it replaced.
 -- Returns whether the slot is the place's now.
 local letGo = {} -- "mount13" etc. -> true: the player took that slot back until the place ends
+local RETURN_TRIES = 6 -- swaps back asked for before leaving it until the place next ends
+local FIND_WAIT = 30 -- seconds to wait for a trinket (or the gear) that doesn't show yet
+local returning = {} -- "mount13" etc. -> how often the replaced trinket was asked for since the place ended
+local missingSince = {} -- "mount13" etc. -> GetTime it was first not found
 
 local function hold(key, slot, id, bags, taken)
     local saved, k = module.db.saved, key .. slot
     if letGo[k] then return false end
     local current = worn(slot)
+    missingSince[k] = nil
+    if returning[k] then
+        -- The place applies again before the last one was wound up. Its trinket off means the swap
+        -- back landed (or the player changed the slot): what is worn now is what comes back next.
+        if current ~= id and not settling(slot) then saved[k] = nil end
+        returning[k] = nil
+    end
     if current == id then
         taken[id] = true
         return true
@@ -551,43 +597,84 @@ local function hold(key, slot, id, bags, taken)
     return true
 end
 
--- The place no longer applies: its trinket off, the one it replaced back on.
+-- The place no longer applies: its trinket off, the one it replaced back on. Returns whether the
+-- slot is still waiting for that one, so nothing else goes in it.
 local function release(key, slot, placeIDs, bags, taken)
     local saved, k = module.db.saved, key .. slot
     letGo[k] = nil
     local back = saved[k]
-    if back == nil then return end
-    if settling(slot) then return end -- e.g. the mount trinket is still going on
+    if back == nil then return false end
+    if settling(slot) then return true end -- e.g. the mount trinket is still going on
     local current = worn(slot)
-    if not (current and placeIDs[current]) then
-        saved[k] = nil -- the player changed it meanwhile
-        return
+    local function done()
+        saved[k], returning[k], missingSince[k] = nil, nil, nil
+        return false
     end
+    -- It is back, there was none, or the player changed the slot meanwhile.
+    if back == 0 or current and not placeIDs[current] then return done() end
     -- Only from the bags: one worn in the other slot was moved there by the player, and equipping
     -- it here would swap the place's trinket across instead of taking it off.
-    if back ~= 0 and bags[back] and not taken[back] then
-        equip(slot, back)
-        taken[back] = true
-        saved[k] = nil
-    elseif back == 0 or not bags[back] then
-        saved[k] = nil -- nothing to give back
+    if worn(OTHER[slot]) == back then return done() end
+    if not (current and bags[back]) then
+        missingSince[k] = missingSince[k] or GetTime()
+        if GetTime() - missingSince[k] >= FIND_WAIT then return done() end -- sold, banked or taken off
+        checkAgain(1)
+        return true
+    end
+    missingSince[k] = nil
+    if taken[back] then return true end
+    local tries = returning[k] or 0
+    if tries >= RETURN_TRIES then return false end -- still saved: tried again after the next ride or visit
+    returning[k] = tries + 1
+    equip(slot, back)
+    taken[back] = true
+    checkAgain(SETTLE + 0.1) -- seen in its slot then, or asked for again
+    return true
+end
+
+-- Says each trinket the rotation put on, once it is there. Seen much later, it was put on by hand.
+local function sayLanded()
+    for _, slot in ipairs(SLOTS) do
+        local ask = rotating[slot]
+        if ask and worn(slot) == ask.id then
+            rotating[slot] = nil
+            if GetTime() - ask.at < OURS then module:Print(L.TRINKETS_ROTATED:format(Kit.ItemText(ask.id))) end
+        end
     end
 end
 
+-- Asks for the rotation's next trinket. Returns false once it was refused too often.
+local function askFor(slot, id)
+    local ask = rotating[slot]
+    if not ask or ask.id ~= id then ask = { id = id, tries = 0 } end
+    if ask.tries >= ROTATE_TRIES then
+        rotating[slot], refusedAt[id] = nil, GetTime()
+        return false
+    end
+    ask.tries, ask.at = ask.tries + 1, GetTime()
+    rotating[slot] = ask
+    equip(slot, id)
+    checkAgain(SETTLE + 0.1) -- there by then, or asked for again
+    return true
+end
+
 local function rotate()
+    sayLanded()
     if busy() then
         -- Combat ends with PLAYER_REGEN_ENABLED; the cursor, targeting and death end with nothing we
         -- hear, so look again in a moment.
         if not InCombatLockdown() then checkAgain(1) end
         return
     end
-    local _, bags = bagTrinkets()
     local taken, nextCheck = {}, nil
     -- The other slot's trinket can't go on here, and neither can one going on there.
     for _, slot in ipairs(SLOTS) do
         local id = worn(slot)
-        if id then taken[id] = true end
+        if id then taken[id], asked[id] = true, nil end
     end
+    local _, bags, asks = bagTrinkets()
+    local free = {} -- what automatic swaps may take: the bags', less what the game would ask about
+    for id in pairs(bags) do free[id] = not asks[id] or nil end
     for _, slot in ipairs(SLOTS) do
         local id = queued[slot]
         if id then
@@ -602,7 +689,7 @@ local function rotate()
 
     -- What the player has, worn or carried, for the places.
     local have = {}
-    for id in pairs(bags) do have[id] = true end
+    for id in pairs(free) do have[id] = true end
     for _, slot in ipairs(SLOTS) do
         local id = worn(slot)
         if id then have[id] = true end
@@ -617,9 +704,9 @@ local function rotate()
     for _, slot in ipairs(SLOTS) do
         local id = mounted and mounts[slot]
         if id then
-            if hold("mount", slot, id, bags, taken) then held[slot] = true end
-        else
-            release("mount", slot, mountIDs, bags, taken)
+            if hold("mount", slot, id, free, taken) then held[slot] = true end
+        elseif release("mount", slot, mountIDs, bags, taken) then
+            held[slot] = true
         end
     end
     if mounted then return end -- the rest waits until the player is on foot
@@ -627,10 +714,10 @@ local function rotate()
     local dawnSlot = module.db.dawnSlot
     local dawnID = inDawnPlace() and dawnTrinket(have)
     if dawnID and not held[dawnSlot] then
-        if hold("dawn", dawnSlot, dawnID, bags, taken) then held[dawnSlot] = true end
+        if hold("dawn", dawnSlot, dawnID, free, taken) then held[dawnSlot] = true end
     end
     for _, slot in ipairs(SLOTS) do
-        if not (dawnID and slot == dawnSlot) then release("dawn", slot, DAWN, bags, taken) end
+        if not (dawnID and slot == dawnSlot) and release("dawn", slot, DAWN, bags, taken) then held[slot] = true end
     end
     if dawnID then taken[dawnID] = true end
 
@@ -641,13 +728,26 @@ local function rotate()
         delayCheck:Cancel()
     end
     if module.db.rotation and delay <= 0 then
+        for id, at in pairs(refusedAt) do
+            local rest = at + REFUSED_FOR - GetTime()
+            if rest > 0 then
+                free[id] = nil
+                nextCheck = math.min(nextCheck or rest, rest)
+            else
+                refusedAt[id] = nil
+            end
+        end
         for _, slot in ipairs(SLOTS) do
-            if not held[slot] then
-                local id, wait = pick(slot, bags, taken)
+            if not held[slot] and not settling(slot) then
+                local id, wait = pick(slot, free, taken)
+                if id and not askFor(slot, id) then
+                    free[id] = nil
+                    nextCheck = math.min(nextCheck or REFUSED_FOR, REFUSED_FOR)
+                    id, wait = pick(slot, free, taken) -- the next one on the list instead
+                    if id then askFor(slot, id) end
+                end
                 if id then
-                    equip(slot, id)
                     taken[id] = true
-                    module:Print(L.TRINKETS_ROTATED:format(nameOf(id)))
                 elseif wait then
                     nextCheck = math.min(nextCheck or wait, wait)
                 end
@@ -663,6 +763,14 @@ tick = function()
 end
 
 local tickSoon = Kit.Coalesce(module, 0.2, tick)
+
+-- The game asks before it equips: the trinket just asked for is left to the player's own click.
+local function onQuestion()
+    for _, slot in ipairs(SLOTS) do
+        local last = sent[slot]
+        if last and worn(slot) ~= last.id and GetTime() - last.at < SETTLE then asked[last.id] = true end
+    end
+end
 
 -- The bar -----------------------------------------------------------------------------------------
 
@@ -797,11 +905,11 @@ local function toggleMount(slot, id)
     local key = "mount" .. slot
     if module.db[key] == id then
         module.db[key] = 0
-        module:Print(L.TRINKETS_MOUNT_OFF:format(nameOf(id), L.TRINKETS_SLOT:format(slot - 12)))
+        module:Print(L.TRINKETS_MOUNT_OFF:format(Kit.ItemText(id), L.TRINKETS_SLOT:format(slot - 12)))
     else
         module.db[key] = id
         if module.db["mount" .. OTHER[slot]] == id then module.db["mount" .. OTHER[slot]] = 0 end
-        module:Print(L.TRINKETS_MOUNT_ON:format(nameOf(id), L.TRINKETS_SLOT:format(slot - 12)))
+        module:Print(L.TRINKETS_MOUNT_ON:format(Kit.ItemText(id), L.TRINKETS_SLOT:format(slot - 12)))
     end
 end
 
@@ -811,13 +919,13 @@ local function toggleList(slot, id)
     if pos then
         table.remove(list, pos)
         prioritiesOf(slot)[id] = nil
-        module:Print(L.TRINKETS_REMOVED:format(nameOf(id), L.TRINKETS_SLOT:format(slot - 12)))
+        module:Print(L.TRINKETS_REMOVED:format(Kit.ItemText(id), L.TRINKETS_SLOT:format(slot - 12)))
     else
         list[#list + 1] = id
         if module.db.priorityMode then
-            module:Print(L.TRINKETS_PRIORITY_ADDED:format(nameOf(id), L.TRINKETS_SLOT:format(slot - 12)))
+            module:Print(L.TRINKETS_PRIORITY_ADDED:format(Kit.ItemText(id), L.TRINKETS_SLOT:format(slot - 12)))
         else
-            module:Print(L.TRINKETS_ADDED:format(nameOf(id), #list, L.TRINKETS_SLOT:format(slot - 12)))
+            module:Print(L.TRINKETS_ADDED:format(Kit.ItemText(id), #list, L.TRINKETS_SLOT:format(slot - 12)))
         end
     end
 end
@@ -826,7 +934,7 @@ local function cyclePriority(slot, id)
     if not position(listOf(slot), id) then return end
     local value = priorityOf(slot, id) % MAX_PRIORITY + 1
     prioritiesOf(slot)[id] = value
-    module:Print(L.TRINKETS_PRIORITY_SET:format(nameOf(id), value, L.TRINKETS_SLOT:format(slot - 12)))
+    module:Print(L.TRINKETS_PRIORITY_SET:format(Kit.ItemText(id), value, L.TRINKETS_SLOT:format(slot - 12)))
 end
 
 local function entry(i)
@@ -866,6 +974,8 @@ local function entry(i)
         if pos then
             local label = module.db.priorityMode and L.TRINKETS_PRIORITY_VALUE or L.TRINKETS_ROTATION_VALUE
             GameTooltip:AddLine(label:format(module.db.priorityMode and priorityOf(menu.slot, self.itemID) or pos), 1, 1, 1, true)
+            local _, _, asks = bagTrinkets()
+            if asks[self.itemID] then GameTooltip:AddLine(L.TRINKETS_ASKS, 0.8, 0.8, 0.8, true) end
         end
         ns.Hint(GameTooltip, L.TRINKETS_HINT_ENTRY)
         if module.db.priorityMode and pos then
@@ -999,11 +1109,13 @@ module.actions = {
       end },
 }
 
-module.Pick = pick -- for the checks
-module.Rotate = rotate
-module.Choose = choose
-module.OpenMenu = function(slot) if buttons[slot] then openMenu(buttons[slot], true) end end
-module.Entries = entries
+ns.Test.Trinkets = {
+    Pick = pick,
+    Rotate = rotate,
+    Choose = choose,
+    OpenMenu = function(slot) if buttons[slot] then openMenu(buttons[slot], true) end end,
+    Entries = entries,
+}
 module.Buttons = buttons
 
 module.OnEnable = function(self)
@@ -1017,9 +1129,16 @@ module.OnEnable = function(self)
         refresh()
     end)
     for _, event in ipairs({ "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED",
-        "PLAYER_MOUNT_DISPLAY_CHANGED", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD",
+        "PLAYER_MOUNT_DISPLAY_CHANGED", "ZONE_CHANGED_NEW_AREA",
         "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_TOTEM_UPDATE" }) do
         if Kit.HasEvent(event) then self:On(event, tickSoon) end
+    end
+    self:On("PLAYER_ENTERING_WORLD", function()
+        wipe(missingSince) -- the loading screen's own time doesn't count
+        tickSoon()
+    end)
+    for _, event in ipairs({ "EQUIP_BIND_CONFIRM", "EQUIP_BIND_TRADEABLE_CONFIRM", "EQUIP_BIND_REFUNDABLE_CONFIRM" }) do
+        if Kit.HasEvent(event) then self:On(event, onQuestion) end
     end
     self:On("PLAYER_REGEN_DISABLED", function()
         combatEndedAt = nil
@@ -1048,9 +1167,14 @@ end
 module.OnDisable = function()
     wipe(queued)
     wipe(sent)
+    wipe(rotating)
+    wipe(refusedAt)
     wipe(ours[13])
     wipe(ours[14])
     wipe(unknownSince)
+    wipe(asked)
+    wipe(returning)
+    wipe(missingSince)
     recheckAt = nil
     combatEndedAt = nil
     closeMenu()

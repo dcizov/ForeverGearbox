@@ -28,7 +28,8 @@ C_UnitAuras.GetUnitAuras = function(unit) if unit == "target" then return TAURAS
 local healthBar = mock(); healthBar._shown = true; healthBar._level = 4
 healthBar:GetStatusBarTexture()._atlas = "UI-HUD-UnitFrame-Target-PortraitOn-Bar-Health-Status"
 TargetFrame = mock(); TargetFrame._shown = true
-TargetFrame.TargetFrameContent = { TargetFrameContentMain = { HealthBarsContainer = { HealthBar = healthBar } } }
+local targetMask = mock(); targetMask._atlas = "Health-Mask"
+TargetFrame.TargetFrameContent = { TargetFrameContentMain = { HealthBarsContainer = { HealthBar = healthBar, HealthBarMask = targetMask } } }
 local oldHealth, oldAttack = UnitHealth, UnitCanAttack
 local HEALTH = 50
 function UnitHealth() return HEALTH end
@@ -99,8 +100,120 @@ check(math.abs(DK.Left() - 60) < 1e-6, "dotkill: one sent to the target is")
 UnitName = oldName
 check(d.shade._level == healthBar._level and d.holder._level == healthBar._level,
   "dotkill: the tint at the health bar's own level, under its border and name")
-check(d.edge and d.edge._texture == "Interface\\RaidFrame\\Absorb-Edge" and d.edge._w == 8 and d.shade._reverse ~= false
-  and d.shade._sbt == "UI-HUD-UnitFrame-Target-PortraitOn-Bar-Health-Status", "dotkill: the health bar's own texture in purple, Blizzard's edge shadow where the damage starts")
+check(d.shade._reverse == true and d.shade._sbt == "Interface\\Buttons\\WHITE8X8" and d.line._w == 2,
+  "dotkill: that health marked, with a line where the damage starts")
+check(d.line._solid[1] == 1 and d.line._solid[2] == 1 and d.line._solid[3] == 1, "dotkill: the line is white")
+-- All of it is cut to the bar's shape: on the target frame by Blizzard's own mask, which small mobs change.
+check(d.shade:GetStatusBarTexture()._mask == d.mask and d.stripes._mask == d.mask and d.line._mask == d.mask,
+  "dotkill: stripes, gaps and line all cut to the bar's shape")
+check(d.mask._atlas == "Health-Mask" and d.mask._allPoints == targetMask, "dotkill: the target frame's own shape")
+targetMask._atlas = "MinusMob-Mask"; fire("UNIT_AURA", "target")
+check(d.mask._atlas == "MinusMob-Mask", "dotkill: and a small mob's")
+check(d.stripes._horizTile and d.stripes._vertTile and d.stripes._wrap == "REPEAT" and d.stripes._allPoints == d.bar
+  and d.stripeFrame._clips and d.stripeFrame._allPoints == d.shade:GetStatusBarTexture() and d.stripeFrame._level > d.shade._level,
+  "dotkill: stripes laid over the whole bar, cut to the health the DoTs will take")
+for _, texture in ipairs({ d.stripes._texture, d.mask._texture }) do
+  local file = io.open((texture:gsub("Interface\\AddOns\\ForeverGearbox\\", ""):gsub("\\", "/")) .. ".tga", "rb")
+  check(file, "dotkill: the texture is in the addon: " .. texture)
+  if file then file:close() end
+end
+-- On every threat color of both palettes the stripes stand out from their gaps, and the gaps still look like
+-- that threat color, not another: CIE Lab distance.
+do
+  local function lab(c)
+    local l = {}
+    for i = 1, 3 do l[i] = c[i] <= 0.04045 and c[i] / 12.92 or ((c[i] + 0.055) / 1.055) ^ 2.4 end
+    local function f(t) return t > 0.008856 and t ^ (1 / 3) or 7.787 * t + 16 / 116 end
+    local x = f((0.4124 * l[1] + 0.3576 * l[2] + 0.1805 * l[3]) / 0.9505)
+    local y = f(0.2126 * l[1] + 0.7152 * l[2] + 0.0722 * l[3])
+    local z = f((0.0193 * l[1] + 0.1192 * l[2] + 0.9505 * l[3]) / 1.089)
+    return { 116 * y - 16, 500 * (x - y), 200 * (y - z) }
+  end
+  local function apart(a, b)
+    a, b = lab(a), lab(b)
+    return math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2)
+  end
+  local threat, gap, stripe, colors = ns.Module("ExtrasThreatPlates"), d.shade._sbColor, d.stripes._vertex, {}
+  local palette, own = threat.db.palette, threat.db.colors
+  threat.db.colors = {}
+  for _, name in ipairs({ "blue", "traffic" }) do
+    threat.db.palette = name
+    for _, state in ipairs({ "tankSecure", "tankInsecure", "tankPulling", "tankOfftank", "tankNoaggro", "dpsAggro",
+      "dpsHigh", "dpsNoaggro", "tapped" }) do
+      colors[#colors + 1] = { ns.Test.ThreatPlates.Color(state) }
+    end
+  end
+  threat.db.palette, threat.db.colors = palette, own
+  local closest, told = math.huge, true
+  for _, bar in ipairs(colors) do
+    local bright, dark = {}, {}
+    for i = 1, 3 do
+      bright[i] = gap[4] * gap[i] + (1 - gap[4]) * bar[i]
+      dark[i] = stripe[4] * stripe[i] + (1 - stripe[4]) * bright[i]
+    end
+    closest = math.min(closest, apart(dark, bright))
+    for _, other in ipairs(colors) do told = told and apart(bright, bar) <= apart(bright, other) end
+  end
+  check(#colors == 18 and closest > 40, "dotkill: the stripes stand out on every threat color (" .. math.floor(closest) .. ")")
+  check(told, "dotkill: and leave it readable")
+end
+-- On a nameplate: at the bar's level whatever the game does to it, below the name and border.
+do
+  local oldPlate = C_NamePlate.GetNamePlateForUnit
+  local plateBar, other = mock(), mock(); plateBar._shown, other._shown, plateBar._level = true, true, 9
+  local plateName, on = mock(), plateBar
+  plateName._shown, plateName._text, plateName._effectiveScale = true, "Rotting Dead", 1.5
+  local percent = mock(); percent._shown, percent._text = true, "80%"
+  for _, b in ipairs({ plateBar, other }) do b.Text, b.LeftText, b.RightText = false, percent, false end
+  C_NamePlate.GetNamePlateForUnit = function(u) if u == "target" and on then return { UnitFrame = { healthBar = on, name = plateName } } end end
+  fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+  local p = DK.Displays.plate
+  check(p and p.holder._shown and p.shade._parent == p.holder and p.shade._level == 9 and p.stripeFrame._level == 10,
+    "dotkill: a nameplate's tint at its bar's level")
+  plateBar._level = 4; fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
+  check(p.shade._level == 4 and p.stripeFrame._level == 5 and p.window._strata == "HIGH",
+    "dotkill: the game restacks the plate: the tint goes along, the skull stays on top")
+  local tint = p.shade:GetStatusBarTexture()
+  local function insetPixels() return p.shade._point[5] * 1440 / 768, p.shade._point[4] == -p.shade._point[5] end
+  local pixels, even = insetPixels()
+  check(p.shade._point[2] == plateBar:GetStatusBarTexture() and math.abs(pixels - 2) < 1e-6 and even,
+    "dotkill: a nameplate's tint keeps inside the border, by whole pixels")
+  check(p.mask._texture:find("DotShape", 1, true) and not p.mask._atlas and p.mask._point[2] == plateBar
+    and p.mask._point[5] == p.shade._point[5], "dotkill: a nameplate's shape laid over its whole bar, as far inside")
+  plateBar._effectiveScale = 0.3; fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
+  check(math.abs(insetPixels() - 1) < 1e-6, "dotkill: by a pixel at least on a small plate")
+  plateBar._effectiveScale = nil
+  check(d.shade._point[4] == 0 and d.shade._point[5] == 0, "dotkill: the target frame's tint covers its whole fill")
+  -- The tint lies over the name: it's drawn again above the tint, and only there.
+  local copy = p.texts[1]
+  check(copy and copy._shown and copy._text == "Rotting Dead" and copy._allPoints == plateName and p.textFrame._scale == 1.5,
+    "dotkill: the name again, same place and size")
+  check(p.texts[3]._shown and p.texts[3]._text == "80%" and not p.texts[2], "dotkill: and the health numbers on the bar")
+  check(p.textClip._clips and p.textClip._allPoints == tint and p.textFrame._parent == p.textClip
+    and p.textClip._level > p.stripeFrame._level, "dotkill: above the tint, and only where the tint is")
+  local hidden, oldSecret = {}, issecretvalue
+  -- The game hides which way a bar drains: the display is still set up whole, the usual way round.
+  issecretvalue = function(v) return v == hidden or (oldSecret and oldSecret(v)) or false end
+  on = other; other.GetReverseFill = function() return hidden end
+  fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
+  check(p.bar == other and p.shade._reverse == true and p.line._point[2] == p.shade:GetStatusBarTexture() and p.stripes._allPoints == other,
+    "dotkill: a hidden drain direction counts as the usual one")
+  on = plateBar; fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
+  issecretvalue = function(v) return v == hidden or (oldSecret and oldSecret(v)) or false end
+  plateName._text = hidden; fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
+  check(copy._text == hidden and copy._shown, "dotkill: a hidden name is only passed on")
+  plateName._effectiveScale = hidden; fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
+  check(not p.textClip._shown and p.holder._shown, "dotkill: no scale to read, no copy, the tint stays")
+  issecretvalue, plateName._effectiveScale, plateName._text = oldSecret, 1, "Rotting Dead"
+  plateName._shown = false; fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
+  check(p.textClip._shown and not copy._shown, "dotkill: a name the game hides isn't drawn")
+  check(not d.textClip._shown, "dotkill: no copies on the target frame")
+  on, other._level = other, 7; fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+  check(p.bar == other and p.shade._level == 7 and p.holder._shown, "dotkill: it moves to the target's new plate")
+  on = nil; fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+  check(not p.holder._shown, "dotkill: no plate, no tint left on the old one")
+  C_NamePlate.GetNamePlateForUnit = oldPlate
+end
 local oldDead = UnitIsDead
 function UnitIsDead() return true end
 fire("UNIT_HEALTH", "target")
@@ -159,7 +272,7 @@ local oldExists = UnitExists
 function UnitExists(u) if u == "target" then return true end return oldExists(u) end
 TAURAS = {}; fire("PLAYER_TARGET_CHANGED")
 SlashCmdList.FGBDOTKILL("test")
-check(d.holder._shown and d.skullBar._value == 1 and d.skullBar._max == 1 and log[#log]:find("5 seconds", 1, true),
+check(d.holder._shown and d.skullBar._value == 1 and d.skullBar._max == 1 and log[#log]:find("5 sec", 1, true),
   "dotkill: /dotkill test shows the skull")
 fire("UNIT_HEALTH", "target")
 check(d.holder._shown, "dotkill: the test isn't cleared by the next update")

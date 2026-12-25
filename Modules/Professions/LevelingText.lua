@@ -43,11 +43,9 @@ local function modeLabel(mode)
     return mode == "fastest" and L.SKILLUP_MODE_FASTEST or L.SKILLUP_MODE_CHEAPEST
 end
 
-local function change(n, fewerOne, fewerMany, moreOne, moreMany)
+local function change(n, fewer, more)
     if n == 0 then return nil end
-    local a = math.abs(n)
-    if n < 0 then return a == 1 and fewerOne or fewerMany:format(a) end
-    return a == 1 and moreOne or moreMany:format(a)
+    return (n < 0 and fewer or more):format(math.abs(n))
 end
 
 -- The other plan's differences as signed figures ("-127 crafts", "+15s 86c"), in the order the
@@ -80,8 +78,8 @@ function SkillUp.CompareText(route)
     local parts = {}
     local dGold = math.floor((o.total or 0) - (r.total or 0) + 0.5)
     local gold = math.abs(dGold) >= 100 and (dGold < 0 and L.SKILLUP_GOLD_LESS or L.SKILLUP_GOLD_MORE):format(coins(math.abs(dGold))) or nil
-    local crafts = change((o.crafts or 0) - (r.crafts or 0), L.SKILLUP_FEWER_CRAFT, L.SKILLUP_FEWER_CRAFTS, L.SKILLUP_MORE_CRAFT, L.SKILLUP_MORE_CRAFTS)
-    local stops = change((o.stops or 0) - (r.stops or 0), L.SKILLUP_FEWER_STOP, L.SKILLUP_FEWER_STOPS, L.SKILLUP_MORE_STOP, L.SKILLUP_MORE_STOPS)
+    local crafts = change((o.crafts or 0) - (r.crafts or 0), L.SKILLUP_FEWER_CRAFTS, L.SKILLUP_MORE_CRAFTS)
+    local stops = change((o.stops or 0) - (r.stops or 0), L.SKILLUP_FEWER_STOPS, L.SKILLUP_MORE_STOPS)
     -- Fastest's gain first (crafts, stops), then the gold; for Cheapest the gold leads.
     if other.mode == "fastest" then
         parts = { crafts, stops, gold }
@@ -198,7 +196,7 @@ end
 local function learnHint(step)
     local how = learnKind(step)
     if how == "auction" then
-        local open = SkillUp.Check.HouseOpen()
+        local open = ns.Kit.AuctionHouseOpen()
         return open and L.SKILLUP_HINT_SEARCH_AUCTION or L.SKILLUP_HINT_PIN_AUCTION, STOP_ICONS.auction
     elseif how == "merchant" then
         return L.SKILLUP_HINT_PIN_MERCHANT, STOP_ICONS.merchant
@@ -290,7 +288,7 @@ local function materialTip(owner, itemID, row)
         if elsewhere.mail > 0 then GameTooltip:AddLine(L.SKILLUP_IN_MAIL:format(elsewhere.mail), GREEN[1], GREEN[2], GREEN[3]) end
         if elsewhere.alts > 0 then GameTooltip:AddLine(L.SKILLUP_ON_ALTS:format(elsewhere.alts), 0.73, 0.67, 0.56) end
     end
-    hint(SkillUp.Check.HouseOpen() and L.SKILLUP_HINT_CHECK or L.SKILLUP_HINT_AUCTION_CLOSED)
+    hint(ns.Kit.AuctionHouseOpen() and L.SKILLUP_HINT_CHECK or L.SKILLUP_HINT_AUCTION_CLOSED)
     if #merchants > 0 then hint(L.SKILLUP_HINT_ALT_PIN) end
     GameTooltip:Show()
 end
@@ -361,7 +359,7 @@ local function pinStep(step)
         for _, thing in ipairs(stop.things) do
             if thing.step == step then
                 if stop.place and SkillUp.FollowStop(stop) then
-                    ns.Say(module, L.SKILLUP_PIN_SET:format(stop.place.name, stop.place.zone or "?"))
+                    ns.Say(module, L.SKILLUP_PIN_SET:format(ns.Kit.Gold(stop.place.name), stop.place.zone or "?"))
                 else
                     ns.Refuse(stop.kind == "trainer" and L.SKILLUP_NO_TRAINER or L.SKILLUP_PIN_FAILED)
                 end
@@ -408,8 +406,8 @@ end
 local function clickStep(step, button)
     if button == "RightButton" then return stepMenu(step) end
     if step.kind == "learn" and learnKind(step) == "auction" and step.recipe.learn.item
-        and SkillUp.Check.HouseOpen() then
-        return SkillUp.SearchAuction(step.recipe.learn.item)
+        and ns.Kit.AuctionHouseOpen() then
+        return ns.Kit.SearchAuctionHouse(step.recipe.learn.item)
     end
     if step.kind == "learn" or step.kind == "rank" then return pinStep(step) end
     openRecipe(step)
@@ -417,23 +415,24 @@ end
 
 local function clickItem(itemID)
     local link = select(2, C_Item.GetItemInfo(itemID))
-    if IsModifiedClick and IsModifiedClick("CHATLINK") and link and ChatEdit_InsertLink and ChatEdit_InsertLink(link) then return end
+    local insertLink = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
+    if IsModifiedClick and IsModifiedClick("CHATLINK") and link and insertLink and insertLink(link) then return end
     if IsAltKeyDown and IsAltKeyDown() then
         local m = SkillUp.NearestMerchant(itemID)
         if m and ns.MapPin.Set(m.mapID, m.x, m.y, L.SKILLUP_PIN_MERCHANT:format(m.name)) then
-            ns.Say(module, L.SKILLUP_PIN_SET:format(m.name, m.zone or "?"))
+            ns.Say(module, L.SKILLUP_PIN_SET:format(ns.Kit.Gold(m.name), m.zone or "?"))
         else
             ns.Refuse(L.SKILLUP_PIN_NONE)
         end
         return
     end
-    if SkillUp.Check.HouseOpen() then SkillUp.Check.Item(itemID) end
+    if ns.Kit.AuctionHouseOpen() then SkillUp.Check.Item(itemID) end
 end
 
 local function clickStop(stop)
     if not stop.place then return end
     if SkillUp.FollowStop(stop) then
-        ns.Say(module, L.SKILLUP_PIN_SET:format(stop.place.name, stop.place.zone or "?"))
+        ns.Say(module, L.SKILLUP_PIN_SET:format(ns.Kit.Gold(stop.place.name), stop.place.zone or "?"))
     else
         ns.Refuse(L.SKILLUP_PIN_FAILED)
     end

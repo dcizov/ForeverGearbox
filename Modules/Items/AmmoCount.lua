@@ -198,8 +198,8 @@ end
 -- The quivers and ammo pouches: their bags, slots, and how much of `itemID` they hold. Room is
 -- the empty slots times the stack size plus what the part-filled stacks can still take.
 local function quiverSpace(itemID)
-    local stack = itemID and C_Item.GetItemMaxStackCount and C_Item.GetItemMaxStackCount(itemID) or 200
-    stack = type(stack) == "number" and stack > 0 and stack or 200
+    local stack = itemID and C_Item.GetItemMaxStackSizeByID(itemID) -- nil until the item is loaded
+    if not (Kit.IsNumber(stack) and stack > 0) then stack = 200 end
     local space = { bags = {}, slots = 0, free = 0, held = 0, room = 0, stack = stack }
     for bag = 1, 4 do
         local _, family = C_Container.GetContainerNumFreeSlots(bag)

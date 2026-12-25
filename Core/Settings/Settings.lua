@@ -6,9 +6,16 @@
 --   Model.Count(group)        modules on, modules in the group
 --   Model.Rows(module)        what its folded-open part lists, in order (see below)
 --   Model.RowShown(m, row)    whether a row is listed now
+--   Model.HasAdvanced(m)      whether Show Advanced Options changes anything for the module now
 --   Model.RowUsable(m, row)   whether its control can be used now (greyed out otherwise)
 --   Model.Get/Set(m, row[, v]) an option row's value, through Host (ns.SetOption)
 --   Model.SliderText(option, v) a slider's value as text (`zero`, else `format`)
+--   Model.SearchWords(module) what a search finds the module by: its title, its options' and buttons' names
+--   Model.Changed(module)     whether an option or color differs from its default
+--   Model.Reset(module)       puts those back to their defaults; Model.Undo(module) takes that back
+--   Model.CanUndo(module)     until one of its options changes again, or the UI reloads
+--   Model.NewMark(module[, option]) "module" or "options" / "option" while it is new to the player, else nil
+--   Model.MarkSeen(module)    the player saw it: no marks from the next login on
 --
 -- A row is { kind, ... }:
 --   description               the module's description
@@ -21,11 +28,17 @@
 --                             folder) is "Leave This to <addon>": not a module setting but the
 --                             player's choice of who does the job (ns.LeftTo), listed while it applies
 --   button   action           a `module.actions` entry
+--   section  text, rows       a subheading over `rows`, the options with that `section`; only in a
+--                             module with many options (SECTIONS_FROM), after its other rows
 --
--- An option marked `advanced` (or under one) is listed only with Show Advanced Options (account-
--- wide, ForeverGearboxDB.advanced). `shown(db)` hides an option while it answers false. Options
--- and buttons are greyed out while the module is off, and an option while the one it `requires`
--- is off. `section` isn't used here; `editMode = true` also lists an option in the module's Edit
+-- New: a module's or option's `added` is the version it came in ("0.5.0"). It is marked until the
+-- player has seen the module on its page (ForeverGearboxDB.newSeen[module], the newest `added` seen);
+-- what came before newSince (a first install: everything there is) is never marked.
+--
+-- An option marked `advanced` (or under one) is listed only with the module's Show Advanced
+-- Options (account-wide, ForeverGearboxDB.advanced[module]). `shown(db)` hides an option while it answers false. Options
+-- and buttons are listed only while the module is on, and an option is greyed out while the one it
+-- `requires` is off. `editMode = true` also lists an option in the module's Edit
 -- Mode dialog (Core/Mover.lua): only how the frame is arranged (rows, growth, orientation), as
 -- Blizzard's own Edit Mode settings; style and content stay on the page alone.
 local _, ns = ...
@@ -111,13 +124,37 @@ end
 
 -- Advanced options --------------------------------------------------------------------------------
 
-local function showAdvanced()
-    return ns.DB().advanced == true
+-- Whether the module has anything marked `advanced`: it gets a Show Advanced Options then.
+local function anyAdvanced(module)
+    for _, list in ipairs({ module.options or {}, module.colorRows or {} }) do
+        for _, row in ipairs(list) do
+            if row.advanced then return true end
+        end
+    end
+    return false
+end
+Model.AnyAdvanced = anyAdvanced
+
+-- Module name -> true. Until 2026-12-25 one switch (true) for all: every module keeps showing its own then.
+local function advancedShown()
+    local db = ns.DB()
+    if type(db.advanced) ~= "table" then
+        local all = db.advanced == true
+        db.advanced = {}
+        for _, module in ipairs(all and ns.Modules() or {}) do
+            if anyAdvanced(module) then db.advanced[module.name] = true end
+        end
+    end
+    return db.advanced
+end
+
+local function showAdvanced(module)
+    return advancedShown()[module.name] == true
 end
 Model.ShowAdvanced = showAdvanced
 
-function Model.SetShowAdvanced(on)
-    ns.DB().advanced = on and true or nil
+function Model.SetShowAdvanced(module, on)
+    advancedShown()[module.name] = on and true or nil
 end
 
 local function optionByKey(module, key)
@@ -167,12 +204,40 @@ local function safe(fn, ...)
     return not ok or result ~= false
 end
 
+-- From this many options on, a module's sections get subheadings; fewer read well as one list.
+local SECTIONS_FROM = 8
+
+-- `rows` with each section's options together under a subheading, after everything without one.
+local function bySection(rows, options)
+    if options < SECTIONS_FROM then return rows end
+    local out, sections, byName = {}, {}, {}
+    for _, row in ipairs(rows) do
+        local name = row.option and row.option.section
+        if name then
+            local section = byName[name]
+            if not section then
+                section = { kind = "section", text = name, rows = {} }
+                byName[name] = section
+                sections[#sections + 1] = section
+            end
+            section.rows[#section.rows + 1] = row
+        else
+            out[#out + 1] = row
+        end
+    end
+    for _, section in ipairs(sections) do
+        out[#out + 1] = section
+        for _, row in ipairs(section.rows) do out[#out + 1] = row end
+    end
+    return out
+end
+
 function Model.Rows(module)
     local rows = rowsOf[module.name]
     if rows then return rows end
     rows = { { kind = "description" } }
     -- Another addon that does this module's job: a "Leave This to <addon>" checkbox while it applies
-    -- (Core/Core.lua ns.LeftTo); a mere note (`choice = false`) stays a notice that names no addon.
+    -- (Core/Host.lua ns.LeftTo); a mere note (`choice = false`) stays a notice that names no addon.
     local function leaveRow(addon, applies, waits, detail, detailDescription)
         local title = ns.AddonTitle(addon)
         rows[#rows + 1] = { kind = "checkbox", leave = addon, addon = addon, waits = waits,
@@ -203,9 +268,11 @@ function Model.Rows(module)
             end
         end
     end
+    local options = 0
     for _, option in ipairs(module.options or {}) do
         local kind = kindOf(module, option)
         if kind then
+            options = options + 1
             rows[#rows + 1] = { kind = kind, option = option, depth = depthOf(module, option),
                 advanced = isAdvanced(module, option) }
         end
@@ -215,21 +282,41 @@ function Model.Rows(module)
             rows[#rows + 1] = { kind = "button", action = action }
         end
     end
+    rows = bySection(rows, options)
     rowsOf[module.name] = rows
     return rows
 end
 
 function Model.RowShown(module, row)
     if row.kind == "notice" then return safe(row.shown) end
+    if row.kind == "section" then
+        for _, under in ipairs(row.rows) do
+            if Model.RowShown(module, under) then return true end
+        end
+        return false
+    end
+    if (row.option or row.action) and not moduleOn(module) then return false end
     if row.option then
-        if row.advanced and not showAdvanced() then return false end
+        if row.advanced and not showAdvanced(module) then return false end
         if row.option.shown and not safe(row.option.shown, module.db) then return false end
     end
     return true
 end
 
+-- Whether Show Advanced Options changes what is listed for the module now.
+function Model.HasAdvanced(module)
+    if not moduleOn(module) then return false end
+    for _, row in ipairs(Model.Rows(module)) do
+        if row.advanced and (not row.option.shown or safe(row.option.shown, module.db)) then return true end
+    end
+    for _, color in ipairs(module.colorRows or {}) do
+        if color.advanced then return true end
+    end
+    return false
+end
+
 function Model.RowUsable(module, row)
-    if row.kind == "description" or row.kind == "notice" then return true end
+    if row.kind == "description" or row.kind == "notice" or row.kind == "section" then return true end
     if not moduleOn(module) then return false end
     local option, seen = row.option, {}
     while option and option.requires and not seen[option] do
@@ -255,6 +342,8 @@ function Model.SliderValue(option, value)
     return value
 end
 
+local undo = {} -- module name -> what Model.Reset changed: { options = { key = value }, colors = { [row] = "RRGGBB" } }
+
 -- Changes an option row's value; false when nothing changed.
 function Model.Set(module, row, value)
     if row.leave then
@@ -264,19 +353,128 @@ function Model.Set(module, row, value)
     end
     if row.kind == "slider" then value = Model.SliderValue(row.option, value) end
     if value == nil or value == module.db[row.option.key] then return false end
+    undo[module.name] = nil
     ns.SetOption(module, row.option.key, value)
     return true
+end
+
+-- A color row's value ("RRGGBB").
+function Model.SetColor(module, color, value)
+    undo[module.name] = nil
+    color.set(value)
+end
+
+-- What differs from the defaults: option keys -> value, color rows -> value; and whether anything does.
+-- On/off, who does the job, lists and places on screen aren't options, so they never count.
+local function changes(module)
+    local options, colors, any = {}, {}, false
+    for _, row in ipairs(Model.Rows(module)) do
+        local key = row.option and not row.leave and row.option.key
+        if key and module.db[key] ~= module.defaults[key] then options[key], any = module.db[key], true end
+    end
+    for _, color in ipairs(module.colorRows or {}) do
+        if color.get() ~= color.default then colors[color], any = color.get(), true end
+    end
+    return { options = options, colors = colors }, any
+end
+
+function Model.Changed(module)
+    local _, any = changes(module)
+    return any
+end
+
+function Model.Reset(module)
+    local was, any = changes(module)
+    if not any then return false end
+    for key in pairs(was.options) do ns.SetOption(module, key, nil) end -- nothing saved: later defaults reach it
+    -- After the options: a palette among them sets what a color's default is.
+    for color in pairs(was.colors) do color.set(color.default) end
+    undo[module.name] = was
+    return true
+end
+
+function Model.CanUndo(module)
+    return undo[module.name] ~= nil
+end
+
+function Model.Undo(module)
+    local was = undo[module.name]
+    if not was then return false end
+    undo[module.name] = nil
+    for key, value in pairs(was.options) do ns.SetOption(module, key, value) end
+    for color, value in pairs(was.colors) do color.set(value) end
+    return true
+end
+
+-- Search ------------------------------------------------------------------------------------------
+
+function Model.SearchWords(module)
+    local words = { titleOf(module) }
+    for _, row in ipairs(Model.Rows(module)) do
+        if row.option and not row.leave then
+            words[#words + 1] = row.option.name
+        elseif row.action then
+            words[#words + 1] = row.action.name or row.action.button
+        end
+    end
+    for _, color in ipairs(module.colorRows or {}) do words[#words + 1] = color.name end
+    return words
+end
+
+-- New ---------------------------------------------------------------------------------------------
+
+local MARKS_SINCE = "0.4.0" -- the last version without marks: what a player from then on has seen
+
+local function later(a, b)
+    if not (a and b) then return a or b end
+    return ns.Version.Newer(b, a) and b or a
+end
+
+-- The newest `added` in a module, or nil.
+local function newestIn(module)
+    local newest = module.added
+    for _, option in ipairs(module.options or {}) do newest = later(newest, option.added) end
+    return newest
+end
+
+local seenAtLogin = {} -- module name -> the version seen up to when first asked: marks stay all session
+
+local function seenUpTo(module)
+    local seen = seenAtLogin[module.name]
+    if seen then return seen end
+    local db = ns.DB()
+    if type(db.newSince) ~= "string" then
+        local since = MARKS_SINCE
+        -- `welcomed` is set at the first login, so without it this is a first install: nothing is new.
+        if not db.welcomed then
+            for _, m in ipairs(ns.Modules()) do since = later(since, newestIn(m)) end
+        end
+        db.newSince = since
+    end
+    seen = later(db.newSince, type(db.newSeen) == "table" and db.newSeen[module.name] or nil)
+    seenAtLogin[module.name] = seen
+    return seen
+end
+
+function Model.NewMark(module, option)
+    local function new(added) return added ~= nil and ns.Version.Newer(added, seenUpTo(module)) end
+    if new(module.added) then return not option and "module" or nil end -- all of it is new: one mark says so
+    if option then return new(option.added) and "option" or nil end
+    for _, o in ipairs(module.options or {}) do
+        if new(o.added) then return "options" end
+    end
+end
+
+function Model.MarkSeen(module)
+    if not Model.NewMark(module) then return end
+    local db = ns.DB()
+    if type(db.newSeen) ~= "table" then db.newSeen = {} end
+    db.newSeen[module.name] = newestIn(module)
 end
 
 -- A slider's value as text: `zero` names what 0 means ("Off", "No Limit", ...), else `format`.
 function Model.SliderText(option, value)
     if value == 0 and option.zero then return option.zero end
-    if type(option.format) == "function" then
-        local ok, text = pcall(option.format, value)
-        if ok then return tostring(text) end
-    elseif option.format then
-        local ok, text = pcall(string.format, option.format, value)
-        if ok then return text end
-    end
+    if option.format then return option.format:format(value) end
     return tostring(math.floor(value * 100 + 0.5) / 100)
 end

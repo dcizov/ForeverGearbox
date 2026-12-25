@@ -23,7 +23,7 @@ local module = ns.Register("GearboxProfCooldowns", L.PROFCD_DESC, {
     enabled = true,
     others = true, -- also other characters' cooldowns
     sound = true,
-    chars = {}, -- GUID -> { name, realm, ready = { key -> server time it is ready } }
+    chars = {}, -- GUID -> { name (with surname), realm, ready = { key -> server time it is ready } }
 })
 
 module.title = L.PROFCD_TITLE
@@ -76,6 +76,19 @@ local function displayName(char)
     return char.name or "?"
 end
 
+-- The character's name as chat shows it (class color once its class was saved).
+local function nameText(char) return Kit.ClassText(displayName(char), char.class) end
+
+-- Lines sorted by what they read as: color codes don't count.
+local function sortLines(lines)
+    local plain = {}
+    for _, line in ipairs(lines) do plain[line] = line:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") end
+    table.sort(lines, function(a, b)
+        if plain[a] ~= plain[b] then return plain[a] < plain[b] end
+        return a < b
+    end)
+end
+
 local function labelOf(key)
     for _, entry in ipairs(TRACKED) do
         if entry.key == key then return entry.label end
@@ -102,7 +115,7 @@ end
 
 -- Says each cooldown that came ready since the last look (`said` marks them).
 function module:Ring()
-    local now, any = GetServerTime(), false
+    local now, lines = GetServerTime(), {}
     eachChar(function(_, char)
         char.said = type(char.said) == "table" and char.said or {}
         for key, at in pairs(char.ready) do
@@ -110,13 +123,17 @@ function module:Ring()
                 char.said[key] = at
                 local label = labelOf(key)
                 if label then
-                    SAY(L.PROFCD_READY:format(label, displayName(char)))
-                    any = true
+                    lines[#lines + 1] = L.PROFCD_READY:format(Kit.Gold(label), nameText(char))
                 end
             end
         end
     end)
-    if any and module.db.sound and SOUNDKIT and SOUNDKIT[SOUND] then PlaySound(SOUNDKIT[SOUND]) end
+    if #lines > 0 then
+        Kit.WhenQuiet(module, function()
+            for _, line in ipairs(lines) do SAY(line) end
+            if module.db.sound and SOUNDKIT and SOUNDKIT[SOUND] then PlaySound(SOUNDKIT[SOUND]) end
+        end)
+    end
     schedule()
 end
 
@@ -145,12 +162,13 @@ local function summary()
             local at = char.ready[entry.key]
             if Kit.IsNumber(at) and at <= now then
                 char.said[entry.key] = at
-                parts[#parts + 1] = L.PROFCD_ITEM:format(entry.label, displayName(char))
+                parts[#parts + 1] = L.PROFCD_ITEM:format(Kit.Gold(entry.label), nameText(char))
             end
         end
     end)
-    table.sort(parts)
-    if #parts > 0 then SAY(L.PROFCD_SUMMARY:format(table.concat(parts, ", "))) end
+    if #parts == 0 then return end
+    sortLines(parts)
+    Kit.WhenQuiet(module, function() SAY(L.PROFCD_SUMMARY:format(table.concat(parts, ", "))) end)
 end
 
 local function prepare()
@@ -158,23 +176,24 @@ local function prepare()
     if not Kit.IsText(guid, true) then return end
     local char = module.db.chars[guid]
     if type(char) ~= "table" then char = {} end
-    char.name, char.realm = UnitName("player"), GetRealmName()
+    char.name, char.realm = Kit.FullName("player"), GetRealmName()
+    char.class = select(2, UnitClass("player"))
     char.ready = type(char.ready) == "table" and char.ready or {}
     module.db.chars[guid] = char
     me = char
 end
 
--- "5 h 12 min" / "12 min".
+-- "5 hr 12 min" / "12 min".
 local function duration(seconds)
     local minutes = math.max(1, math.ceil(seconds / 60))
-    if minutes < 60 then return L.PROFCD_MINUTES:format(minutes) end
+    if minutes < 60 then return L.MINUTES:format(minutes) end
     return L.PROFCD_HOURS:format(math.floor(minutes / 60), minutes % 60)
 end
 
 -- Every tracked cooldown known, on each character: ready, or how long until it is.
 local function list()
     if not module.enabled then
-        ns.Refuse(L.PROFCD_OFF)
+        ns.RefuseOff(module)
         return
     end
     scan()
@@ -183,13 +202,13 @@ local function list()
         for _, entry in ipairs(TRACKED) do
             local at = char.ready[entry.key]
             if Kit.IsNumber(at) then
-                local who = L.PROFCD_ITEM:format(entry.label, displayName(char))
+                local who = L.PROFCD_ITEM:format(Kit.Gold(entry.label), nameText(char))
                 lines[#lines + 1] = at <= now and L.PROFCD_LIST_READY:format(who)
                     or L.PROFCD_LIST_IN:format(who, duration(at - now))
             end
         end
     end)
-    table.sort(lines)
+    sortLines(lines)
     if #lines == 0 then SAY(L.PROFCD_NONE) end
     for _, line in ipairs(lines) do SAY(line) end
 end
@@ -208,12 +227,25 @@ alarm = Kit.Timer(module)
 local login = Kit.Timer(module)
 scanSoon = Kit.Coalesce(module, 1, scan)
 
+-- Cooldown events come all through a fight, and these cooldowns last hours: one look after it will do.
+local afterFight = false
+local function onCooldowns()
+    if InCombatLockdown() then afterFight = true else scanSoon() end
+end
+local function onCombatEnd()
+    if afterFight then
+        afterFight = false
+        scanSoon()
+    end
+end
+
 module.OnEnable = function(self)
     prepare()
     login:Start(LOGIN_WAIT, summary)
-    self:On("SPELL_UPDATE_COOLDOWN", scanSoon)
-    self:On("BAG_UPDATE_COOLDOWN", scanSoon)
-    self:OnUnit("UNIT_SPELLCAST_SUCCEEDED", { "player" }, scanSoon)
+    self:On("SPELL_UPDATE_COOLDOWN", onCooldowns)
+    self:On("BAG_UPDATE_COOLDOWN", onCooldowns)
+    self:OnUnit("UNIT_SPELLCAST_SUCCEEDED", { "player" }, onCooldowns)
+    self:On("PLAYER_REGEN_ENABLED", onCombatEnd)
 end
 
 module.OnOptionChanged = function(self, key)

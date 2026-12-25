@@ -393,7 +393,8 @@ module.OnDisable = function()
 end
 
 module.OnOptionChanged = function(_, key)
+    if key == "sound" then PlaySound(soundKit(module.db.sound)) end -- picking a sound plays it
+    if not replaced.Running() then return end
     if not module.db.hideWindow then showWindow() end
     if key == "autoLootOn" then autoLootOn() end
-    if key == "sound" then PlaySound(soundKit(module.db.sound)) end -- picking a sound plays it
 end

@@ -1,7 +1,6 @@
 -- Auto Need: in a group loot roll, rolls Need on companion pets, mounts and toys the player may
 -- Need on and hasn't collected yet. Every other roll is left to the player, and so is Blizzard's
--- "binds when picked up" confirmation: that decision is the player's (since 2026-12-17; it used to
--- be clicked for them).
+-- "binds when picked up" confirmation: that decision is the player's.
 --
 -- Events: START_LOOT_ROLL (rollID, rollTime, lootHandle). Settings: chat.
 --

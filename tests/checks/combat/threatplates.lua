@@ -94,6 +94,25 @@ do
   CompactUnitFrame_UpdateHealthColor(PLATE)
   check(not shows("dpsNoaggro"), "threat plates: nobody's on it, no safe color")
 end
+-- A 40-player raid: the unit found tanking a mob is asked first, so the rest isn't gone through again.
+do
+  local was = { IsInRaid, GetNumGroupMembers, UnitThreatSituation, UnitExists }
+  local asked, tank = 0, "raid30"
+  function IsInRaid() return true end
+  function GetNumGroupMembers() return 40 end
+  function UnitExists() return true end
+  function UnitThreatSituation(u) if u == "player" then return 0 end asked = asked + 1; return u == tank and 3 or 0 end
+  COMBAT = true
+  fire("UNIT_THREAT_LIST_UPDATE", "nameplate1"); local first = asked
+  asked = 0; fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+  check(first > 30 and asked == 1 and shows("dpsNoaggro"), "threat plates: a raid's tank is looked for once, then asked first (" .. first .. ", " .. asked .. ")")
+  tank = "raid5"; asked = 0; fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+  check(asked > 1 and shows("dpsNoaggro"), "threat plates: another tank takes over, the raid is asked again")
+  asked = 0; fire("UNIT_THREAT_LIST_UPDATE", "nameplate1"); check(asked == 1, "threat plates: and the new one is remembered")
+  fire("NAME_PLATE_UNIT_REMOVED", "nameplate1"); asked = 0; fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+  check(asked > 1, "threat plates: a plate given to another mob starts over")
+  IsInRaid, GetNumGroupMembers, UnitThreatSituation, UnitExists = unpack(was)
+end
 -- Out of combat and not on the list: left alone, Blizzard's color back.
 TSIT = {}; COMBAT = false; CompactUnitFrame_UpdateHealthColor(PLATE)
 check(PLATE.healthBar._sbc[1] == 1 and PLATE.healthBar._sbc[2] == 0, "threat plates: a mob not fighting you keeps Blizzard's color")
@@ -142,7 +161,7 @@ for _ in pairs(rows) do n = n + 1 end
 local high = rows.ForeverGearbox_ExtrasThreatPlates_color_dpsHigh
 check(n == 9 and high and high.parent == P.inits[tp].enabled and high.data.setting.name == Lx.THREATPLATES_GROUP_DPS .. ": " .. Lx.THREATPLATES_STATE_dpsHigh,
   "threat plates: a color row for every state on the Combat page, under Enable, named by role")
-check(high.data.tooltip == Lx.THREATPLATES_COLOR_DESC and high.shown[1] and not (function() local was = ns.SettingsModel.ShowAdvanced(); ns.SettingsModel.SetShowAdvanced(false); local s = high:IsShown(); ns.SettingsModel.SetShowAdvanced(was); return s end)(),
+check(high.data.tooltip == Lx.THREATPLATES_COLOR_DESC and high.shown[1] and not (function() local was = ns.SettingsModel.ShowAdvanced(tp); ns.SettingsModel.SetShowAdvanced(tp, false); local s = high:IsShown(); ns.SettingsModel.SetShowAdvanced(tp, was); return s end)(),
   "threat plates: color rows have a tooltip and show only with Show Advanced Options")
 check(high.data.setting.GetValue() == "FFFFA600" and high.data.setting.default == "FFFFA600", "threat plates: the row holds the color as the swatch reads it")
 high.data.setting.SetValue("ff00ff00")

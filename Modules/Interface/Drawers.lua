@@ -19,14 +19,14 @@
 --
 -- Plumber reads only #plumber:drawer macros. While drawers are left to Plumber (Leave This to
 -- Plumber, its notice) this module still runs #drawer macros, which Plumber ignores, and takes its
--- /click out of #plumber:drawer ones. (Until 2026-12-18 it went idle, and #drawer macros did
--- nothing.) No Blizzard frames are modified here; DrawerEditor.lua adds the editing strip
+-- /click out of #plumber:drawer ones. No Blizzard frames are modified here; DrawerEditor.lua adds the editing strip
 -- under the macro window and reuses the helpers exported via ns.Drawers at the bottom.
 --
 -- Settings (module.db): enabled, closeAfterClick, hideUnusable. A drawer is one line of
 -- action-bar-sized buttons in the action bars' frame (Core/Flyout.lua), above the cursor.
--- Events: UPDATE_MACROS, SPELLS_CHANGED, BAG_UPDATE_DELAYED (rebuild), SPELL_UPDATE_COOLDOWN,
--- BAG_UPDATE_COOLDOWN, SPELL_UPDATE_USABLE (refresh visible drawers).
+-- Events: UPDATE_MACROS, SPELLS_CHANGED (rebuild), BAG_UPDATE_DELAYED (rebuild when an item of a drawer
+-- came or ran out), and while a drawer is open SPELL_UPDATE_COOLDOWN, BAG_UPDATE_COOLDOWN and
+-- SPELL_UPDATE_USABLE (refresh it).
 -- XML: Drawers.xml defines the root template (must load before this file).
 local _, ns = ...
 local L = ns.L
@@ -114,7 +114,8 @@ end
 
 -- Actions of a drawer body in order, capped at MAX_BUTTONS. With hideUnusable, unknown spells,
 -- items not in the bags and missing macros are dropped.
-local function readDrawer(body)
+-- Each item asked for is noted in `carried` (item ID -> in the bags now).
+local function readDrawer(body, carried)
     local actions = {}
     for line in body:gmatch("#(/[^\n]+)") do
         local action = parseLine(line)
@@ -124,6 +125,7 @@ local function readDrawer(body)
                 keep = C_SpellBook.IsSpellKnown(action.id) or IsPlayerSpell(action.id)
             elseif action.kind == "item" then
                 keep = C_Item.GetItemCount(action.id) > 0
+                carried[action.id] = keep
             elseif action.kind == "macro" then
                 keep = GetMacroIndexByName(action.value) ~= 0
             end
@@ -319,15 +321,28 @@ end
 -- Visible drawer updates -------------------------------------------------------------------------------
 
 local function updateOpen()
-    if root and root:IsShown() then
+    if module.enabled and root and root:IsShown() then
         for _, box in ipairs(boxes) do
             if box:IsShown() then updateDrawer(box) end
         end
     end
 end
 
+-- Cooldowns and usability change many times a second in a fight and only show in an open drawer, so a
+-- plain child of the root, shown and hidden with it, listens for them only meanwhile.
+local LIVE = { "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN", "SPELL_UPDATE_USABLE" }
+local function createWatcher()
+    local watcher = CreateFrame("Frame", nil, root)
+    watcher:SetScript("OnShow", function(self)
+        for _, event in ipairs(LIVE) do self:RegisterEvent(event) end
+    end)
+    watcher:SetScript("OnHide", function(self) self:UnregisterAllEvents() end)
+    watcher:SetScript("OnEvent", function(_, event) Kit.Timed(module, event, updateOpen) end)
+end
+
 -- Building (out of combat only) ------------------------------------------------------------------------
 
+local carried = {} -- item ID -> in the bags at the last build, for the drawers' items (hideUnusable)
 local warned = {} -- macro names already reported as too long, to avoid repeating the message
 
 -- Assigns `actions` to drawer n's buttons (making any it lacks), sets their secure attributes and
@@ -360,7 +375,11 @@ end
 -- line pointing at its handler. Spare handlers lose their _onclick so stale clicks do nothing.
 local function build()
     if InCombatLockdown() then return end -- callers queue this through Kit.AfterCombat
-    if not root then createRoot() end
+    if not root then
+        createRoot()
+        createWatcher()
+    end
+    wipe(carried)
     root:SetAttribute("closeAfterClick", module.db.closeAfterClick or nil)
     local macros = drawerMacros()
     for n = drawersCreated + 1, #macros do createDrawer(n) end
@@ -371,7 +390,7 @@ local function build()
         for i = 1, drawersCreated do handler:SetFrameRef("box" .. i, boxes[i]) end
         local macro = macros[n]
         if macro then
-            fill(n, readDrawer(macro.body))
+            fill(n, readDrawer(macro.body, carried))
             handler:SetAttribute("_onclick", OPEN)
             local body = withClick(macro.body, n)
             if body ~= macro.body then
@@ -379,7 +398,7 @@ local function build()
                     EditMacro(macro.index, macro.name, macro.icon, body)
                 elseif not warned[macro.name] then
                     warned[macro.name] = true
-                    ns.Say(module, L.DRAWERS_TOO_LONG:format(macro.name))
+                    ns.Say(module, L.DRAWERS_TOO_LONG:format(ns.Kit.Gold(macro.name)))
                 end
             end
         else
@@ -425,18 +444,23 @@ local function rebuildAfterCombat()
 end
 local rebuild = Kit.Coalesce(module, 0.3, rebuildAfterCombat)
 
+-- Whether an item of the drawers came into the bags or ran out since the last build.
+local function carriedChanged()
+    for id, had in pairs(carried) do
+        if (C_Item.GetItemCount(id) > 0) ~= had then return true end
+    end
+    return false
+end
+
 -- Lifecycle -------------------------------------------------------------------------------------
 
 module.OnEnable = function(self)
     self:On("UPDATE_MACROS", rebuild)
     self:On("SPELLS_CHANGED", rebuild)
     self:On("BAG_UPDATE_DELAYED", function()
-        if module.db.hideUnusable then rebuild() end
+        if module.db.hideUnusable and carriedChanged() then rebuild() end
         updateOpen()
     end)
-    self:On("SPELL_UPDATE_COOLDOWN", updateOpen)
-    self:On("BAG_UPDATE_COOLDOWN", updateOpen)
-    self:On("SPELL_UPDATE_USABLE", updateOpen)
     rebuildAfterCombat()
 end
 

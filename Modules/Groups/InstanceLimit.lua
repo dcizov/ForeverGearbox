@@ -40,7 +40,7 @@ module.category = "groups"
 
 module.options = {
     { key = "cap", advanced = true, name = L.INSTLIMIT_CAP, description = L.INSTLIMIT_CAP_DESC, min = 1, max = 30, step = 1 },
-    { key = "window", advanced = true, name = L.INSTLIMIT_WINDOW, description = L.INSTLIMIT_WINDOW_DESC, min = 30, max = 1440, step = 30 },
+    { key = "window", advanced = true, name = L.INSTLIMIT_WINDOW, description = L.INSTLIMIT_WINDOW_DESC, min = 30, max = 1440, step = 30, format = L.MINUTES },
     { key = "scope", advanced = true, name = L.INSTLIMIT_SCOPE, description = L.INSTLIMIT_SCOPE_DESC,
       choices = { { "account", L.INSTLIMIT_SCOPE_ACCOUNT }, { "character", L.INSTLIMIT_SCOPE_CHARACTER } } },
     Kit.Options.Chat(L.INSTLIMIT_CHAT_DESC),
@@ -52,7 +52,7 @@ end
 
 local current   -- the entry for the dungeon the player is in, or nil outside one
 local created   -- whether `current` was created on this visit (and may be folded into another)
-local me        -- "Name-Realm", set in OnEnable, stored on each entry as `char`
+local me        -- the character's first name and surname, set in OnEnable, stored on each entry as `char`
 
 -- Server time, so stored timestamps survive relogs and match the server's own hour.
 local function now() return GetServerTime and GetServerTime() or time() end
@@ -96,16 +96,20 @@ local function nextFree(found)
     return found[1] and clock(found[1].t + module.db.window * 60) or nil
 end
 
-local function say(entry)
+local function sayNow(entry)
     local found = entriesOf(entry.id)
     local count, cap = #found, module.db.cap
     if count >= cap then
-        module:Print(L.INSTLIMIT_LAST:format(entry.name, count, cap, nextFree(found)))
+        module:Print(L.INSTLIMIT_LAST:format(Kit.Gold(entry.name), count, cap, nextFree(found)))
     elseif count == cap - 1 then
-        module:Print(L.INSTLIMIT_ONE_LEFT:format(entry.name, count, cap))
+        module:Print(L.INSTLIMIT_ONE_LEFT:format(Kit.Gold(entry.name), count, cap))
     else
-        module:Print(L.INSTLIMIT_ENTRY:format(entry.name, count, cap))
+        module:Print(L.INSTLIMIT_ENTRY:format(Kit.Gold(entry.name), count, cap))
     end
+end
+
+local function say(entry)
+    Kit.WhenQuiet(module, function() sayNow(entry) end)
 end
 
 -- Sets the scope the game's answer proves, and says so once.
@@ -113,7 +117,9 @@ local function learnScope(scope)
     if module.db.scope == scope then return end
     ns.SetOption(module, "scope", scope)
     Kit.Log(module, "learned", { scope = scope }) -- Troubleshooting Log
-    ns.Say(module, scope == "account" and L.INSTLIMIT_LEARNED_ACCOUNT or L.INSTLIMIT_LEARNED_CHARACTER)
+    Kit.WhenQuiet(module, function()
+        ns.Say(module, scope == "account" and L.INSTLIMIT_LEARNED_ACCOUNT or L.INSTLIMIT_LEARNED_CHARACTER)
+    end)
 end
 
 -- Entries of a dungeon within the window: the account's and this character's.
@@ -277,7 +283,7 @@ end
 -- /instances: each dungeon entered within the window, its count, and when the next entry frees up.
 local function report()
     if not module.enabled then
-        ns.Refuse(L.INSTLIMIT_OFF)
+        ns.RefuseOff(module)
         return
     end
     local byId, order = summary()
@@ -288,7 +294,7 @@ local function report()
     for _, id in ipairs(order) do
         local found = byId[id]
         table.sort(found, function(a, b) return a.t < b.t end)
-        ns.Say(module, L.INSTLIMIT_LINE:format(found[1].name, #found, module.db.cap, nextFree(found)))
+        ns.Say(module, L.INSTLIMIT_LINE:format(Kit.Gold(found[1].name), #found, module.db.cap, nextFree(found)))
     end
 end
 
@@ -300,8 +306,12 @@ SLASH_FGBINSTANCES1 = "/instances"
 SlashCmdList.FGBINSTANCES = report
 
 module.OnEnable = function(self)
-    local name, realm = UnitFullName and UnitFullName("player")
-    me = (Kit.IsText(name) and name or UnitName("player") or "?") .. "-" .. (Kit.IsText(realm, true) and realm or "")
+    me = Kit.FullName("player") or "?"
+    -- Entries saved as "First-", before the surname counted: this character's, for the hour they last.
+    local old = (UnitName("player") or "?") .. "-"
+    for _, entry in ipairs(list()) do
+        if entry.char == old then entry.char = me end
+    end
     self:On("PLAYER_ENTERING_WORLD", onZone)
     self:On("ZONE_CHANGED_NEW_AREA", onZone)
     -- Any unit that may be a dungeon mob: nameplates, target, mouseover.

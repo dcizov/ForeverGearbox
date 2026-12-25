@@ -45,6 +45,36 @@ COMBAT = true; MACROS[127] = { "New", 1, "#drawer\n#/cast spell:1494" }; fire("U
 check(not MACROS[127][3]:find("/click"), "no edit in combat")
 COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED")
 check(MACROS[127][3]:find("/click FGBDrawer6$"), "new #drawer macro set up after combat")
+-- Bag changes: rebuilt only when an item of a drawer came or ran out.
+do
+  local builds, count = 0, GetNumMacros
+  GetNumMacros = function() builds = builds + 1; return count() end
+  BAGS[4306] = 5; fire("BAG_UPDATE_DELAYED"); runTimers()
+  check(builds == 0, "drawers: an item no drawer has rebuilds nothing")
+  BAGS[6948] = nil; fire("BAG_UPDATE_DELAYED"); runTimers()
+  n2 = 0; for _, b in ipairs(box2.buttons) do if b._attr and b._attr.type then n2 = n2 + 1 end end
+  check(builds > 0 and n2 == 2, "drawers: a drawer's item gone, its button goes (" .. n2 .. ")")
+  BAGS[6948] = 1; fire("BAG_UPDATE_DELAYED"); runTimers()
+  n2 = 0; for _, b in ipairs(box2.buttons) do if b._attr and b._attr.type then n2 = n2 + 1 end end
+  check(n2 == 3, "drawers: and back with it")
+  GetNumMacros, BAGS[4306] = count, nil
+end
+-- Cooldowns and usability: listened for only while a drawer is open.
+do
+  local watcher = find(function(f) return f._parent == root and f._scripts.OnEvent and f._scripts.OnHide end)
+  local on = {}
+  watcher.RegisterEvent = function(_, e) on[e] = true end
+  watcher.UnregisterAllEvents = function() on = {} end
+  local reads, known = 0, C_Spell.IsSpellUsable
+  C_Spell.IsSpellUsable = function(id) reads = reads + 1; return known(id) end
+  run(h1._attr._onclick, h1); watcher._scripts.OnShow(watcher)
+  check(on.SPELL_UPDATE_USABLE and on.SPELL_UPDATE_COOLDOWN and on.BAG_UPDATE_COOLDOWN, "drawers: an open drawer follows cooldowns and usability")
+  reads = 0; watcher._scripts.OnEvent(watcher, "SPELL_UPDATE_USABLE")
+  check(reads == 4, "drawers: and redraws its buttons on a change (" .. reads .. ")")
+  run(h1._attr._onclick, h1); watcher._scripts.OnHide(watcher)
+  check(not root._shown and next(on) == nil, "drawers: closed, it listens for none of them")
+  C_Spell.IsSpellUsable = known
+end
 -- One line of action-bar-sized buttons on the action bars' frame art: the four Aspects side by side.
 F = ns.Flyout
 check(box1._w == F.LEFT + 4 * F.BUTTON + 3 * F.GAP + F.RIGHT and box1._h == F.TOP + F.BUTTON + F.BOTTOM,
@@ -146,4 +176,16 @@ do
   ns.Kit.ItemTooltip.AddInfo(tip, "Stockpile", "3/20")
   ns.Kit.ItemTooltip.AddInfo(tip, "Can make", "", "gold", "inline")
   check(#lines == 4 and lines[2] == " " and lines[3] == "Stockpile", "item tooltip: one empty line before our block, none between our lines")
+end
+-- The editor in combat: nothing saved, and it says why. After it, the same drag works.
+do
+  MACROS[130][3] = "#drawer\n#/cast spell:13165\n#/use item:6948"; MacroFrameText._text = MACROS[130][3]
+  local saved, cursorWas = SAVED, GetCursorInfo
+  GetCursorInfo = function() end
+  ns.Test.DrawerEditor.Refresh()
+  local function drag() editorSlots[1]._scripts.OnDragStart(editorSlots[1]); editorSlots[1]._scripts.OnDragStop(editorSlots[1]) end
+  COMBAT = true; drag(); COMBAT = false
+  check(SAVED == saved and UIErrorsFrame.errors[#UIErrorsFrame.errors] == ns.L.DRAWERS_EDITOR_IN_COMBAT, "editor: refuses in combat, in red error text")
+  drag(); check(SAVED == saved + 1, "editor: out of combat the same drag is saved")
+  GetCursorInfo = cursorWas
 end

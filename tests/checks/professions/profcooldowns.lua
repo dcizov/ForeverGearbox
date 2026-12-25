@@ -42,6 +42,33 @@ local at = me.ready.transmute
 C_SpellBook.IsSpellKnown = function(id) return id == 17187 or id == 18560 end
 PC.Scan(); check(me.ready.transmute == at, "profcd: a ready cooldown keeps its time")
 
+-- Ready during a fight: the line and its sound wait for the end of it.
+do
+  local first, sounds = #log, #SOUNDS
+  me.ready.transmute = GetServerTime() - 1
+  COMBAT = true; pc:Ring()
+  check(#log == first and #SOUNDS == sounds, "profcd: nothing said or played in combat")
+  COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED"); runUntil(now + 4)
+  check(said(L.PROFCD_READY:format(L.PROFCD_TRANSMUTE, "Ivayi")) and #log > first and #SOUNDS == sounds + 1, "profcd: said and played after it")
+  check(me.class == "HUNTER", "profcd: the class is saved for the name's color")
+end
+
+-- In a fight cooldown events come all the time: one look after it, and none when nothing came.
+do
+  local looks, get = 0, C_Spell.GetSpellCooldown
+  C_Spell.GetSpellCooldown = function(id) if id == 18560 then looks = looks + 1 end return get(id) end
+  runUntil(now + 2); looks = 0
+  COMBAT = true
+  for _ = 1, 5 do fire("SPELL_UPDATE_COOLDOWN"); fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 1); runUntil(now + 2) end
+  check(looks == 0, "profcd: nothing read during a fight")
+  CD[18560] = { startTime = now, duration = 95 * 3600 }
+  COMBAT = false; fire("PLAYER_REGEN_ENABLED"); runUntil(now + 2)
+  check(looks == 1 and me.ready.mooncloth > GetServerTime() + 94 * 3600, "profcd: read once after it, with what changed meanwhile")
+  looks = 0; fire("PLAYER_REGEN_ENABLED"); runUntil(now + 2); check(looks == 0, "profcd: a fight without cooldown changes reads nothing")
+  fire("SPELL_UPDATE_COOLDOWN"); runUntil(now + 2); check(looks == 1, "profcd: out of combat as before")
+  C_Spell.GetSpellCooldown = get
+end
+
 -- A secret answer keeps what was saved.
 local secret = {}; SECRET[secret] = true
 CD[18560] = { startTime = secret, duration = secret }
@@ -67,6 +94,18 @@ check(text:find(L.PROFCD_LIST_IN:format(L.PROFCD_ITEM:format(L.PROFCD_SALT, "Iva
 check(pc.actions and pc.actions[1] and pc.actions[1].button == L.PROFCD_LIST_BUTTON, "profcd: a list button on the page")
 pc.db.chars = {}; n0 = #log; PC.List()
 check(#log >= n0 + 1 and log[#log]:find(L.PROFCD_NONE, 1, true), "profcd: says when none are known yet")
+
+-- Surnames: two characters with one first name are told apart.
+do
+  local plain = UnitName
+  function UnitName() return "Ivayi", "Dawnfield" end
+  pc.db.chars = { ["Player-1-ALT"] = { name = "Ivayi Stone", realm = "Realm", ready = { salt = GetServerTime() - 60 } } }
+  disable(pc); enable(pc)
+  check(pc.db.chars[UnitGUID("player")].name == "Ivayi Dawnfield", "profcd: saved with the surname")
+  n0 = #log; PC.List()
+  check(log[n0 + 1] and table.concat(log, "\n", n0 + 1):find("Ivayi Stone", 1, true), "profcd: and listed with it")
+  UnitName = plain
+end
 
 disable(pc)
 pc.db.chars = {}
