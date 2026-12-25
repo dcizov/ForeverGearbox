@@ -156,6 +156,8 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   Drag the bar's box in Edit Mode: the bar moves with it, not only on letting go. No "action blocked" in the taint log.
   Mount with Carrot on a Stick in your bags: it goes on, your trinket comes back when you get off
   (also after a fight). In Stratholme or Scholomance your Argent Dawn trinket goes on in Trinket 2.
+  With a rotation list, put on a listed trinket that is not the best ready one: it stays (the slot's tooltip
+  says it is your pick) until you use it or a better one gets ready. A trinket the rotation puts on stays on.
   Holding the Night Watchman's Torch: nothing swaps by itself. The bar has no box behind it.
 - [ ] **C18 Best Spell Rank.** Turn it on, then learn a new rank at a trainer: the buttons with the
   old rank get the new one and chat says so. Put the old rank back on a bar, `/reload`: it stays.

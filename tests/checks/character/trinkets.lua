@@ -118,14 +118,14 @@ check(last() == 1001, "trinkets: and gives way once used")
 -- Both slots wanting the same trinket: one gets it.
 runUntil(now + 3) -- the last swap has landed
 tr.db.list14 = { 1002 }; tr.db.list13 = { 1002 }
-WORN[13], WORN[14] = 1004, 1001; TBAG = { 1002, 1003, 1005 }
+WORN[13], WORN[14] = 1004, 1001; TBAG = { 1002, 1003, 1005 }; Trinkets.AsWorn()
 CD[1004], CD[1001] = 100, 100
 EQUIPS = {}; Trinkets.Rotate()
 check(#EQUIPS == 1 and EQUIPS[1][1] == 1002, "trinkets: two slots never take the same trinket")
 
 -- The next check waits for a trinket getting ready.
 tr.db.list13 = { 1003, 1002 }; tr.db.list14 = {}
-WORN[13] = 1004; TBAG = { 1002, 1003 }; CD[1004] = 100; CD[1003] = 70; CD[1002] = 90
+WORN[13] = 1004; TBAG = { 1002, 1003 }; CD[1004] = 100; CD[1003] = 70; CD[1002] = 90; Trinkets.AsWorn()
 EQUIPS = {}; Trinkets.Rotate()
 check(#EQUIPS == 0, "trinkets: nothing ready yet")
 CD[1003] = 25; runUntil(now + 45)
@@ -143,7 +143,7 @@ disable(tr)
 -- Places: mount trinkets, the Argent Dawn trinket, the torch.
 enable(tr); tr.db.rotation = false; tr.db.list13 = {}; tr.db.list14 = {}; wipe(tr.db.saved)
 for _, id in ipairs({ 11122, 274648, 12846, 13209 }) do TRINKETS[id] = true end
-WORN[13], WORN[14] = 1001, 1005; TBAG = { 11122, 1002, 1003 }; CD = {}
+WORN[13], WORN[14] = 1001, 1005; TBAG = { 11122, 1002, 1003 }; CD = {}; Trinkets.AsWorn()
 EQUIPS = {}; MOUNTED = true; Trinkets.Rotate()
 check(WORN[14] == 11122 and WORN[13] == 1001, "trinkets: mounting puts the Carrot on (slot 2)")
 MOUNTED = false; Trinkets.Rotate()
@@ -268,7 +268,7 @@ tr.db.priorityMode = true; tr.db.rotation = true; tr.db.dawn = "off"
 tr.db.list13 = { 1001, 1002, 1004 }; tr.db.list14 = {}
 tr.db.priorities13 = { [1001] = 1, [1002] = 1, [1004] = 2 }
 tr.db.priorities14 = {}; wipe(tr.db.saved)
-WORN[13], WORN[14] = 1004, 1005; TBAG = { 1001, 1002, 1003 }; CD = { [1001] = 45, [1002] = 100 }; PAURAS = {}
+WORN[13], WORN[14] = 1004, 1005; TBAG = { 1001, 1002, 1003 }; CD = { [1001] = 45, [1002] = 100 }; PAURAS = {}; Trinkets.AsWorn()
 EQUIPS = {}; Trinkets.Rotate()
 check(WORN[13] == 1004 and #EQUIPS == 0, "trinkets: a lower priority stays while higher ones are cooling down")
 runUntil(now + 14); CD[1001] = 30; runUntil(now + 2)
@@ -276,26 +276,26 @@ check(WORN[13] == 1001, "trinkets: a ready higher priority replaces an unused lo
 Trinkets.Rotate(); check(WORN[13] == 1001, "trinkets: equal priorities keep the ready one worn")
 
 runUntil(now + 3) -- a swap just asked for counts as on its way for 2 s: let it, before setting a slot by hand
-WORN[13], TBAG = 1004, { 1001, 1002, 1003 }; CD = {}; PAURAS[504] = true
+WORN[13], TBAG = 1004, { 1001, 1002, 1003 }; CD = {}; PAURAS[504] = true; Trinkets.AsWorn()
 Trinkets.Rotate(); check(WORN[13] == 1004, "trinkets: priority preemption waits for an active effect")
 PAURAS[504] = nil; fire("UNIT_AURA", "player"); runUntil(now + 0.5)
 check(WORN[13] == 1001, "trinkets: priority preemption resumes when the effect ends")
 
 runUntil(now + 3)
-WORN[13], TBAG = 1004, { 1001, 1002, 1003 }; CD = { [1004] = 100 }
+WORN[13], TBAG = 1004, { 1001, 1002, 1003 }; CD = { [1004] = 100 }; Trinkets.AsWorn()
 tr.db.priorities13 = { [1001] = 2, [1002] = 2, [1004] = 2 }
 Trinkets.Rotate(); check(WORN[13] == 1001, "trinkets: equal-priority alternatives are chosen in list order when spent")
 CD = { [1001] = 20, [1002] = 5 }; Trinkets.Rotate()
 check(WORN[13] == 1001, "trinkets: equal priorities stay with the worn one even at different short cooldowns")
 runUntil(now + 3)
-WORN[13], TBAG = 1004, { 1001, 1002, 1003 }; CD = {}
+WORN[13], TBAG = 1004, { 1001, 1002, 1003 }; CD = {}; Trinkets.AsWorn()
 tr.db.priorities13 = { [1001] = 2, [1002] = 1, [1004] = 3 }
 Trinkets.Rotate(); check(WORN[13] == 1002, "trinkets: the highest priority wins even when later on the list")
-WORN[13], TBAG = 1004, { 1001, 1002, 1003 }
+WORN[13], TBAG = 1004, { 1001, 1002, 1003 }; Trinkets.AsWorn()
 local available = { [1001] = true, [1002] = true }
 check(Trinkets.Pick(13, available, { [1002] = true }) == 1001,
   "trinkets: priority selection skips a trinket taken by the other slot")
-WORN[13], TBAG = 1004, { 1001, 1002, 1003 }; CD = {}; tr.db.list13 = { 1001, 1002 }
+WORN[13], TBAG = 1004, { 1001, 1002, 1003 }; CD = {}; tr.db.list13 = { 1001, 1002 }; Trinkets.AsWorn()
 Trinkets.Rotate(); check(WORN[13] == 1004, "trinkets: an unlisted ready trinket stays even in priority mode")
 
 -- The current slot is included in priority mode so its priority can be edited without unequipping it.
@@ -327,7 +327,7 @@ check(next(tr.db.priorities13) == nil and next(tr.db.priorities14) == nil,
 
 -- Delay starts at combat end, restarts after another fight, and never holds place or manual swaps.
 tr.db.priorityMode = false; tr.db.rotationDelay = 5; tr.db.list13 = { 1001 }; tr.db.dawn = "off"
-WORN[13], WORN[14] = 1004, 1005; TBAG = { 1001, 1002, 11122 }; CD = { [1004] = 100 }
+WORN[13], WORN[14] = 1004, 1005; TBAG = { 1001, 1002, 11122 }; CD = { [1004] = 100 }; Trinkets.AsWorn()
 wipe(tr.db.saved); EQUIPS = {}; MOUNTED = false
 COMBAT = true; fire("PLAYER_REGEN_DISABLED"); Trinkets.Rotate()
 COMBAT = false; fire("PLAYER_REGEN_ENABLED"); runUntil(now + 0.5)
@@ -364,7 +364,7 @@ do
   GetTotemInfo = function() if totem then return true, "Totem", totem.start, totem.duration end end
   local function setup()
     runUntil(now + 3)
-    WORN[13], WORN[14] = 1004, 1005; TBAG = { 1001, 1002, 1003, 11122 }; CD = {}; PAURAS = {}
+    WORN[13], WORN[14] = 1004, 1005; TBAG = { 1001, 1002, 1003, 11122 }; CD = {}; PAURAS = {}; Trinkets.AsWorn()
     tr.db.list13 = { 1001 }; tr.db.list14 = {}; tr.db.priorityMode = false; tr.db.rotation = true
     tr.db.rotationDelay = 0; tr.db.dawn = "off"; MOUNTED = false; COMBAT = false
     tracked, buff, totem, EQUIPS = {}, nil, nil, {}
@@ -597,7 +597,8 @@ do
   fire("EQUIP_BIND_TRADEABLE_CONFIRM", 13, {})
   for _ = 1, 20 do now = now + 3; Trinkets.Rotate() end
   check(asks == 1, "trinkets: a swap the game asks about is asked for once (" .. asks .. ")")
-  C_Item.EquipItemByName = sync; Trinkets.Choose(13, 1002); Trinkets.Rotate(); Trinkets.Choose(13, 1001); Trinkets.Rotate()
+  C_Item.EquipItemByName = sync; Trinkets.Choose(13, 1002); Trinkets.Rotate(); CD[1001] = nil; Trinkets.Choose(13, 1001); Trinkets.Rotate()
+  CD[1001] = 200; Trinkets.Rotate() -- used
   check(WORN[13] == 1002, "trinkets: worn once, the rotation takes it again")
 
   -- What the rotation put on is said once it is there, not when it was asked for.
@@ -634,6 +635,74 @@ do
 
   C_Item.GetItemInfo, UNBOUND = realInfo, {}
   fresh()
+end
+
+-- The player's own picks stay; a cooldown a moment ahead of our clock is no use. In both modes.
+do
+  local USED, SECOND, STEADY, LOW = 1001, 1002, 1003, 1005 -- STEADY and LOW have no Use: always ready
+  local cooldown, equipItem, cool = C_Item.GetItemCooldown, C_Item.EquipItemByName, {}
+  C_Item.GetItemCooldown = function(id) local c = cool[id]; if c then return c[1], c[2], true end return 0, 0, true end
+  local function setup(prio, id)
+    disable(tr); runUntil(now + 5); wipe(cool); wipe(tr.db.saved); CD, PAURAS = {}, {}
+    MOUNTED, COMBAT = false, false
+    tr.db.list13, tr.db.list14 = { USED, SECOND, STEADY, LOW }, {}
+    tr.db.priorities13 = { [SECOND] = 3, [STEADY] = 2, [LOW] = 4 }
+    tr.db.priorityMode, tr.db.rotation, tr.db.mount, tr.db.dawn = prio, true, true, "off"
+    WORN[13], WORN[14] = id, 1004; TBAG = { 11122 }
+    for _, other in ipairs(tr.db.list13) do if other ~= id then TBAG[#TBAG + 1] = other end end
+    cool[USED] = { now, 600 }
+    if not prio then cool[SECOND] = { now, 600 } end -- else it would go on by itself
+    enable(tr); runUntil(now + 1); EQUIPS = {}
+  end
+  -- Time passes with a look every second, as the game's events bring.
+  local function look(seconds) for _ = 1, seconds do runUntil(now + 1); Trinkets.Rotate() end end
+  for _, prio in ipairs({ true, false }) do
+    local mode = prio and " (priorities)" or " (list order)"
+    setup(prio, STEADY); Trinkets.Choose(13, LOW); look(30)
+    check(WORN[13] == LOW, "trinkets: your own pick is not swapped back" .. mode)
+    local status; local addLine = GameTooltip.AddLine
+    GameTooltip.AddLine = function(_, text) if text == ns.L.TRINKETS_WAIT_PICK then status = true end end
+    tr.Buttons[13]._scripts.OnEnter(tr.Buttons[13]); GameTooltip.AddLine = addLine
+    check(status, "trinkets: the slot's tooltip says it is your pick" .. mode)
+    MOUNTED = true; tr.db.mount13 = 11122; look(1); Trinkets.Rotate(); look(5)
+    local onMount = WORN[13]
+    MOUNTED = false; tr.db.mount13 = 0; Trinkets.Rotate(); look(10)
+    check(onMount == 11122 and WORN[13] == LOW, "trinkets: also after a ride" .. mode)
+    cool[USED] = nil; Trinkets.Rotate()
+    check(WORN[13] == USED, "trinkets: one that gets ready later takes your pick's place" .. mode)
+
+    setup(prio, STEADY); COMBAT = true; Trinkets.Choose(13, LOW); COMBAT = false; Trinkets.Rotate(); look(30)
+    check(WORN[13] == LOW, "trinkets: a pick queued in combat stays too" .. mode)
+    setup(prio, STEADY); equipItem(LOW, 13); Trinkets.Rotate(); look(30)
+    check(WORN[13] == LOW, "trinkets: and one put on in the character window" .. mode)
+
+    setup(prio, STEADY); cool[SECOND] = nil; Trinkets.Choose(13, SECOND); look(1); cool[USED] = nil; look(30)
+    check(WORN[13] == SECOND, "trinkets: a picked Use trinket stays until used" .. mode)
+    cool[SECOND], cool[USED] = { now, 600 }, { now, 900 }; look(200) -- longer than an effect is guessed at
+    check(WORN[13] == STEADY, "trinkets: and gives way once used" .. mode)
+    Trinkets.Choose(13, SECOND); look(30)
+    check(WORN[13] == SECOND, "trinkets: one picked while it cools down stays" .. mode)
+
+    setup(prio, STEADY); Trinkets.Choose(13, LOW); look(5)
+    Trinkets.OpenMenu(13); ALT = true
+    for _, e in ipairs(Trinkets.Entries) do if e._shown and e.itemID == USED then e._scripts.OnClick(e) end end
+    ALT = false; look(3)
+    check(WORN[13] == STEADY, "trinkets: changing the list lets the rotation go on" .. mode)
+
+    -- A trinket for the other slot that is worn here: what it leaves behind here is no pick.
+    setup(prio, STEADY); WORN[14] = LOW; WORN[13] = STEADY; Trinkets.AsWorn(); look(1)
+    Trinkets.Choose(14, STEADY); look(5); cool[SECOND] = nil; Trinkets.Rotate()
+    check(WORN[14] == STEADY and WORN[13] == SECOND, "trinkets: what a pick for the other slot sends over is no pick" .. mode)
+
+    -- Put on with 25 s left; the 30 s equip cooldown starts a little after our clock's now.
+    setup(prio, STEADY); tr.db.list13 = { USED, LOW }; WORN[13] = LOW; TBAG = { USED }; Trinkets.AsWorn()
+    cool[USED] = { now - 575, 600 }; EQUIPS = {}
+    C_Item.EquipItemByName = function(id, slot) equipItem(id, slot); if id == USED then cool[id] = { now + 0.5, 30 } end end
+    for _ = 1, 20 do Trinkets.Rotate(); now = now + 0.1 end
+    look(5); C_Item.EquipItemByName = equipItem
+    check(WORN[13] == USED and #EQUIPS == 1, "trinkets: one just put on is not taken for used (" .. #EQUIPS .. " swaps)" .. mode)
+  end
+  C_Item.GetItemCooldown = cooldown
 end
 disable(tr)
 

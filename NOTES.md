@@ -24,6 +24,20 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-26: Trinkets: your own pick stays; no swapping back and forth
+
+- Reported: priority and rotation swaps seem wrong, no exact symptom. Two faults, both reproduced offline with
+  a list of one Use trinket cooling down, one ready and two without a Use.
+- A listed trinket the player put on was swapped back at the next look when a better one was ready, and one
+  without a Use always is. In priority mode this also hit a ready Use trinket. Now a pick (menu, queued or
+  character window) stays until used, or until a listed trinket that was not ready at the pick gets ready and
+  outranks it. Changing the slot's list or priorities, turning Rotation or priorities on or off, or a /reload
+  ends that. The slot's tooltip says so.
+- A cooldown that starts a moment ahead of the client's clock read as more than 30 s, so a trinket just put on
+  passed for used and was swapped off again, over and over. `remaining` never exceeds the cooldown's length now.
+- Checks for both, in both modes, fail on the code before. Not verified in game: that the clock slips like
+  this on Forever, and that the report is gone.
+
 ### 2026-12-25: The log names the addon behind a stall
 
 - Reported: stutters after login, on accepting quests and on looting. The Troubleshooting Log (warlock, 954 s)

@@ -13,6 +13,9 @@
 --     ready, since equipping starts a 30 s cooldown anyway. A list trinket without a Use is always
 --     ready, so a stat trinket fills in while the others cool down;
 --   * the worn trinket is on the list and has no Use: a ready one above it takes its place;
+--   * one the player put on (from the menu or the character window) stays until it is used, or until a
+--     trinket that wasn't ready when it was picked gets ready; what was ready then was passed over.
+--     Changing the slot's list or priorities, turning a rotation option, or a /reload ends that;
 --   * anything else stays: a ready Use trinket until it is used, a trinket put on by hand that is not
 --     on the list and has no Use until the player swaps it.
 -- Optional priority mode groups listed trinkets into five per-slot priorities (1 is highest).
@@ -167,7 +170,9 @@ local function remaining(id)
     local start, duration = C_Item.GetItemCooldown(id)
     if not (Kit.IsNumber(start) and Kit.IsNumber(duration)) then return nil end
     if start <= 0 or duration <= 0 then return 0 end
-    return math.max(0, start + duration - GetTime())
+    -- Never more than the whole cooldown: one that starts a moment ahead of our clock would make the
+    -- 30 s equip cooldown read as longer, and a trinket just put on as used.
+    return math.min(duration, math.max(0, start + duration - GetTime()))
 end
 
 -- A long cooldown's start is only a possible use: a shared cooldown can look the same, and a
@@ -441,9 +446,16 @@ local REFUSED_FOR = 60
 local rotating = {} -- slot -> { id =, at =, tries = } what the rotation asked for and hasn't seen there yet
 local refusedAt = {} -- item ID -> GetTime the rotation gave up on it
 
+-- The player's own picks: slot -> { id =, start = the cooldown it had then (0 = none), over = the
+-- listed trinkets that were ready then, which the rotation doesn't put on over it }.
+local picked = {}
+local lastWorn = {} -- slot -> the trinket last seen there
+local moved = {} -- slot -> the trinket a pick for the other slot sends there: not a pick itself
+
 -- `byPlayer`: the player's own pick (a click, or one queued from a click), not ours.
 local function equip(slot, id, byPlayer)
     sent[slot] = { id = id, at = GetTime() }
+    if worn(OTHER[slot]) == id then moved[OTHER[slot]] = worn(slot) end
     if byPlayer then rotating[slot] = nil end
     if byPlayer then wipe(ours[slot]) else ours[slot][id] = GetTime() end
     C_Item.EquipItemByName(id, slot)
@@ -452,6 +464,36 @@ end
 local function putByUs(slot, id)
     local at = ours[slot][id]
     return at ~= nil and GetTime() - at < OURS
+end
+
+-- Notes each trinket that shows in a slot and that this module didn't put there.
+local function notePicks()
+    for _, slot in ipairs(SLOTS) do
+        local id = worn(slot)
+        if id and id ~= lastWorn[slot] then
+            if lastWorn[slot] and not putByUs(slot, id) and moved[slot] ~= id then
+                local over = {}
+                for _, other in ipairs(listOf(slot)) do
+                    local left = remaining(other)
+                    if not left or left <= READY_WITHIN then over[other] = true end
+                end
+                picked[slot] = { id = id, start = possibleUse(id) or 0, over = over }
+            end
+            lastWorn[slot], moved[slot] = id, nil
+        end
+    end
+end
+
+-- The player's pick while it is worn and wasn't used since, or nil.
+local function heldPick(slot, current)
+    local pick = picked[slot]
+    if not pick or pick.id ~= current then return nil end
+    local usedAt = possibleUse(current)
+    if usedAt and math.abs(usedAt - pick.start) > 1 then
+        picked[slot] = nil
+        return nil
+    end
+    return pick
 end
 
 -- Whether a swap in `slot` is still on its way (the item locked, or the asked-for one not shown
@@ -488,25 +530,26 @@ local function pickPriority(slot, bags, taken)
     local list, current = listOf(slot), worn(slot)
     if #list == 0 then return nil end
     local pos = current and position(list, current)
+    local own = current and heldPick(slot, current)
     local limit
     if current then
         local use = hasUse(current)
         if use == nil then return nil end
         local left = use and remaining(current)
         if use and not left then return nil end
+        if own and use and left <= READY_WITHIN then return nil end -- the player's, until used
         if use then
             local reason, wait = trinketWait(current)
             if reason then return nil, wait end
         end
         local spent = use and left > READY_WITHIN
-        if not spent then
-            if not pos then return nil end -- a ready, hand-worn trinket is still the player's
-            limit = priorityOf(slot, current) -- only a strictly higher priority may replace it
-        end
+        if not spent and not pos then return nil end -- a ready, hand-worn trinket is still the player's
+        -- Only a strictly higher priority may replace it.
+        if pos and (own or not spent) then limit = priorityOf(slot, current) end
     end
     local best, bestPriority, wait
     for _, id in ipairs(list) do
-        if id ~= current and bags[id] and not taken[id] then
+        if id ~= current and bags[id] and not taken[id] and not (own and own.over[id]) then
             local priority = priorityOf(slot, id)
             if not limit or priority < limit then
                 local left = remaining(id)
@@ -527,6 +570,7 @@ local function pick(slot, bags, taken)
     if #list == 0 then return nil end
     local wornID = worn(slot)
     local pos = wornID and position(list, wornID)
+    local own = wornID and heldPick(slot, wornID)
     local limit -- only trinkets above this place on the list
     if wornID then
         local use = hasUse(wornID)
@@ -535,7 +579,7 @@ local function pick(slot, bags, taken)
         if use and left and left > READY_WITHIN then
             local reason, wait = trinketWait(wornID)
             if reason then return nil, wait end
-            limit = nil -- spent: anything on the list
+            limit = own and pos -- spent: anything on the list, unless the player picked it that way
         elseif pos and not use then
             limit = pos -- a filler: gives way to a ready one above it
         else
@@ -545,7 +589,7 @@ local function pick(slot, bags, taken)
     local wait
     for i, id in ipairs(list) do
         if limit and i >= limit then break end
-        if id ~= wornID and bags[id] and not taken[id] then
+        if id ~= wornID and bags[id] and not taken[id] and not (own and own.over[id]) then
             local left = remaining(id)
             if left and left <= READY_WITHIN then return id end
             if left then wait = math.min(wait or math.huge, left - READY_WITHIN) end
@@ -653,6 +697,7 @@ local function askFor(slot, id)
     end
     ask.tries, ask.at = ask.tries + 1, GetTime()
     rotating[slot] = ask
+    picked[slot] = nil
     equip(slot, id)
     checkAgain(SETTLE + 0.1) -- there by then, or asked for again
     return true
@@ -660,6 +705,7 @@ end
 
 local function rotate()
     sayLanded()
+    notePicks()
     if busy() then
         -- Combat ends with PLAYER_REGEN_ENABLED; the cursor, targeting and death end with nothing we
         -- hear, so look again in a moment.
@@ -685,6 +731,7 @@ local function rotate()
             end
         end
     end
+    notePicks() -- a queued one that is there at once
     if holdingTorch() then return end
 
     -- What the player has, worn or carried, for the places.
@@ -787,6 +834,7 @@ local function rotationStatus(slot)
     end
     local id = worn(slot)
     if not id then return nil end
+    if heldPick(slot, id) then return L.TRINKETS_WAIT_PICK end
     local use = hasUse(id)
     if use == nil then return L.TRINKETS_WAIT_UNKNOWN end
     if not use then return nil end
@@ -916,6 +964,7 @@ end
 local function toggleList(slot, id)
     local list = listOf(slot)
     local pos = position(list, id)
+    picked[slot] = nil
     if pos then
         table.remove(list, pos)
         prioritiesOf(slot)[id] = nil
@@ -934,6 +983,7 @@ local function cyclePriority(slot, id)
     if not position(listOf(slot), id) then return end
     local value = priorityOf(slot, id) % MAX_PRIORITY + 1
     prioritiesOf(slot)[id] = value
+    picked[slot] = nil
     module:Print(L.TRINKETS_PRIORITY_SET:format(Kit.ItemText(id), value, L.TRINKETS_SLOT:format(slot - 12)))
 end
 
@@ -1113,6 +1163,8 @@ ns.Test.Trinkets = {
     Pick = pick,
     Rotate = rotate,
     Choose = choose,
+    -- What is worn now counts as found there, not as put on by the player.
+    AsWorn = function() wipe(picked); wipe(lastWorn) end,
     OpenMenu = function(slot) if buttons[slot] then openMenu(buttons[slot], true) end end,
     Entries = entries,
 }
@@ -1168,6 +1220,9 @@ module.OnDisable = function()
     wipe(queued)
     wipe(sent)
     wipe(rotating)
+    wipe(picked)
+    wipe(lastWorn)
+    wipe(moved)
     wipe(refusedAt)
     wipe(ours[13])
     wipe(ours[14])
@@ -1185,5 +1240,6 @@ end
 
 module.OnOptionChanged = function(_, key)
     if key == "hover" then closeMenu() end
+    if key == "rotation" or key == "priorityMode" then wipe(picked) end
     if key ~= "hover" and key ~= "chat" then tickSoon() end
 end
