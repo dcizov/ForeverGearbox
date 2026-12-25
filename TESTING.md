@@ -35,8 +35,8 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   Bag's menu: the button is back on the minimap after the fight. Drag a button in the drawer editor:
   red text says no. No Lua error or blocked action.
 - [ ] **A0d DoT stripes.** Restart the game first (new texture file). DoT a mob: the end of its health, on the plate
-  and the target frame, has dark stripes over the bar's own color, a little brighter, and a white line where they
-  start; with Threat Colors the threat color stays easy to tell in the striped part. The stripes stand still while that part shrinks. With several mobs around, DoT one and move the camera and yourself:
+  and the target frame, has thin white stripes over the bar's own color, a little darker, and a white line where they
+  start, also easy to see at night beside a half-empty bar's dark end; with Threat Colors the threat color stays easy to tell in the striped part. The stripes stand still while that part shrinks. With several mobs around, DoT one and move the camera and yourself:
   the name on its plate stays as bright and sharp over the stripes as beside them, letters not doubled or shifted, and the stripes fade out before the border at the bottom, in the
   corners and at both ends, and never cover the yellow or the bronze border, on the target's
   larger plate and with full health too, also

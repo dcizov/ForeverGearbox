@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Writes DoT Kill Prediction's two textures (white, tinted in game):
 
-Textures/DotStripes.tga: diagonal stripes. A 16 x 16 tile, half stripe and half gap, that repeats without
-a seam both ways.
+Textures/DotStripes.tga: diagonal stripes. A 16 x 16 tile of two stripes, each 3 pixels and a gap of 5, that
+repeats without a seam both ways.
 Textures/DotShape.tga: the mask that cuts them to a nameplate's health bar, whose own texture has cut
 corners and a rim that darkens over five pixels. Stretched over the bar as that texture is.
 
@@ -12,6 +12,7 @@ restart.
 import struct
 
 TILE = 16
+PERIOD, STRIPE = 8, 3  # pixels along a row; PERIOD has to divide TILE
 SAMPLES = 8  # per axis and pixel: smooth edges
 SHAPE = (256, 32)
 BAR = (248, 20)  # the health bar texture's own pixels, which the rim is measured in
@@ -24,8 +25,8 @@ def stripe(x, y):
     inside = 0
     for i in range(SAMPLES):
         for j in range(SAMPLES):
-            along = (x + (i + 0.5) / SAMPLES + y + (j + 0.5) / SAMPLES) % TILE
-            inside += along < TILE / 2
+            along = (x + (i + 0.5) / SAMPLES + y + (j + 0.5) / SAMPLES) % PERIOD
+            inside += along < STRIPE
     return inside / SAMPLES ** 2
 
 

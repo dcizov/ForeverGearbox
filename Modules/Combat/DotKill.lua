@@ -30,8 +30,8 @@
 -- Mind Flay) count while you channel them: their total over the channel's own start and end
 -- (UnitChannelInfo: haste and pushback included), ended by UNIT_SPELLCAST_CHANNEL_STOP.
 --
--- Look: dark stripes (Textures/DotStripes.tga) over that part of the health, a little
--- brighter, and a white line where the DoT damage starts. A mask cuts all of it to the bar's shape, as Blizzard's own overlays are:
+-- Look: thin white stripes (Textures/DotStripes.tga) over that part of the health, a little
+-- darker, and a white line where the DoT damage starts. A mask cuts all of it to the bar's shape, as Blizzard's own overlays are:
 -- on the target frame Blizzard's mask atlas, on a nameplate, which has none, ours (DotShape.tga: the cut
 -- corners and dark rim of the health texture). Both files: tools/gen_dot_stripes.py.
 -- No color of its own: the bar's says the threat (Threat Colors), and stays readable.
@@ -93,8 +93,8 @@ local TICK_FORM = { [18265] = 3, [18879] = 3, [18880] = 3, [18881] = 3, -- Sipho
     [403677] = 1, [403685] = 1, [403686] = 1, [403687] = 1, [403688] = 1, [403689] = 1 }
 local SKULL_FRAME, SKULL_PLATE = 26, 22
 -- White and black over the health, so the bar keeps its color.
-local GAP = { 1, 1, 1, 0.1 } -- between the stripes; brighter, one threat blue passes for the other
-local STRIPE = { 0, 0, 0, 0.75 }
+local GAP = { 0, 0, 0, 0.25 } -- between the stripes; darker, one threat color passes for another
+local STRIPE = { 1, 1, 1, 0.7 } -- light: dark ones were lost beside the dark, empty end of the bar
 local LINE = { 1, 1, 1, 0.95 }
 local STRIPES = "Interface\\AddOns\\ForeverGearbox\\Textures\\DotStripes"
 local SHAPE = "Interface\\AddOns\\ForeverGearbox\\Textures\\DotShape"

@@ -24,6 +24,14 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-26: DoT Kill Prediction's stripes light instead of dark
+
+- Seen in game: hard to see on a dark background. Black stripes were lost beside the dark, empty end of the
+  bar, and when the DoTs take only a little health not even one whole stripe fitted.
+- Now thin white stripes, twice as many, on the bar's own color a little darkened. Chosen from four
+  previews on every threat color. They stand out least on the light gray of tapped mobs. A check compares them
+  with an empty bar's color. Not verified in game.
+
 ### 2026-12-26: Trinkets: your own pick stays; no swapping back and forth
 
 - Reported: priority and rotation swaps seem wrong, no exact symptom. Two faults, both reproduced offline with

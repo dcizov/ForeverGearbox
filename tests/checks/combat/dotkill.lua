@@ -144,17 +144,19 @@ do
     end
   end
   threat.db.palette, threat.db.colors = palette, own
-  local closest, told = math.huge, true
+  local empty = { 0.05, 0.04, 0.11 } -- a bar's missing health at night, read off a screenshot
+  local closest, seen, told = math.huge, math.huge, true
   for _, bar in ipairs(colors) do
-    local bright, dark = {}, {}
+    local between, on = {}, {}
     for i = 1, 3 do
-      bright[i] = gap[4] * gap[i] + (1 - gap[4]) * bar[i]
-      dark[i] = stripe[4] * stripe[i] + (1 - stripe[4]) * bright[i]
+      between[i] = gap[4] * gap[i] + (1 - gap[4]) * bar[i]
+      on[i] = stripe[4] * stripe[i] + (1 - stripe[4]) * between[i]
     end
-    closest = math.min(closest, apart(dark, bright))
-    for _, other in ipairs(colors) do told = told and apart(bright, bar) <= apart(bright, other) end
+    closest, seen = math.min(closest, apart(on, between)), math.min(seen, apart(on, empty))
+    for _, other in ipairs(colors) do told = told and apart(between, bar) <= apart(between, other) end
   end
-  check(#colors == 18 and closest > 40, "dotkill: the stripes stand out on every threat color (" .. math.floor(closest) .. ")")
+  check(#colors == 18 and closest > 20, "dotkill: the stripes stand out on every threat color (" .. math.floor(closest) .. ")")
+  check(seen > 60, "dotkill: and beside the bar's dark, empty end (" .. math.floor(seen) .. ")")
   check(told, "dotkill: and leave it readable")
 end
 -- On a nameplate: at the bar's level whatever the game does to it, below the name and border.
