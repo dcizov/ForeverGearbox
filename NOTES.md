@@ -24,6 +24,16 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-26: DoT Kill Prediction's stripes solid, with an outline
+
+- Asked for: easier to spot. Stripes are solid white now, and a thin white outline goes round the part, thicker
+  where the DoT damage starts, so a small part shows too and is closed off from the bar's empty end. The bar
+  keeps its color: no color per DoT, and nothing moves.
+- Nameplate: the part lies two of the plate's units inside the bar instead of one, so the outline's corners fit
+  in the bar's cut corners. The outline isn't masked there; our mask's dark rim would fade it to half.
+  Target frame: Blizzard's mask cuts it. Widths are whole physical pixels on both.
+- Previewed on a real screenshot of the plate, on five threat colors; not verified in game (`TESTING.md` A0d).
+
 ### 2026-12-26: DoT Kill Prediction's stripes light instead of dark
 
 - Seen in game: hard to see on a dark background. Black stripes were lost beside the dark, empty end of the

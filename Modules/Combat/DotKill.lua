@@ -31,9 +31,10 @@
 -- (UnitChannelInfo: haste and pushback included), ended by UNIT_SPELLCAST_CHANNEL_STOP.
 --
 -- Look: thin white stripes (Textures/DotStripes.tga) over that part of the health, a little
--- darker, and a white line where the DoT damage starts. A mask cuts all of it to the bar's shape, as Blizzard's own overlays are:
+-- darker, in a thin white outline that is thicker where the DoT damage starts. A mask cuts all of it to the bar's shape, as Blizzard's own overlays are:
 -- on the target frame Blizzard's mask atlas, on a nameplate, which has none, ours (DotShape.tga: the cut
 -- corners and dark rim of the health texture). Both files: tools/gen_dot_stripes.py.
+-- The outline on a nameplate is not masked (the dark rim would swallow it) but lies further inside.
 -- No color of its own: the bar's says the threat (Threat Colors), and stays readable.
 -- The skull is left of the target frame's bar, above the right end of a nameplate's
 -- (clear of quest and raid icons left of it), SKULL_FRAME / SKULL_PLATE px times the size option.
@@ -94,12 +95,13 @@ local TICK_FORM = { [18265] = 3, [18879] = 3, [18880] = 3, [18881] = 3, -- Sipho
 local SKULL_FRAME, SKULL_PLATE = 26, 22
 -- White and black over the health, so the bar keeps its color.
 local GAP = { 0, 0, 0, 0.25 } -- between the stripes; darker, one threat color passes for another
-local STRIPE = { 1, 1, 1, 0.7 } -- light: dark ones were lost beside the dark, empty end of the bar
-local LINE = { 1, 1, 1, 0.95 }
+local STRIPE = { 1, 1, 1, 1 } -- light: dark ones were lost beside the dark, empty end of the bar
+local LINE = { 1, 1, 1, 1 } -- the outline
 local STRIPES = "Interface\\AddOns\\ForeverGearbox\\Textures\\DotStripes"
 local SHAPE = "Interface\\AddOns\\ForeverGearbox\\Textures\\DotShape"
 local OUTSIDE = "CLAMPTOBLACKADDITIVE" -- a mask's wrap mode: nothing shows beyond it
-local LINE_WIDTH = 2
+local LINE_WIDTH = 2 -- where the damage starts; the other sides 1, in whole pixels
+local PLATE_INSET = 2 -- from a nameplate bar's edge: there the outline's corners fit in the bar's cut ones
 local FILL = "Interface\\Buttons\\WHITE8X8"
 local sentGUID, sentName -- the last cast UNIT_SPELLCAST_SENT named, and its target name
 
@@ -403,14 +405,15 @@ local function newDisplay()
     d.stripes:SetHorizTile(true)
     d.stripes:SetVertTile(true)
     d.stripes:SetVertexColor(STRIPE[1], STRIPE[2], STRIPE[3], STRIPE[4])
-    d.line = d.stripeFrame:CreateTexture(nil, "ARTWORK", nil, 1)
-    d.line:SetColorTexture(LINE[1], LINE[2], LINE[3], LINE[4])
-    d.line:SetWidth(LINE_WIDTH)
+    d.outline = {} -- start, finish, top, bottom
+    for i = 1, 4 do
+        d.outline[i] = d.stripeFrame:CreateTexture(nil, "ARTWORK", nil, 1)
+        d.outline[i]:SetColorTexture(LINE[1], LINE[2], LINE[3], LINE[4])
+    end
     d.mask = d.shade:CreateMaskTexture()
     d.mask:SetTexture(SHAPE, OUTSIDE, OUTSIDE)
     d.shade:GetStatusBarTexture():AddMaskTexture(d.mask)
     d.stripes:AddMaskTexture(d.mask)
-    d.line:AddMaskTexture(d.mask)
     d.textClip = CreateFrame("Frame", nil, d.holder) -- the bar's texts again, only where the stripes are
     d.textClip:SetClipsChildren(true)
     d.textFrame = CreateFrame("Frame", nil, d.textClip)
@@ -475,28 +478,31 @@ local function attachTexts(d, plate, healthBar)
     end
 end
 
--- Lays the part over the health bar's fill. On a nameplate a little inside it (one unit of the plate, in
--- whole pixels, at least one): at the fill's own size it came out a pixel taller at the top and bottom,
--- over the inner lines of Blizzard's border. Placed again only when a scale changed.
+-- Lays the part over the health bar's fill and sizes its outline, in units of that bar rounded to whole
+-- pixels (at least one). On a nameplate the part lies a little inside: at the fill's own size it came out a
+-- pixel taller at the top and bottom, over the inner lines of Blizzard's border. Placed again only when a
+-- scale changed.
 local function placeShade(d)
-    local inset = 0
-    if d.onPlate then
-        local theirs, ours = d.bar:GetEffectiveScale(), d.shade:GetEffectiveScale()
-        if not (Kit.IsNumber(ours) and ours > 0) then ours = 1 end
-        if not (Kit.IsNumber(theirs) and theirs > 0) then theirs = ours end
-        local _, height = GetPhysicalScreenSize()
-        local perPixel = 768 / height -- the UI is 768 units high at scale 1
-        inset = math.max(1, math.floor(theirs / perPixel + 0.5)) * perPixel / ours
-    end
-    if d.inset == inset then return end
-    d.inset = inset
+    local theirs, ours = d.bar:GetEffectiveScale(), d.shade:GetEffectiveScale()
+    if not (Kit.IsNumber(ours) and ours > 0) then ours = 1 end
+    if not (Kit.IsNumber(theirs) and theirs > 0) then theirs = ours end
+    local _, height = GetPhysicalScreenSize()
+    local perPixel = 768 / height -- the UI is 768 units high at scale 1
+    local unit = math.max(1, math.floor(theirs / perPixel + 0.5)) * perPixel / ours
+    if d.unit == unit then return end
+    d.unit = unit
+    d.outline[1]:SetWidth(LINE_WIDTH * unit)
+    d.outline[2]:SetWidth(unit)
+    d.outline[3]:SetHeight(unit)
+    d.outline[4]:SetHeight(unit)
+    local inset = d.onPlate and PLATE_INSET * unit or 0
     d.shade:ClearAllPoints()
     d.shade:SetPoint("TOPLEFT", d.fill, "TOPLEFT", inset, -inset)
     d.shade:SetPoint("BOTTOMRIGHT", d.fill, "BOTTOMRIGHT", -inset, inset)
     if d.onPlate then -- the shape of the whole bar, which its fill is a part of
         d.mask:ClearAllPoints()
-        d.mask:SetPoint("TOPLEFT", d.bar, "TOPLEFT", inset, -inset)
-        d.mask:SetPoint("BOTTOMRIGHT", d.bar, "BOTTOMRIGHT", -inset, inset)
+        d.mask:SetPoint("TOPLEFT", d.bar, "TOPLEFT", unit, -unit)
+        d.mask:SetPoint("BOTTOMRIGHT", d.bar, "BOTTOMRIGHT", -unit, unit)
     end
 end
 
@@ -549,7 +555,7 @@ local function attach(d, healthBar, size, plate, mask)
     local fill = healthBar:GetStatusBarTexture()
     d.holder:ClearAllPoints()
     d.holder:SetAllPoints(healthBar)
-    d.fill, d.onPlate, d.inset = fill, plate ~= nil, nil -- placed by show, which follows the plate's scale
+    d.fill, d.onPlate, d.unit = fill, plate ~= nil, nil -- placed by show, which follows the plate's scale
     -- A bar that drains toward the other side has its health's end at the fill's other edge. The game may
     -- hide which side (seen on nameplates, though undocumented): then the usual one.
     local reversed = healthBar.GetReverseFill and healthBar:GetReverseFill()
@@ -560,16 +566,22 @@ local function attach(d, healthBar, size, plate, mask)
         d.mask:SetTexture(SHAPE, OUTSIDE, OUTSIDE)
         d.mask:ClearAllPoints()
         d.mask:SetAllPoints(healthBar)
+        if not d.outlineMasked then
+            d.outlineMasked = true
+            for _, side in ipairs(d.outline) do side:AddMaskTexture(d.mask) end
+        end
     end
     local tint = d.shade:GetStatusBarTexture()
     d.stripeFrame:ClearAllPoints()
     d.stripeFrame:SetAllPoints(tint)
     d.stripes:ClearAllPoints()
     d.stripes:SetAllPoints(healthBar)
-    d.line:ClearAllPoints()
-    local side = reversed and "RIGHT" or "LEFT"
-    d.line:SetPoint("TOP" .. side, tint, "TOP" .. side)
-    d.line:SetPoint("BOTTOM" .. side, tint, "BOTTOM" .. side)
+    local start, finish = reversed and "RIGHT" or "LEFT", reversed and "LEFT" or "RIGHT"
+    for i, ends in ipairs({ { "TOP" .. start, "BOTTOM" .. start }, { "TOP" .. finish, "BOTTOM" .. finish },
+        { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" } }) do
+        d.outline[i]:ClearAllPoints()
+        for _, point in ipairs(ends) do d.outline[i]:SetPoint(point, tint, point) end
+    end
     attachTexts(d, plate, healthBar)
     size = math.floor(size * module.db.skullSize / 100 + 0.5)
     d.window:SetSize(size, size)

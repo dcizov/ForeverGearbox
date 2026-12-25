@@ -100,12 +100,23 @@ check(math.abs(DK.Left() - 60) < 1e-6, "dotkill: one sent to the target is")
 UnitName = oldName
 check(d.shade._level == healthBar._level and d.holder._level == healthBar._level,
   "dotkill: the tint at the health bar's own level, under its border and name")
-check(d.shade._reverse == true and d.shade._sbt == "Interface\\Buttons\\WHITE8X8" and d.line._w == 2,
-  "dotkill: that health marked, with a line where the damage starts")
-check(d.line._solid[1] == 1 and d.line._solid[2] == 1 and d.line._solid[3] == 1, "dotkill: the line is white")
+check(d.shade._reverse == true and d.shade._sbt == "Interface\\Buttons\\WHITE8X8", "dotkill: that health marked")
+do
+  local start, finish, top, bottom = unpack(d.outline)
+  local px = 768 / 1440 -- a physical pixel; the bar's unit is two here
+  check(math.abs(start._w - 4 * px) < 1e-6 and math.abs(finish._w - 2 * px) < 1e-6 and top._h == finish._w and bottom._h == finish._w,
+    "dotkill: a thin outline in whole pixels, thicker where the damage starts")
+  local tint, solid = d.shade:GetStatusBarTexture(), d.stripes._vertex[4] == 1
+  for i, side in ipairs(d.outline) do
+    solid = solid and side._solid[1] == 1 and side._solid[2] == 1 and side._solid[3] == 1 and side._solid[4] == 1
+      and side._point[2] == tint and side._point[1] == side._point[3]
+      and side._point[1] == ({ "BOTTOMLEFT", "BOTTOMRIGHT", "TOPRIGHT", "BOTTOMRIGHT" })[i] and side._mask == d.mask
+  end
+  check(solid, "dotkill: stripes and outline solid white, the outline on all four sides, in the target frame's shape")
+end
 -- All of it is cut to the bar's shape: on the target frame by Blizzard's own mask, which small mobs change.
-check(d.shade:GetStatusBarTexture()._mask == d.mask and d.stripes._mask == d.mask and d.line._mask == d.mask,
-  "dotkill: stripes, gaps and line all cut to the bar's shape")
+check(d.shade:GetStatusBarTexture()._mask == d.mask and d.stripes._mask == d.mask,
+  "dotkill: stripes and gaps cut to the bar's shape")
 check(d.mask._atlas == "Health-Mask" and d.mask._allPoints == targetMask, "dotkill: the target frame's own shape")
 targetMask._atlas = "MinusMob-Mask"; fire("UNIT_AURA", "target")
 check(d.mask._atlas == "MinusMob-Mask", "dotkill: and a small mob's")
@@ -155,8 +166,8 @@ do
     closest, seen = math.min(closest, apart(on, between)), math.min(seen, apart(on, empty))
     for _, other in ipairs(colors) do told = told and apart(between, bar) <= apart(between, other) end
   end
-  check(#colors == 18 and closest > 20, "dotkill: the stripes stand out on every threat color (" .. math.floor(closest) .. ")")
-  check(seen > 60, "dotkill: and beside the bar's dark, empty end (" .. math.floor(seen) .. ")")
+  check(#colors == 18 and closest > 25, "dotkill: the stripes stand out on every threat color (" .. math.floor(closest) .. ")")
+  check(seen > 85, "dotkill: and beside the bar's dark, empty end (" .. math.floor(seen) .. ")")
   check(told, "dotkill: and leave it readable")
 end
 -- On a nameplate: at the bar's level whatever the game does to it, below the name and border.
@@ -178,12 +189,17 @@ do
   local tint = p.shade:GetStatusBarTexture()
   local function insetPixels() return p.shade._point[5] * 1440 / 768, p.shade._point[4] == -p.shade._point[5] end
   local pixels, even = insetPixels()
-  check(p.shade._point[2] == plateBar:GetStatusBarTexture() and math.abs(pixels - 2) < 1e-6 and even,
+  check(p.shade._point[2] == plateBar:GetStatusBarTexture() and math.abs(pixels - 4) < 1e-6 and even,
     "dotkill: a nameplate's tint keeps inside the border, by whole pixels")
   check(p.mask._texture:find("DotShape", 1, true) and not p.mask._atlas and p.mask._point[2] == plateBar
-    and p.mask._point[5] == p.shade._point[5], "dotkill: a nameplate's shape laid over its whole bar, as far inside")
+    and math.abs(p.mask._point[5] * 2 - p.shade._point[5]) < 1e-6, "dotkill: a nameplate's shape laid over its whole bar, a unit inside")
+  -- Two units in from the edges, the outline's corners lie in the bar's corners, cut with a radius of 5.
+  check(math.sqrt(2 * (5 - p.shade._point[5] * 1440 / 768 / 2) ^ 2) < 5, "dotkill: the outline's corners stay in the bar's cut corners")
+  local masked = false
+  for _, side in ipairs(p.outline) do masked = masked or side._mask ~= nil end
+  check(#p.outline == 4 and not masked, "dotkill: a nameplate's outline isn't faded by our mask")
   plateBar._effectiveScale = 0.3; fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
-  check(math.abs(insetPixels() - 1) < 1e-6, "dotkill: by a pixel at least on a small plate")
+  check(math.abs(insetPixels() - 2) < 1e-6 and math.abs(p.outline[2]._w * 1440 / 768 - 1) < 1e-6, "dotkill: by two pixels, outlined by one, at least on a small plate")
   plateBar._effectiveScale = nil
   check(d.shade._point[4] == 0 and d.shade._point[5] == 0, "dotkill: the target frame's tint covers its whole fill")
   -- The tint lies over the name: it's drawn again above the tint, and only there.
@@ -198,7 +214,7 @@ do
   issecretvalue = function(v) return v == hidden or (oldSecret and oldSecret(v)) or false end
   on = other; other.GetReverseFill = function() return hidden end
   fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
-  check(p.bar == other and p.shade._reverse == true and p.line._point[2] == p.shade:GetStatusBarTexture() and p.stripes._allPoints == other,
+  check(p.bar == other and p.shade._reverse == true and p.outline[1]._point[2] == p.shade:GetStatusBarTexture() and p.stripes._allPoints == other,
     "dotkill: a hidden drain direction counts as the usual one")
   on = plateBar; fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
   issecretvalue = function(v) return v == hidden or (oldSecret and oldSecret(v)) or false end
