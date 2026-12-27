@@ -9,8 +9,7 @@
 --
 -- Limits, compared with the game:
 --   - fire() delivers to every handler of an event; OnUnit's unit filter isn't applied.
---   - Item marks: WALKS[module] holds each set's test as fn(icon, link, place), setting icon._mark;
---     the bag and merchant hooks in Core/ItemMarks.lua aren't driven.
+--   - Item marks: WALKS[module] holds each set's test as fn(icon, link), setting icon._mark.
 --   - Edit Mode: EDITREG[module] = { frame, apply, sample }; no boxes are dragged.
 --   - Tooltips: TOOLTIPBY[module] is the function the module gave OnItemInfo; checks call it.
 
@@ -92,12 +91,12 @@ function wrapKit()
     return register(m, frame, label, apply, onChange)
   end
   local newMarks = Kit.NewItemMarks
-  Kit.NewItemMarks = function(m, test, look)
-    local fn = function(icon, link, where) icon._mark = test(link, where) and true or false end
+  Kit.NewItemMarks = function(m, test, texture)
+    local fn = function(icon, link) icon._mark = test(link) and true or false end
     WALKS[m.name] = WALKS[m.name] or {}
     table.insert(WALKS[m.name], fn)
     walkFn = fn
-    return newMarks(m, test, look)
+    return newMarks(m, test, texture)
   end
   local addInfo = Kit.ItemTooltip.AddInfo
   Kit.ItemTooltip.AddInfo = function(tooltip, label, text, ...)
@@ -134,4 +133,7 @@ end
 -- (Host drops its handlers, timers and Kit leftovers). fire() is an event as the game sends it.
 function enable(m) m.enabled = true; if m.OnEnable then m:OnEnable() end end
 function disable(m) ns.Test.Host.Stop(m) end
-function fire(e, ...) ns.Test.Host.Dispatch(e, ...) end
+function fire(e, ...)
+  local args, n = { ... }, select("#", ...)
+  entering(e, function() ns.Test.Host.Dispatch(e, unpack(args, 1, n)) end)
+end

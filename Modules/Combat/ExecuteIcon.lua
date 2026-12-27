@@ -132,7 +132,7 @@ local function findAbility()
 end
 
 local function comboPoints()
-    local points = GetComboPoints and GetComboPoints("player", "target")
+    local points = GetComboPoints("player", "target")
     return Kit.IsNumber(points) and points > 0 and points or 1
 end
 
@@ -181,9 +181,9 @@ end
 local function critFactor()
     local info, chance = ability.info, nil
     if info.melee then
-        chance = GetCritChance and GetCritChance()
+        chance = GetCritChance()
     else
-        chance = GetSpellCritChance and GetSpellCritChance(info.school or HOLY)
+        chance = GetSpellCritChance(info.school or HOLY)
     end
     chance = Kit.IsNumber(chance) and math.max(0, math.min(100, chance)) or 0
     return 1 + chance / 100 * ((info.melee and MELEE_CRIT or SPELL_CRIT) - 1)

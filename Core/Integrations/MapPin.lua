@@ -33,7 +33,6 @@ local _, ns = ...
 local MapPin = {}
 ns.MapPin = MapPin
 
-local ZONE = 3          -- Enum.UIMapType.Zone: finer maps (Dungeon 4, Micro 5, Orphan 6) move up to it
 local PUT_BACK = 1      -- seconds before a cleared pin is put back
 local AFTER_LOAD = 2    -- seconds after a loading screen before the pin is looked at
 local SAME = 0.0005     -- map units within which another pin counts as ours (rounding)
@@ -41,18 +40,13 @@ local SAME = 0.0005     -- map units within which another pin counts as ours (ro
 local kept         -- { mapID, x, y, name, putBack = times put back }
 local writing = false
 
-local function zoneType()
-    return Enum and Enum.UIMapType and Enum.UIMapType.Zone or ZONE
-end
-
 -- Moves a spot on a map finer than a zone (a building, a city's floor) to the zone map holding it,
 -- when the pin can go there. Returns mapID, x, y (unchanged when nothing better is found).
 function MapPin.ZoneSpot(mapID, x, y)
-    if not CreateVector2D then return mapID, x, y end
     local info = C_Map.GetMapInfo(mapID)
     local target = mapID
     for _ = 1, 5 do
-        if not info or type(info.mapType) ~= "number" or info.mapType <= zoneType() then break end
+        if not info or type(info.mapType) ~= "number" or info.mapType <= Enum.UIMapType.Zone then break end
         target = info.parentMapID
         info = target and C_Map.GetMapInfo(target)
     end
@@ -82,13 +76,7 @@ local function place(mapID, x, y, name)
     writing = true
     local set = false
     if C_Map.CanSetUserWaypointOnMap(mapID) then
-        local point
-        if UiMapPoint and UiMapPoint.CreateFromCoordinates then
-            point = UiMapPoint.CreateFromCoordinates(mapID, x, y)
-        else
-            point = { uiMapID = mapID, position = CreateVector2D(x, y) }
-        end
-        C_Map.SetUserWaypoint(point)
+        C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(mapID, x, y))
         track()
         set = true
     end
@@ -117,7 +105,7 @@ end
 
 -- Whether the game's pin now is ours: same map, same spot.
 local function isOurs()
-    if not (kept and C_Map.GetUserWaypoint) then return false end
+    if not kept then return false end
     local point = C_Map.GetUserWaypoint()
     local pos = point and point.position
     return point ~= nil and point.uiMapID == kept.mapID and pos ~= nil
@@ -166,19 +154,17 @@ local function onLoaded()
     end)
 end
 
-if CreateFrame then
-    local watcher = CreateFrame("Frame")
-    watcher:RegisterEvent("USER_WAYPOINT_UPDATED")
-    watcher:RegisterEvent("SUPER_TRACKING_CHANGED")
-    watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
-    watcher:SetScript("OnEvent", function(_, event)
-        if event == "USER_WAYPOINT_UPDATED" then
-            onPinChanged()
-        elseif event == "SUPER_TRACKING_CHANGED" then
-            if not writing then C_Timer.After(0, retrack) end
-        else
-            onLoaded()
-        end
-    end)
-    ns.Test.MapPinWatcher = watcher
-end
+local watcher = CreateFrame("Frame")
+watcher:RegisterEvent("USER_WAYPOINT_UPDATED")
+watcher:RegisterEvent("SUPER_TRACKING_CHANGED")
+watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
+watcher:SetScript("OnEvent", function(_, event)
+    if event == "USER_WAYPOINT_UPDATED" then
+        onPinChanged()
+    elseif event == "SUPER_TRACKING_CHANGED" then
+        if not writing then C_Timer.After(0, retrack) end
+    else
+        onLoaded()
+    end
+end)
+ns.Test.MapPinWatcher = watcher

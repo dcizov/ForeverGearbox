@@ -3,8 +3,11 @@
 -- opens a menu of the trinkets in the bags and the other slot's, and a click there equips it.
 -- The game refuses equipping in combat, and a swap during a cast would cancel it, so a trinket
 -- chosen then is queued (the slot shows checked, as an action waiting to go off does) and goes on
--- as soon as nothing is in the way. The bar is two bare action-bar-sized buttons; the menu is the
--- shared flyout (Core/Flyout.lua), opening upward from the slot as Blizzard's spell flyouts do.
+-- as soon as nothing is in the way.
+--
+-- This file decides: what is worn, listed and queued, what goes on and when, and the module's
+-- lifecycle. TrinketsBar.lua draws it: the bar, the menu, the keys' buttons and the ready pulse. They
+-- meet in ns.Trinkets; what this file asks of the bar is ns.Trinkets.Bar, which that file fills.
 --
 -- Rotation: an Alt-click in the menu adds the trinket to that slot's list (or takes it off); the
 -- list's order is its priority. Out of combat the module looks at each slot:
@@ -53,32 +56,22 @@
 -- on the cursor, or under the Night Watchman's Torch buff: changing gear puts the torch out. The
 -- player's own picks still go on then.
 --
--- Keys: Bindings.xml lists one per slot in the game's Keybindings. Each clicks a hidden secure button of
--- its own, which uses the slot on the press or the release as the player's action bars do (the bar's buttons
--- act on the mouse's release only). The key shows on the bar's button. Off, those buttons do nothing.
---
 -- Ready alert (option `ready`, with `readySound`): the bar's button pulses when a trinket that was used is
 -- ready again in its slot. Used = seen worn with a cooldown longer than the 30 s one equipping starts, so
 -- merely putting one on is no alert. One the rotation puts back for its last 30 s still counts; one that got
 -- ready in the bags does not. The game's Cooldown Manager can alert for worn trinkets too, on its own icons.
 --
--- The bar is placed in Edit Mode (Kit.EditMode moves a plain anchor; the secure bar follows out of
--- combat). Secure buttons: made, shown, hidden and moved only out of combat. The menu is plain
--- buttons, so it opens in combat too.
---
 -- Events: BAG_UPDATE_COOLDOWN, BAG_UPDATE_DELAYED, PLAYER_EQUIPMENT_CHANGED, UNIT_AURA, PLAYER_TOTEM_UPDATE, the
 -- player's UNIT_SPELLCAST_STOP / _SUCCEEDED / _CHANNEL_STOP, PLAYER_REGEN_ENABLED,
 -- PLAYER_REGEN_DISABLED, PLAYER_MOUNT_DISPLAY_CHANGED, ZONE_CHANGED_NEW_AREA, PLAYER_ENTERING_WORLD, PLAYER_ALIVE,
 -- PLAYER_UNGHOST, coalesced to 0.2 s; EQUIP_BIND_CONFIRM and its TRADEABLE and REFUNDABLE kin; a timer for when the next trinket gets ready, and a look again
--- after 1 s while something out of combat is in the way; GLOBAL_MOUSE_DOWN and Escape
--- (CloseSpecialWindows, hooked) close the menu; UPDATE_BINDINGS for the keys shown on the bar.
+-- after 1 s while something out of combat is in the way.
 -- Settings: rotation, priorityMode, rotationDelay, useDelay, hover, mount, mountPvP, dawn, dawnSlot, ready,
 -- readySound, chat,
 -- x, y, scale; per character: list13, list14, priorities13, priorities14, mount13, mount14, saved.
 local _, ns = ...
 local L = ns.L
 local Kit = ns.Kit
-local Flyout = ns.Flyout
 
 local module = ns.Register("GearboxTrinkets", L.TRINKETS_DESC, {
     enabled = false,
@@ -140,9 +133,6 @@ local READY_WITHIN = 30 -- seconds: equipping starts a cooldown this long anyway
 local EFFECT_WINDOW = 180 -- bound guesses and unavailable data; exact spell auras still wait
 local EFFECT_GRACE = 1.5 -- a use's effect may appear after its cooldown starts
 local MAX_PRIORITY = 5
-local SIZE = Flyout.BUTTON -- the bar's buttons
-local BAR_GAP = 2 -- between them, the action bars' default padding
-local MENU = Flyout.BUTTON -- the menu's buttons, as big as the bar's
 
 -- Item IDs. Carrot on a Stick and The Desert Rose (Forever: mount speed in desert zones) as
 -- Forever's dungeon data lists them. All five are in the client's Item table
@@ -158,16 +148,10 @@ local PLAGUELANDS = { [1422] = true, [1423] = true } -- Western, Eastern (uiMapI
 -- Night Watchman's Torch buff (spell ID read in game). The torch does not replace a worn weapon.
 local TORCH_AURA = 1309410
 
-local bar, buttons = nil, {} -- slot -> secure button
-local keyButtons = {} -- slot -> the hidden secure button its key clicks
-local KEY_BUTTON = { [13] = "ForeverGearboxTrinketKey1", [14] = "ForeverGearboxTrinketKey2" } -- as in Bindings.xml
-
--- What the game's Keybindings page calls the section and the two keys: it reads these globals.
-_G.BINDING_HEADER_FOREVERGEARBOX = "ForeverGearbox"
-for i, slot in ipairs(SLOTS) do
-    _G["BINDING_NAME_CLICK " .. KEY_BUTTON[slot] .. ":LeftButton"] = L.TRINKETS_KEY:format(i)
-end
-local menu, entries = nil, {}
+local Trinkets = {}
+ns.Trinkets = Trinkets
+local Bar = {} -- filled by TrinketsBar.lua: Enable, Disable, Refresh, CloseMenu, Pulse, StopPulse
+Trinkets.Bar = Bar
 local queued = {} -- slot -> item ID chosen while it couldn't go on yet
 
 -- Reading the game ------------------------------------------------------------------------------
@@ -220,74 +204,72 @@ local function uncertainEffect(id, usedAt)
     if elapsed < EFFECT_WINDOW then return "unknown", math.min(1, EFFECT_WINDOW - elapsed) end
 end
 
--- Whether a used trinket's effect is still on: "effect" (and the seconds to wait, when known),
--- "unknown" when the game won't say, or nil.
-local function readEffect(id, usedAt)
-    local _, spellID, spellName = hasUse(id)
-    local age = usedAt and GetTime() - usedAt
-    local recent = age and age >= 0 and age < EFFECT_WINDOW
+-- Three looks for a used trinket's effect. Each answers "effect", "unknown" when the game won't say,
+-- or nil.
+
+-- The aura of the trinket's own spell.
+local function spellAura(spellID)
+    if not Kit.IsNumber(spellID) then return "unknown" end
+    local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, spellID)
+    if not ok or not Kit.IsReadable(aura) then return "unknown" end
+    return aura ~= nil and "effect" or nil
+end
+
+-- A buff with the spell's name or ID, or a short one of the player's own that began with the use.
+local function recentBuff(spellID, spellName, usedAt)
     local unknown = false
-    local auras = C_UnitAuras
-    local get = auras and auras.GetPlayerAuraBySpellID
-    if Kit.IsNumber(spellID) and get then
-        local ok, aura = pcall(get, spellID)
-        if not ok or not Kit.IsReadable(aura) then
-            unknown = true
-        elseif aura ~= nil then
-            return "effect"
-        end
-    else
-        unknown = true
-    end
-    if not recent then
-        return unknown and "unknown" or nil
-    end
-    if age < EFFECT_GRACE then return "effect", EFFECT_GRACE - age end
-
-    local getBuff = auras and auras.GetBuffDataByIndex
-    if getBuff then
-        for i = 1, 40 do
-            local ok, aura = pcall(getBuff, "player", i)
-            if not ok or not Kit.IsReadable(aura) then unknown = true; break end
-            if aura == nil then break end
-            if type(aura) ~= "table" then unknown = true; break end
-            local name, auraID, source, duration, expires = aura.name, aura.spellId, aura.sourceUnit, aura.duration, aura.expirationTime
-            if not (Kit.IsReadable(name) and Kit.IsReadable(auraID) and Kit.IsReadable(source)
-                and Kit.IsReadable(duration) and Kit.IsReadable(expires)) then
-                unknown = true
-            else
-                if Kit.IsText(spellName, true) and name == spellName or Kit.IsNumber(spellID) and auraID == spellID then
-                    return "effect", 1
-                end
-                if source == "player" and Kit.IsNumber(duration) and Kit.IsNumber(expires)
-                    and duration > 0 and duration <= 60 and math.abs(expires - duration - usedAt) <= 0.5 then
-                    return "effect", 1
-                end
-            end
-        end
-    else
-        unknown = true
-    end
-
-    if GetNumTotemSlots and GetTotemInfo then
-        local ok, count = pcall(GetNumTotemSlots)
-        if not ok or not Kit.IsNumber(count) then
+    for i = 1, 40 do
+        local ok, aura = pcall(C_UnitAuras.GetBuffDataByIndex, "player", i)
+        if not ok or not Kit.IsReadable(aura) then return "unknown" end
+        if aura == nil then break end
+        if type(aura) ~= "table" then return "unknown" end
+        local name, auraID, source, duration, expires = aura.name, aura.spellId, aura.sourceUnit, aura.duration, aura.expirationTime
+        if not (Kit.IsReadable(name) and Kit.IsReadable(auraID) and Kit.IsReadable(source)
+            and Kit.IsReadable(duration) and Kit.IsReadable(expires)) then
             unknown = true
         else
-            for i = 1, math.min(8, math.max(0, count)) do
-                local good, present, _, start, duration = pcall(GetTotemInfo, i)
-                if not good or not (Kit.IsReadable(present) and Kit.IsReadable(start) and Kit.IsReadable(duration)) then
-                    unknown = true
-                elseif present and Kit.IsNumber(start) and Kit.IsNumber(duration) and start > 0 and duration > 0
-                    and math.abs(start - usedAt) <= 3 and start + duration > GetTime() then
-                    return "effect", 1
-                end
+            if Kit.IsText(spellName, true) and name == spellName or Kit.IsNumber(spellID) and auraID == spellID then
+                return "effect"
+            end
+            if source == "player" and Kit.IsNumber(duration) and Kit.IsNumber(expires)
+                and duration > 0 and duration <= 60 and math.abs(expires - duration - usedAt) <= 0.5 then
+                return "effect"
             end
         end
-    else
-        unknown = true
     end
     return unknown and "unknown" or nil
+end
+
+-- A totem set down with the use.
+local function recentTotem(usedAt)
+    local unknown = false
+    for i = 1, GetNumTotemSlots() do
+        local present, _, start, duration = GetTotemInfo(i)
+        if not (Kit.IsReadable(present) and Kit.IsReadable(start) and Kit.IsReadable(duration)) then
+            unknown = true
+        elseif present and Kit.IsNumber(start) and Kit.IsNumber(duration) and start > 0 and duration > 0
+            and math.abs(start - usedAt) <= 3 and start + duration > GetTime() then
+            return "effect"
+        end
+    end
+    return unknown and "unknown" or nil
+end
+
+-- Whether a used trinket's effect is still on: "effect" (and the seconds to wait, when known),
+-- "unknown" when the game won't say, or nil. The spell's own aura always counts; the guesses by
+-- time only for a recent use.
+local function readEffect(id, usedAt)
+    local _, spellID, spellName = hasUse(id)
+    local aura = spellAura(spellID)
+    if aura == "effect" then return "effect" end
+    local age = usedAt and GetTime() - usedAt
+    if not (age and age >= 0 and age < EFFECT_WINDOW) then return aura end
+    if age < EFFECT_GRACE then return "effect", EFFECT_GRACE - age end
+    local buff = recentBuff(spellID, spellName, usedAt)
+    if buff == "effect" then return "effect", 1 end
+    local totem = recentTotem(usedAt)
+    if totem == "effect" then return "effect", 1 end
+    return aura or buff or totem
 end
 
 local function effectState(id, usedAt)
@@ -323,7 +305,7 @@ end
 -- the game would ask about before equipping.
 local function bagTrinkets()
     local list, set, asks = {}, {}, {}
-    for bag = 0, NUM_BAG_SLOTS or 4 do
+    for bag = 0, NUM_BAG_SLOTS do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local id = C_Container.GetContainerItemID(bag, slot)
             if id and isTrinket(id) then
@@ -339,10 +321,8 @@ local function bagTrinkets()
 end
 
 local function holdingTorch()
-    local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
-    if not get then return true end -- don't risk the torch if its buff can't be checked
-    local ok, aura = pcall(get, TORCH_AURA)
-    if not ok or not Kit.IsReadable(aura) then return true end
+    local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, TORCH_AURA)
+    if not ok or not Kit.IsReadable(aura) then return true end -- can't be checked: don't risk the torch
     return aura ~= nil
 end
 
@@ -355,7 +335,7 @@ end
 local function busy()
     return InCombatLockdown() or dead() or UnitCastingInfo("player") ~= nil
         or UnitChannelInfo("player") ~= nil or GetCursorInfo() ~= nil
-        or (SpellIsTargeting and SpellIsTargeting()) or false
+        or SpellIsTargeting() or false
 end
 
 local function listOf(slot)
@@ -372,7 +352,7 @@ local function priorityOf(slot, id)
     return value
 end
 
-local function position(list, id)
+local function indexOf(list, id)
     for i, v in ipairs(list) do
         if v == id then return i end
     end
@@ -408,7 +388,7 @@ local function mountTrinkets(have)
     return out
 end
 
-local function onMount()
+local function mountApplies()
     if not (module.db.mount and IsMounted()) or UnitOnTaxi("player") then return false end
     if not module.db.mountPvP then
         local _, kind = IsInInstance()
@@ -422,7 +402,7 @@ local function inDawnPlace()
     if where == "off" then return false end
     local _, _, _, _, _, _, _, instanceID = GetInstanceInfo()
     if DAWN_INSTANCES[instanceID] then return true end
-    if where == "plaguelands" and C_Map and C_Map.GetBestMapForUnit then
+    if where == "plaguelands" then
         return PLAGUELANDS[C_Map.GetBestMapForUnit("player")] == true
     end
     return false
@@ -439,7 +419,6 @@ end
 
 -- Swapping ----------------------------------------------------------------------------------------
 
-local refresh -- below: redraws the bar and an open menu
 local recheck = Kit.Timer(module) -- when the next trinket gets ready, or something stops being in the way
 local delayCheck = Kit.Timer(module) -- rotation's post-combat delay, independent of other checks
 local combatEndedAt -- GetTime when combat last ended while this module was enabled
@@ -544,7 +523,7 @@ local function choose(slot, id)
         queued[slot] = nil
         equip(slot, id, true)
     end
-    refresh()
+    Bar.Refresh()
 end
 
 -- What the rotation puts in `slot` now, or nil and the seconds until it might. Never one in
@@ -552,7 +531,7 @@ end
 local function pickPriority(slot, bags, taken)
     local list, current = listOf(slot), worn(slot)
     if #list == 0 then return nil end
-    local pos = current and position(list, current)
+    local pos = current and indexOf(list, current)
     local own = current and heldPick(slot, current)
     local limit
     if current then
@@ -592,7 +571,7 @@ local function pick(slot, bags, taken)
     local list = listOf(slot)
     if #list == 0 then return nil end
     local wornID = worn(slot)
-    local pos = wornID and position(list, wornID)
+    local pos = wornID and indexOf(list, wornID)
     local own = wornID and heldPick(slot, wornID)
     local limit -- only trinkets above this place on the list
     if wornID then
@@ -770,7 +749,7 @@ local function rotate()
     for _, id in pairs(mounts) do mountIDs[id] = true end
     mountIDs[CARROT], mountIDs[DESERT_ROSE] = true, true
 
-    local mounted = onMount()
+    local mounted = mountApplies()
     for _, slot in ipairs(SLOTS) do
         local id = mounted and mounts[slot]
         if id then
@@ -829,27 +808,8 @@ end
 
 -- The ready alert ---------------------------------------------------------------------------------
 
-local PULSE_FOR = 2.1 -- seconds: three of the template's 0.7 s pulses
 local used = {} -- item ID -> { ends = when its cooldown is over, worn = it was worn before that }
 local readyCheck = Kit.Timer(module) -- when the next used trinket is due
-local pulseEnd = { [13] = Kit.Timer(module), [14] = Kit.Timer(module) }
-
-local function stopPulse(slot)
-    pulseEnd[slot]:Cancel()
-    local button = buttons[slot]
-    if not button then return end
-    button.SpellHighlightAnim:Stop()
-    button.SpellHighlightTexture:Hide()
-end
-
-local function alertReady(slot)
-    local button = buttons[slot]
-    if not button then return end
-    button.SpellHighlightTexture:Show()
-    button.SpellHighlightAnim:Play()
-    pulseEnd[slot]:Start(PULSE_FOR, function() stopPulse(slot) end)
-    if module.db.readySound then PlaySound(SOUNDKIT.MAP_PING) end
-end
 
 -- Notes the worn trinkets that were used, and alerts for each that is ready again. Works in combat.
 local function watchReady()
@@ -872,7 +832,7 @@ local function watchReady()
                     used[id] = nil -- it got ready in the bags
                 elseif left == 0 and now >= use.ends then
                     used[id] = nil
-                    alertReady(slot)
+                    if Bar.Pulse(slot) and module.db.readySound then PlaySound(SOUNDKIT.MAP_PING) end
                 else
                     -- Its cooldown, or the 30 s one of putting it back on; unreadable: again in a second.
                     local wait = left and math.max(left, use.ends - now) or 1
@@ -890,7 +850,7 @@ end
 tick = function()
     rotate()
     watchReady()
-    refresh()
+    Bar.Refresh()
 end
 
 local tickSoon = Kit.Coalesce(module, 0.2, tick)
@@ -903,16 +863,16 @@ local function onQuestion()
     end
 end
 
--- The bar -----------------------------------------------------------------------------------------
+-- For the bar and the menu ------------------------------------------------------------------------
 
--- Status is computed for the hovered slot, not kept on the secure button. It explains a current
+-- Why the rotation leaves the slot alone, as a tooltip line, or nil. It explains a current
 -- hold, not a promise that another item is ready to swap in.
 local function rotationStatus(slot)
     if not module.db.rotation or #listOf(slot) == 0 then return nil end
     if InCombatLockdown() then return L.TRINKETS_WAIT_COMBAT end
     if busy() then return L.TRINKETS_WAIT_BUSY end
     if holdingTorch() then return L.TRINKETS_WAIT_TORCH end
-    if onMount() then return L.TRINKETS_WAIT_PLACE end
+    if mountApplies() then return L.TRINKETS_WAIT_PLACE end
     if combatEndedAt and GetTime() - combatEndedAt < module.db.rotationDelay then
         return L.TRINKETS_WAIT_COMBAT_DELAY
     end
@@ -931,145 +891,6 @@ local function rotationStatus(slot)
     if reason == "unknown" then return L.TRINKETS_WAIT_UNKNOWN end
 end
 
-local openMenu, closeMenu, markSlots -- below
-
--- Edit Mode moves `anchor`, a plain frame of the bar's size; the secure bar gets the same numbers
--- rather than an anchor to it: anchoring a secure frame to another makes that one protected, and
--- Edit Mode can't move protected frames. Out of combat only for the bar.
-local anchor
-
-local function place()
-    if not anchor then return end
-    local scale, x, y = module.db.scale / 100, module.db.x, module.db.y
-    anchor:SetScale(scale)
-    Kit.EditMode.Place(anchor, x, y)
-    Kit.AfterCombat(function()
-        if not bar then return end
-        bar:SetScale(scale)
-        bar:ClearAllPoints()
-        bar:SetPoint("CENTER", UIParent, "CENTER", x / scale, y / scale)
-    end)
-end
-
--- While Edit Mode is open the bar follows its box as it is dragged: Edit Mode moves only the anchor
--- and reports the spot when the drag ends. Both have the same scale, so the anchor's center is
--- the bar's center in the bar's own units. Edit Mode never opens in combat.
-local followAt
-
-local function follow()
-    local x, y = anchor:GetCenter()
-    if not x or (followAt and followAt[1] == x and followAt[2] == y) or InCombatLockdown() then return end
-    followAt = { x, y }
-    bar:ClearAllPoints()
-    bar:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
-end
-
-local function onEditMode(active)
-    followAt = nil
-    anchor:SetScript("OnUpdate", active and follow or nil)
-    if not active then place() end
-end
-
-local function setCooldown(cooldown, id)
-    if not cooldown then return end
-    local start, duration, enable = 0, 0, true
-    if id then start, duration, enable = C_Item.GetItemCooldown(id) end
-    if Kit.IsNumber(start) and Kit.IsNumber(duration) and enable and start > 0 and duration > 0 then
-        cooldown:SetCooldown(start, duration)
-    else
-        cooldown:Clear()
-    end
-end
-
--- The keys of both slots, on the bar's buttons, sized and placed as ActionButton.lua's UpdateHotkeys does.
-local function drawKeys()
-    for _, slot in ipairs(SLOTS) do
-        local button = buttons[slot]
-        if button then
-            local key = GetBindingKey("CLICK " .. KEY_BUTTON[slot] .. ":LeftButton")
-            local hotkey = button.HotKey
-            hotkey:SetText(key and GetBindingText(key, 1) or "")
-            hotkey:ClearAllPoints()
-            if key and IsBindingForGamePad(key) then
-                hotkey:SetSize(SIZE, 16)
-                hotkey:SetPoint("TOPRIGHT", button, "TOPRIGHT", 0, 0)
-            else
-                hotkey:SetSize(SIZE - 8, 10)
-                hotkey:SetPoint("TOPRIGHT", button, "TOPRIGHT", -4, -5)
-            end
-            hotkey:SetShown(key ~= nil)
-        end
-    end
-end
-
--- Makes the buttons the keys click, or turns them off. Out of combat only.
-local function setKeyButtons(on)
-    for _, slot in ipairs(SLOTS) do
-        local button = keyButtons[slot]
-        if on and not button then
-            button = CreateFrame("Button", KEY_BUTTON[slot], UIParent, "SecureActionButtonTemplate")
-            button:Hide()
-            -- Both: the template acts on the one the player's ActionButtonUseKeyDown setting asks for.
-            button:RegisterForClicks("AnyDown", "AnyUp")
-            button:SetAttribute("item", tostring(slot))
-            keyButtons[slot] = button
-        end
-        if button then button:SetAttribute("type1", on and "item" or nil) end
-    end
-end
-
-local function createBar()
-    anchor = CreateFrame("Frame", nil, UIParent)
-    anchor:SetSize(#SLOTS * SIZE + (#SLOTS - 1) * BAR_GAP, SIZE)
-    bar = CreateFrame("Frame", "ForeverGearboxTrinketBar", UIParent)
-    bar:SetSize(#SLOTS * SIZE + (#SLOTS - 1) * BAR_GAP, SIZE)
-    bar:SetClampedToScreen(true)
-    for i, slot in ipairs(SLOTS) do
-        local button = Flyout.Button(bar, SIZE)
-        button:SetPoint("LEFT", (i - 1) * (SIZE + BAR_GAP), 0)
-        button.slot = slot
-        -- Left click uses the worn trinket; the right button has no secure action.
-        button:SetAttribute("type1", "item")
-        button:SetAttribute("item", tostring(slot))
-        button:SetScript("PostClick", function(self, mouse)
-            self:SetChecked(queued[self.slot] ~= nil)
-            if mouse == "RightButton" then
-                if menu and menu:IsShown() and menu.slot == self.slot then closeMenu() else openMenu(self, true) end
-            end
-        end)
-        button:SetScript("OnEnter", function(self)
-            if module.db.hover then openMenu(self, false) end
-            if GameTooltip:IsForbidden() then return end
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            if worn(self.slot) then
-                GameTooltip:SetInventoryItem("player", self.slot)
-            else
-                GameTooltip:SetText(L.TRINKETS_SLOT:format(i))
-            end
-            local status = rotationStatus(self.slot)
-            if status then GameTooltip:AddLine(status, 0.8, 0.8, 0.8, true) end
-            ns.Hint(GameTooltip, L.TRINKETS_HINT_SLOT)
-            GameTooltip:Show()
-        end)
-        button:SetScript("OnLeave", GameTooltip_Hide)
-        buttons[slot] = button
-    end
-    markSlots()
-end
-
-local function drawBar()
-    if not bar then return end
-    for _, slot in ipairs(SLOTS) do
-        local button, id = buttons[slot], worn(slot)
-        button.icon:SetTexture(id and C_Item.GetItemIconByID(id) or nil)
-        Flyout.SetUsable(button, id ~= nil)
-        setCooldown(button.cooldown, id)
-        button:SetChecked(queued[slot] ~= nil)
-    end
-end
-
--- The menu ----------------------------------------------------------------------------------------
-
 local function toggleMount(slot, id)
     local key = "mount" .. slot
     if module.db[key] == id then
@@ -1084,7 +905,7 @@ end
 
 local function toggleList(slot, id)
     local list = listOf(slot)
-    local pos = position(list, id)
+    local pos = indexOf(list, id)
     picked[slot] = nil
     if pos then
         table.remove(list, pos)
@@ -1101,63 +922,11 @@ local function toggleList(slot, id)
 end
 
 local function cyclePriority(slot, id)
-    if not position(listOf(slot), id) then return end
+    if not indexOf(listOf(slot), id) then return end
     local value = priorityOf(slot, id) % MAX_PRIORITY + 1
     prioritiesOf(slot)[id] = value
     picked[slot] = nil
     module:Print(L.TRINKETS_PRIORITY_SET:format(Kit.ItemText(id), value, L.TRINKETS_SLOT:format(slot - 12)))
-end
-
-local function entry(i)
-    local button = entries[i]
-    if button then return button end
-    button = CreateFrame("CheckButton", nil, menu, "ActionButtonTemplate")
-    button:SetSize(MENU, MENU)
-    button:SetFrameLevel(menu:GetFrameLevel() + 2)
-    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    button.rank = button:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-    button.rank:SetPoint("TOPLEFT", 3, -3)
-    button.mount = button:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-    button.mount:SetPoint("BOTTOMRIGHT", -3, 3)
-    button:SetScript("OnClick", function(self, mouse)
-        self:SetChecked(false)
-        local slot = menu.slot
-        if mouse == "RightButton" then
-            if module.db.priorityMode then cyclePriority(slot, self.itemID); tickSoon(); refresh() end
-        elseif IsAltKeyDown() then
-            toggleList(slot, self.itemID)
-            tickSoon()
-            refresh()
-        elseif IsControlKeyDown() then
-            toggleMount(slot, self.itemID)
-            tickSoon()
-            refresh()
-        else
-            closeMenu()
-            choose(slot, self.itemID)
-        end
-    end)
-    button:SetScript("OnEnter", function(self)
-        if GameTooltip:IsForbidden() then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetItemByID(self.itemID)
-        local pos = position(listOf(menu.slot), self.itemID)
-        if pos then
-            local label = module.db.priorityMode and L.TRINKETS_PRIORITY_VALUE or L.TRINKETS_ROTATION_VALUE
-            GameTooltip:AddLine(label:format(module.db.priorityMode and priorityOf(menu.slot, self.itemID) or pos), 1, 1, 1, true)
-            local _, _, asks = bagTrinkets()
-            if asks[self.itemID] then GameTooltip:AddLine(L.TRINKETS_ASKS, 0.8, 0.8, 0.8, true) end
-        end
-        ns.Hint(GameTooltip, L.TRINKETS_HINT_ENTRY)
-        if module.db.priorityMode and pos then
-            ns.Hint(GameTooltip, L.TRINKETS_HINT_PRIORITY)
-        end
-        ns.Hint(GameTooltip, L.TRINKETS_HINT_MOUNT)
-        GameTooltip:Show()
-    end)
-    button:SetScript("OnLeave", GameTooltip_Hide)
-    entries[i] = button
-    return button
 end
 
 -- What the menu for `slot` lists: that slot's rotation first, in its order, then the rest.
@@ -1185,86 +954,42 @@ local function choices(slot)
     return out
 end
 
-local function drawMenu()
-    if not (menu and menu:IsShown()) then return end
-    local slot = menu.slot
-    local list = choices(slot)
-    if #list == 0 then return closeMenu() end
-    local direction = menu.direction or "UP"
-    Flyout.SetDirection(menu.background, direction, MENU)
-    menu:SetSize(Flyout.LineSize(#list, direction, MENU))
-    Flyout.SetCount(menu.background, #list)
-    local rotation = listOf(slot)
+-- The mount trinket the menu of `slot` marks, among those in its `list` and the worn ones.
+local function mountIn(slot, list)
     local have = {}
     for _, id in ipairs(list) do have[id] = true end
     for _, s in ipairs(SLOTS) do
         local id = worn(s)
         if id then have[id] = true end
     end
-    local mountID = mountTrinkets(have)[slot]
-    for i, id in ipairs(list) do
-        local button = entry(i)
-        button.itemID = id
-        button:ClearAllPoints()
-        button:SetPoint(Flyout.LinePoint(i, direction, MENU))
-        button.icon:SetTexture(C_Item.GetItemIconByID(id))
-        setCooldown(button.cooldown, id)
-        local pos = position(rotation, id)
-        local mark = module.db.priorityMode and L.TRINKETS_PRIORITY_MARK or L.TRINKETS_ROTATION_MARK
-        button.rank:SetText(pos and mark:format(module.db.priorityMode and priorityOf(slot, id) or pos) or "")
-        button.mount:SetText(mountID == id and L.TRINKETS_MOUNT_MARK or "")
-        button:SetChecked(queued[slot] == id)
-        button:Show()
-    end
-    for i = #list + 1, #entries do entries[i]:Hide() end
+    return mountTrinkets(have)[slot]
 end
 
-openMenu = function(button, asked)
-    if not menu then
-        menu = CreateFrame("Frame", "ForeverGearboxTrinketMenu", UIParent)
-        menu:SetFrameStrata("DIALOG")
-        menu:SetClampedToScreen(true)
-        menu.background = Flyout.Strip(menu)
-        -- Opened by hovering, it closes once the mouse is off both the bar and the menu.
-        menu:SetScript("OnUpdate", function(self, elapsed)
-            self.idle = (self.idle or 0) + elapsed
-            if self.idle < 0.3 then return end
-            self.idle = 0
-            if self.hovered and not self:IsMouseOver() and not (bar and bar:IsMouseOver()) then closeMenu() end
-        end)
-        menu:Hide()
-        menu:SetScript("OnShow", function() markSlots() end)
-        menu:SetScript("OnHide", function() markSlots() end)
-    end
-    if #choices(button.slot) == 0 then
-        if asked then ns.Refuse(L.TRINKETS_NONE) end
-        return closeMenu()
-    end
-    menu.slot, menu.hovered, menu.idle = button.slot, not asked, 0
-    -- Up from a bar near the bottom of the screen, down near the top, sideways in between.
-    menu.direction = Flyout.DirectionFor(button)
-    Flyout.Attach(menu, button, menu.direction)
-    menu:Show()
-    markSlots() -- also when it moves from one slot to the other while shown
-    drawMenu()
+-- A listed trinket's place on the slot's list and its priority, or nil.
+local function listed(slot, id)
+    local pos = indexOf(listOf(slot), id)
+    if pos then return pos, priorityOf(slot, id) end
 end
 
-closeMenu = function()
-    if menu then menu:Hide() end
+-- Whether the game would ask before equipping this trinket from the bags.
+local function asks(id)
+    local _, _, set = bagTrinkets()
+    return set[id] == true
 end
 
--- A slot shows the open border while its menu is open, as an action button with a flyout does.
-markSlots = function()
-    for _, slot in ipairs(SLOTS) do
-        local button = buttons[slot]
-        if button then Flyout.MarkOpener(button, menu and menu.direction or "UP", menu ~= nil and menu:IsShown() and menu.slot == slot) end
-    end
-end
-
-refresh = function()
-    drawBar()
-    drawMenu()
-end
+Trinkets.SLOTS = SLOTS
+Trinkets.Worn = worn                     -- the item ID in a slot, or nil
+Trinkets.Queued = function(slot) return queued[slot] end
+Trinkets.Status = rotationStatus
+Trinkets.Choose = choose                 -- the player's pick for a slot
+Trinkets.Choices = choices
+Trinkets.Listed = listed
+Trinkets.MountIn = mountIn
+Trinkets.Asks = asks
+Trinkets.ToggleList = toggleList         -- these three change the lists; CheckSoon applies it
+Trinkets.ToggleMount = toggleMount
+Trinkets.CyclePriority = cyclePriority
+Trinkets.CheckSoon = tickSoon
 
 -- Turning on and off --------------------------------------------------------------------------------
 
@@ -1276,7 +1001,7 @@ module.actions = {
           wipe(prioritiesOf(13))
           wipe(prioritiesOf(14))
           module:Print(L.TRINKETS_CLEARED)
-          refresh()
+          Bar.Refresh()
       end },
 }
 
@@ -1286,24 +1011,11 @@ ns.Test.Trinkets = {
     Choose = choose,
     -- What is worn now counts as found there, not as put on by the player.
     AsWorn = function() wipe(picked); wipe(lastWorn) end,
-    OpenMenu = function(slot) if buttons[slot] then openMenu(buttons[slot], true) end end,
-    Entries = entries,
-    KeyButtons = keyButtons,
 }
-module.Buttons = buttons
 
 module.OnEnable = function(self)
     combatEndedAt = nil -- never infer a combat ending before this enable/reload
-    Kit.AfterCombat(function()
-        if not module.enabled then return end
-        if not bar then createBar() end
-        setKeyButtons(true)
-        drawKeys()
-        place()
-        bar:Show()
-        Kit.EditMode.Register(module, anchor, L.TRINKETS_TITLE, place, onEditMode)
-        refresh()
-    end)
+    Bar.Enable()
     for _, event in ipairs({ "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED",
         "PLAYER_MOUNT_DISPLAY_CHANGED", "ZONE_CHANGED_NEW_AREA",
         "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_TOTEM_UPDATE" }) do
@@ -1316,7 +1028,6 @@ module.OnEnable = function(self)
     for _, event in ipairs({ "EQUIP_BIND_CONFIRM", "EQUIP_BIND_TRADEABLE_CONFIRM", "EQUIP_BIND_REFUNDABLE_CONFIRM" }) do
         if Kit.HasEvent(event) then self:On(event, onQuestion) end
     end
-    self:On("UPDATE_BINDINGS", drawKeys)
     self:On("PLAYER_REGEN_DISABLED", function()
         combatEndedAt = nil
         delayCheck:Cancel()
@@ -1329,15 +1040,6 @@ module.OnEnable = function(self)
     for _, event in ipairs({ "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_CHANNEL_STOP" }) do
         if Kit.HasEvent(event) then self:OnUnit(event, { "player" }, tickSoon) end
     end
-    -- Escape closes the menu. Not through UISpecialFrames: the menu opens in combat, and a table
-    -- entry of ours would be read by the game's own Escape handling there.
-    self:Hook("CloseSpecialWindows", function() closeMenu() end)
-    -- A click anywhere but the menu or the bar closes the menu, as Blizzard's flyouts do.
-    self:On("GLOBAL_MOUSE_DOWN", function()
-        if not (menu and menu:IsShown()) then return end
-        if menu:IsMouseOver() or (bar and bar:IsMouseOver()) then return end
-        closeMenu()
-    end)
     tickSoon()
 end
 
@@ -1356,22 +1058,16 @@ module.OnDisable = function()
     wipe(returning)
     wipe(missingSince)
     wipe(used)
-    for _, slot in ipairs(SLOTS) do stopPulse(slot) end
     recheckAt = nil
     combatEndedAt = nil
-    closeMenu()
-    Kit.AfterCombat(function()
-        if module.enabled then return end
-        if bar then bar:Hide() end
-        setKeyButtons(false)
-    end)
+    Bar.Disable()
 end
 
 module.OnOptionChanged = function(_, key)
-    if key == "hover" then closeMenu() end
+    if key == "hover" then Bar.CloseMenu() end
     if key == "ready" then
         wipe(used)
-        for _, slot in ipairs(SLOTS) do stopPulse(slot) end
+        for _, slot in ipairs(SLOTS) do Bar.StopPulse(slot) end
     end
     if key == "readySound" and module.db.readySound then PlaySound(SOUNDKIT.MAP_PING) end
     if key == "rotation" or key == "priorityMode" then wipe(picked) end

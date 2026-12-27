@@ -13,7 +13,7 @@
 --     installed, also its list of the profession's trainers (ns.QuestieDB.Trainers), placed by
 --     QuestieDB's spawns, friendly to you; the nearest wins. Without it an unmet trainer is a stop
 --     without a pin.
---   * Mail and alts: Syndicator's counts (connected realms, your faction).
+--   * Mail and alts: ns.Syndicator's counts (connected realms, your faction).
 -- Distances: C_Map.GetWorldPosFromMapPos puts you and a place in yards of their continent; another
 -- continent has none and comes last.
 --
@@ -99,14 +99,14 @@ local function metSelling(itemID)
     return false
 end
 
----Whether some merchant is known to sell it: one met, or QuestieDB lists one.
+-- Whether some merchant is known to sell it: one met, or QuestieDB lists one.
 function SkillUp.KnownSeller(itemID)
     if not Kit.IsNumber(itemID) then return false end
     return metSelling(itemID) or #vendorsOf(itemID) > 0
 end
 
----The client's price for an item a merchant is known to sell (Data/VendorPrices.lua), before
----anyone has seen it at one.
+-- The client's price for an item a merchant is known to sell (Data/VendorPrices.lua), before
+-- anyone has seen it at one.
 function SkillUp.ListPrice(itemID)
     local price = ns.VendorPrices[itemID]
     if Kit.IsNumber(price) and price > 0 and SkillUp.KnownSeller(itemID) then return price end
@@ -116,7 +116,6 @@ end
 -- Distances ---------------------------------------------------------------------------------------
 
 local function world(mapID, x, y)
-    if not CreateVector2D then return nil end
     local ok, continent, pos = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(x, y))
     if ok and continent and pos and Kit.IsNumber(pos.x) and Kit.IsNumber(pos.y) then return continent, pos.x, pos.y end
 end
@@ -162,12 +161,12 @@ end
 
 -- Merchants -------------------------------------------------------------------------------------
 
----The merchants selling an item, friendly to you, nearest first (at most `limit`, default NEAREST):
----{ name, npcID, mapID, x, y, zone, yards, key }. A merchant you met stands where you met it.
+-- The merchants selling an item, friendly to you, nearest first (at most `limit`, default NEAREST):
+-- { name, npcID, mapID, x, y, zone, yards, key }. A merchant you met stands where you met it.
 function SkillUp.Merchants(itemID, limit)
     local out = {}
     if not Kit.IsNumber(itemID) then return out end
-    local side = SIDES[UnitFactionGroup and UnitFactionGroup("player") or ""]
+    local side = SIDES[UnitFactionGroup("player")]
     local shops, listed = module.db.shops, {}
     for _, npcID in ipairs(vendorsOf(itemID)) do
         listed[npcID] = true
@@ -205,38 +204,36 @@ end
 -- Who is in front of you -------------------------------------------------------------------------
 
 local function openNpc()
-    local ok, guid = pcall(UnitGUID, "npc")
-    local id = ok and ns.QuestieDB.NpcID(guid)
-    local name = UnitName and UnitName("npc")
+    local id, name = ns.QuestieDB.NpcID(UnitGUID("npc")), UnitName("npc")
     if id and Kit.IsText(name, true) then return id, name end
 end
 
 local atNpc, atKind -- the NPC whose window is open, and what kind ("merchant", "trainer", "auction")
 
----MERCHANT_SHOW: this merchant, where it stands and what it sells.
+-- MERCHANT_SHOW: this merchant, where it stands and what it sells.
 function SkillUp.LearnShop()
     local id, name = openNpc()
     atNpc, atKind = id, "merchant"
     local mapID, x, y = here()
     if not (id and mapID) then return end
     local items = {}
-    for i = 1, GetMerchantNumItems and GetMerchantNumItems() or 0 do
-        local item = GetMerchantItemID and GetMerchantItemID(i)
+    for i = 1, GetMerchantNumItems() do
+        local item = GetMerchantItemID(i)
         if Kit.IsNumber(item) then items[item] = true end
     end
     module.db.shops[id] = { name = name, mapID = mapID, x = x, y = y, items = items }
 end
 
----TRAINER_SHOW: a profession trainer, where it stands and the profession it teaches.
+-- TRAINER_SHOW: a profession trainer, where it stands and the profession it teaches.
 function SkillUp.LearnTrainerSpot()
     local id, name = openNpc()
     atNpc, atKind = id, "trainer"
     local mapID, x, y = here()
-    if not (id and mapID and GetTrainerServiceSkillLine) then return end
+    if not (id and mapID) then return end
     local profession
-    for i = 1, GetNumTrainerServices and GetNumTrainerServices() or 0 do
-        local ok, line = pcall(GetTrainerServiceSkillLine, i)
-        if ok and Kit.IsText(line, true) then profession = line break end
+    for i = 1, GetNumTrainerServices() do
+        local line = GetTrainerServiceSkillLine(i)
+        if Kit.IsText(line, true) then profession = line break end
     end
     if profession then
         module.db.trainerSpots[id] = { name = name, mapID = mapID, x = x, y = y, profession = profession }
@@ -261,7 +258,7 @@ local function nearestOf(spots, test)
     return best
 end
 
----The names a trainer's skill line can carry for a profession: its own and its parent's.
+-- The names a trainer's skill line can carry for a profession: its own and its parent's.
 function SkillUp.ProfessionNames(line)
     local t = C_TradeSkillUI
     local info = t and t.GetProfessionInfoBySkillLineID and Kit.IsNumber(line) and t.GetProfessionInfoBySkillLineID(line)
@@ -274,7 +271,7 @@ end
 
 function SkillUp.NearestTrainer(names, line)
     local best = nearestOf(module.db.trainerSpots, function(s) return names[s.profession] == true end)
-    local side = SIDES[UnitFactionGroup and UnitFactionGroup("player") or ""]
+    local side = SIDES[UnitFactionGroup("player")]
     for _, npcID in ipairs(side and ns.QuestieDB.Trainers(line) or {}) do
         local n = not module.db.trainerSpots[npcID] and npc(npcID)
         if n and n.friendlyTo:find(side, 1, true) then
@@ -291,7 +288,7 @@ end
 -- list, yours or neutral, named by its zone.
 function SkillUp.NearestAuction()
     local best = nearestOf(module.db.auctionSpots)
-    local side = SIDES[UnitFactionGroup and UnitFactionGroup("player") or ""]
+    local side = SIDES[UnitFactionGroup("player")]
     for _, h in ipairs(ns.AuctionHouses) do
         if h[4] == "" or h[4] == side then
             local p = place(mapName(h[1]) or L.SKILLUP_STOP_ANY_AUCTION, h[1], h[2], h[3], nil)
@@ -306,32 +303,13 @@ end
 
 -- Syndicator: mail and alts -------------------------------------------------------------------------
 
----{ mail, alts } counts of an item waiting elsewhere, or nil.
+-- { mail, alts } counts of an item waiting elsewhere, or nil (also with the option off).
 function SkillUp.Elsewhere(itemID)
     if not module.db.elsewhere then return nil end
-    local syndicator = rawget(_G, "Syndicator")
-    local api = type(syndicator) == "table" and syndicator.API
-    if not (Kit.IsNumber(itemID) and type(api) == "table" and type(api.GetInventoryInfoByItemID) == "function") then return nil end
-    if type(api.IsReady) == "function" and not api.IsReady() then return nil end
-    local ok, info = pcall(api.GetInventoryInfoByItemID, itemID, true, true)
-    if not (ok and type(info) == "table" and type(info.characters) == "table") then return nil end
-    local me = type(api.GetCurrentCharacter) == "function" and api.GetCurrentCharacter() or nil
-    local mine = me and type(api.GetByCharacterFullName) == "function" and api.GetByCharacterFullName(me)
-    local details = type(mine) == "table" and type(mine.details) == "table" and mine.details or {}
-    local function n(v) return Kit.IsNumber(v) and v or 0 end
-    local mail, alts = 0, 0
-    for _, c in ipairs(info.characters) do
-        if c.character == details.character and c.realmNormalized == details.realmNormalized then
-            mail = mail + n(c.mail)
-        else
-            alts = alts + n(c.bags) + n(c.bank) + n(c.mail)
-        end
-    end
-    if mail == 0 and alts == 0 then return nil end
-    return { mail = mail, alts = alts }
+    return ns.Syndicator.Elsewhere(itemID)
 end
 
----How many of an item, or of any of its alternatives, wait in your own mail (0 without Syndicator).
+-- How many of an item, or of any of its alternatives, wait in your own mail (0 without Syndicator).
 function SkillUp.InMail(itemID, alts)
     local total = 0
     for _, id in ipairs(alts and #alts > 0 and alts or { itemID }) do
@@ -456,8 +434,8 @@ local function order(stops)
     return out
 end
 
----The trip for a route (SkillUp.route): { stops = { { kind, place?, things, cost, trained? } },
----unknown = things no one is known to sell }. Kept on the route, made once.
+-- The trip for a route (SkillUp.route): { stops = { { kind, place?, things, cost, trained? } },
+-- unknown = things no one is known to sell }. Kept on the route, made once.
 function SkillUp.Trip(route)
     local result = route and route.result
     if not result then return nil end
@@ -545,19 +523,17 @@ local function pinName(stop)
     return L.SKILLUP_PIN_MERCHANT:format(p.name)
 end
 
----Puts the pin on a stop and follows the trip from there. Whether a pin was set.
+-- Puts the pin on a stop and follows the trip from there. Whether a pin was set.
 function SkillUp.FollowStop(stop)
     if not (stop and stop.place) then return false end
     following = stop
     local ok = ns.MapPin.Set(stop.place.mapID, stop.place.x, stop.place.y, pinName(stop))
-    if ok and PlaySound and SOUNDKIT and SOUNDKIT.UI_MAP_WAYPOINT_SUPER_TRACK_ON then
-        PlaySound(SOUNDKIT.UI_MAP_WAYPOINT_SUPER_TRACK_ON)
-    end
+    if ok then PlaySound(SOUNDKIT.UI_MAP_WAYPOINT_SUPER_TRACK_ON) end
     SkillUp.OnRoute()
     return ok
 end
 
----The first stop with a place that isn't done yet.
+-- The first stop with a place that isn't done yet.
 function SkillUp.NextStop(trip, after)
     local passed = after == nil
     for _, stop in ipairs(trip and trip.stops or {}) do
@@ -570,7 +546,7 @@ function SkillUp.NextStop(trip, after)
     end
 end
 
----Start Trip: the pin on the first stop not done.
+-- Start Trip: the pin on the first stop not done.
 function SkillUp.StartTrip()
     local trip = SkillUp.Trip(SkillUp.route)
     local stop = SkillUp.NextStop(trip)

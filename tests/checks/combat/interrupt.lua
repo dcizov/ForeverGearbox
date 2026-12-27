@@ -29,6 +29,11 @@ check(SOUNDS[1] == SOUNDKIT.RAID_WARNING, "interrupt alert: plays the chosen sou
 iam.db.playSound = false; SOUNDS = {}
 fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 1766); runTimers(); check(#SOUNDS == 0, "interrupt alert: no sound with Sound off")
 SOUNDS = {}; ns.SetOption(iam, "sound", "warning"); check(#SOUNDS == 1, "interrupt alert: picking a sound plays it")
+-- By number, as in Forever's SoundKitConstants: a name it doesn't have would be silent.
+for _, pick in ipairs({ { "alarm", 12889 }, { "error", 47355 }, { "warning", 8959 } }) do
+  SOUNDS = {}; ns.SetOption(iam, "sound", pick[1])
+  check(#SOUNDS == 1 and SOUNDS[1] == pick[2], "interrupt alert: the sound " .. pick[1] .. " is one Forever has")
+end
 -- The old single dropdown: a saved None turns Sound off, a saved sound turns it on; once.
 ForeverGearboxDB.imported.InterruptAlertSound = nil; iam.db.sound = "none"; iam.db.playSound = true
 disable(iam); enable(iam)

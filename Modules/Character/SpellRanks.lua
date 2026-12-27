@@ -58,7 +58,6 @@ end
 local retry = Kit.Timer(module) -- the cursor was busy: look again in a moment
 
 local function update()
-    if not (GetActionInfo and PlaceAction and ClearCursor and C_Spell.PickupSpell) then return end
     if InCombatLockdown() then
         if not waiting then
             waiting = true
@@ -97,7 +96,7 @@ end
 
 local updateSoon = Kit.Coalesce(module, 0.3, update)
 
-module.Update = update -- for the checks
+ns.Test.SpellRanks = { Update = update }
 
 module.OnEnable = function(self)
     best = nil

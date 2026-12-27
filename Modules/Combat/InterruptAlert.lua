@@ -28,7 +28,9 @@ module.category = "combat"
 
 -- Sound choices: key -> SOUNDKIT name. Looked up when played, so a name missing on this client
 -- simply plays nothing.
-local SOUNDS = { warning = "RAID_WARNING", alarm = "ALARM_CLOCK_WARNING_3", error = "IG_PLAYER_INVITE_DECLINE" }
+-- The buzz is the game's plain error sound (sound/interface/error.ogg), whatever its name says.
+local SOUNDS = { warning = "RAID_WARNING", alarm = "ALARM_CLOCK_WARNING_3",
+    error = "UI_GARRISON_ARCHITECT_TABLE_BUILDING_PLACEMENT_ERROR" }
 module.options = {
     { key = "playSound", editMode = true, name = L.INTERRUPT_SOUND, description = L.INTERRUPT_SOUND_DESC },
     { key = "sound", editMode = true, requires = "playSound", name = L.WHICH_SOUND, description = L.INTERRUPT_WHICH_SOUND_DESC,
@@ -73,9 +75,9 @@ local function createAlert()
     frame.inner = CreateFrame("Frame", nil, frame)
     frame.inner:SetSize(400, 50)
     frame.inner:SetPoint("CENTER")
-    -- The game's own font objects: GameFontNormalHugeOutline (Blizzard_Fonts_Shared/Mainline/
-    -- FontStyles.xml: 20 pt outlined Friz Quadrata), else GameFontNormalHuge.
-    frame.text = frame.inner:CreateFontString(nil, "OVERLAY", GameFontNormalHugeOutline and "GameFontNormalHugeOutline" or "GameFontNormalHuge")
+    -- GameFontNormalHugeOutline (Blizzard_Fonts_Shared/Mainline/FontStyles.xml): 20 pt outlined
+    -- Friz Quadrata.
+    frame.text = frame.inner:CreateFontString(nil, "OVERLAY", "GameFontNormalHugeOutline")
     frame.text:SetPoint("CENTER")
     frame.text:SetTextColor(unpack(Kit.Colors.red))
     frame.text:SetText(L.INTERRUPT_FAILED)
@@ -98,7 +100,7 @@ end
 
 -- The sound-effects channel, as RaidWarning.lua plays it.
 local function playSound()
-    local kit = SOUNDKIT and SOUNDKIT[SOUNDS[module.db.sound] or ""]
+    local kit = SOUNDKIT[SOUNDS[module.db.sound] or ""]
     if kit then PlaySound(kit) end
 end
 

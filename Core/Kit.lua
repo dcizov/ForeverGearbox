@@ -6,7 +6,8 @@
 --   Kit.SpellbookRanks()                                   name -> { id, rank }: best known rank of each spell;
 --                                                          spell ID -> name of those whose rank isn't loaded
 --   Kit.FullName(unit)                                     a player's first name and surname
---   Kit.MeterTotals(), Kit.BlendRatio(store, key, r, n, b) the fight's damage per spell; learned ratios
+--   Kit.MeterTotals()                                      the fight's damage per spell
+--   Kit.BlendRatio(store, key, r, count, bounds)           blends a measured ratio into the learned one
 --   Kit.AfterCombat(fn)                                    now, or once combat ends
 --   Kit.WhenQuiet(module, fn)                              now, or once combat or a loading screen is over
 --   Kit.Timer(module)                                      a restartable one-shot timer
@@ -36,14 +37,14 @@ ns.Kit = Kit
 ---@param value any
 ---@return boolean
 function Kit.IsReadable(value)
-    return not (issecretvalue and issecretvalue(value))
+    return not issecretvalue(value)
 end
 
 ---@param value any
 ---@param nonEmpty? boolean
 ---@return boolean
 function Kit.IsText(value, nonEmpty)
-    if issecretvalue and issecretvalue(value) or type(value) ~= "string" then
+    if issecretvalue(value) or type(value) ~= "string" then
         return false
     end
     return not nonEmpty or value ~= ""
@@ -52,7 +53,7 @@ end
 ---@param value any
 ---@return boolean
 function Kit.IsNumber(value)
-    return not (issecretvalue and issecretvalue(value)) and type(value) == "number"
+    return not issecretvalue(value) and type(value) == "number"
 end
 
 -- A unit's name with its surname, or nil. On Forever UnitName's second value is the surname and a
@@ -67,14 +68,10 @@ function Kit.FullName(unit)
 end
 
 -- Registering an event the client doesn't have is an error; Forever is still changing.
--- A client without C_EventUtils.IsEventValid can't tell, so every event counts as there.
 ---@param event any
 ---@return boolean
 function Kit.HasEvent(event)
-    if type(event) ~= "string" then return false end
-    local utils = C_EventUtils
-    if not (utils and utils.IsEventValid) then return true end
-    return utils.IsEventValid(event) and true or false
+    return type(event) == "string" and C_EventUtils.IsEventValid(event)
 end
 
 -- Damage meter ----------------------------------------------------------------------------------
@@ -84,10 +81,7 @@ end
 ---The player's damage per spell ID in the fight that just ended, or nil while the meter isn't ready.
 ---@return table<integer, number>|nil
 function Kit.MeterTotals()
-    local meter = C_DamageMeter
-    local types = Enum.DamageMeterSessionType and Enum.DamageMeterType
-    if not (meter and meter.GetCombatSessionSourceFromType and types) then return nil end
-    local ok, source = pcall(meter.GetCombatSessionSourceFromType, Enum.DamageMeterSessionType.Current,
+    local ok, source = pcall(C_DamageMeter.GetCombatSessionSourceFromType, Enum.DamageMeterSessionType.Current,
         Enum.DamageMeterType.DamageDone, UnitGUID("player"))
     if not (ok and type(source) == "table" and type(source.combatSpells) == "table") then return nil end
     local totals = {}
@@ -134,8 +128,8 @@ end
 function Kit.SpellbookRanks()
     local book = C_SpellBook
     local out, unread = {}, {}
-    local bank = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
-    local spellType = Enum.SpellBookItemType and Enum.SpellBookItemType.Spell or 1
+    local bank = Enum.SpellBookSpellBank.Player
+    local spellType = Enum.SpellBookItemType.Spell
     for line = 1, book.GetNumSpellBookSkillLines() or 0 do
         local info = book.GetSpellBookSkillLineInfo(line)
         if info and Kit.IsNumber(info.itemIndexOffset) and Kit.IsNumber(info.numSpellBookItems) then
@@ -162,8 +156,7 @@ end
 -- or false and the error.
 ---@param err any
 function Kit.Report(err)
-    local handler = geterrorhandler and geterrorhandler()
-    if handler then handler(err) end
+    geterrorhandler()(err)
 end
 
 local function reportAndPass(err)
@@ -263,7 +256,7 @@ end
 
 -- Timers ------------------------------------------------------------------------------------------
 -- Made once per module while its file loads. Nothing starts or runs while the module is off, and
--- Host cancels every one of a module's timers when it turns off (module._timers).
+-- Host cancels every one of a module's timers when it turns off (module._timers, see ns.OnModuleStop).
 
 local function own(module, timer)
     module._timers = module._timers or {}
@@ -457,15 +450,15 @@ end
 ---@return string
 function Kit.ItemText(itemID)
     local name, link = C_Item.GetItemInfo(itemID)
-    return link or Kit.Gold(name or C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID) or ("item:" .. itemID))
+    return link or Kit.Gold(name or C_Item.GetItemNameByID(itemID) or ("item:" .. itemID))
 end
 
 ---@param name string|nil
 ---@param class string|nil the class token, such as "HUNTER"
 ---@return string
 function Kit.ClassText(name, class)
-    local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-    if color and color.WrapTextInColorCode then return color:WrapTextInColorCode(name or "?") end
+    local color = class and RAID_CLASS_COLORS[class]
+    if color then return color:WrapTextInColorCode(name or "?") end
     return Kit.Gold(name)
 end
 

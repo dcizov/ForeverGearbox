@@ -28,7 +28,8 @@
 --   makers               optional itemID -> recipe (learned, any colour) that makes it, for sub-crafts
 --   ranks                optional { { cap, learn, cost } } past the current cap, in order
 --   cap                  optional: the most skill the current rank allows
---   market               { Unit(itemID) -> price, source;  Cost(itemID, n) -> total, source, short;
+--   market               { Unit(itemID) -> price, source;  Cost(itemID, n) -> total, source,
+--                          seenAt, listed (when fewer than n are);
 --                          Have(itemID, alts) -> count;  Seller(itemID) -> merchant key or nil;
 --                          optional Bank(itemID, alts), Mail(itemID, alts) -> count in your own bank
 --                          (beyond Have) or mail: owned, fetched there, never bought }
@@ -349,7 +350,8 @@ local function shopping(input, list, prices)
             if making[id] and short > 0 then
                 row.craft = { recipe = makers[id], crafts = makeCrafts[id] }
             elseif short > 0 then
-                row.cost, row.source, row.short = market.Cost(id, short)
+                local cost, source, _, listed = market.Cost(id, short)
+                row.cost, row.source, row.short = cost, source, listed
             else
                 row.cost = 0 -- all of it waits in the bank or mail
             end
@@ -360,7 +362,10 @@ local function shopping(input, list, prices)
     return rows, makeCrafts, making
 end
 
-local function value(input, route, reached, prices)
+-- The route written out and costed: { steps (sub-crafts put in), shopping, spend, back (what merchants
+-- pay for what it makes), fees, total = spend - back + fees, unpriced (a material has no price),
+-- reached, stuck (short of the target), crafts }.
+local function costRoute(input, route, reached, prices)
     local check = input.check or nothing
     local list = steps(input, route, reached)
     check()
@@ -453,7 +458,7 @@ function Plan.Run(input)
         phase("choose")
         local route, reached = solveRoute(input, live, prices, known, visited)
         phase("value")
-        local result = value(input, route, reached, {})
+        local result = costRoute(input, route, reached, {})
         check()
         -- Score: the real cost, plus each merchant visited at its trip worth, less reach (a route that
         -- goes further always wins).

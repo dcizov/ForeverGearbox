@@ -55,10 +55,6 @@ module.options = {
     { key = "background", advanced = true, name = L.PERF_BACKGROUND, description = L.PERF_BACKGROUND_DESC },
 }
 
-function module:IsAvailable()
-    return GetFramerate ~= nil and GetNetStats ~= nil
-end
-
 local GRAY = "ff999999" -- units and separators
 local PAD = 10      -- pixels between the text and the box's edge
 
@@ -147,8 +143,7 @@ end
 
 -- Whether the client is using the gamepad interface style (no cursor to hover with).
 local function gamepad()
-    local C, types = C_InputInterfaceStyle, Enum and Enum.InputDeviceInterfaceType
-    return C and C.GetCurrentStyle and types and types.Gamepad and C.GetCurrentStyle() == types.Gamepad or false
+    return C_InputInterfaceStyle.GetCurrentStyle() == Enum.InputDeviceInterfaceType.Gamepad
 end
 
 -- Show on Mouseover: alpha 0 rather than Hide(), so the frame still receives OnEnter where it

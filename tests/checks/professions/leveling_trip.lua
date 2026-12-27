@@ -217,7 +217,7 @@ do
   check(table.concat(kinds, ",") == "bank,mail,auction" and bankStop.things[1].count == 6 and bankStop.things[1].want == 8
     and auction.things[1].count == 3 and auction.things[1].want == 12,
     "bank: the bank stop first, then the mailbox, then the rest bought (" .. table.concat(kinds, ",") .. ")")
-  check(not SkillUp.StopDone(bankStop) and SkillUp.StopTitle(bankStop) == L.SKILLUP_STOP_BANK,
+  check(not SkillUp.StopDone(bankStop) and ns.LevelingText.StopTitle(bankStop) == L.SKILLUP_STOP_BANK,
     "bank: the stop is open until the bags hold it")
   BAGS[981], BANKED[981] = 8, 0
   check(SkillUp.StopDone(bankStop), "bank: done once it is taken out")

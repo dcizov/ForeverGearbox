@@ -391,6 +391,7 @@ do
   local COMPANIONS = {
     BuffReminderButtons = "ExtrasBuffReminder", DrawerEditor = "ExtrasDrawers",
     LootFeedRows = "ExtrasLootLog", LootHistory = "ExtrasLootLog", StockpileWindow = "ExtrasStockpile",
+    TrinketsBar = "GearboxTrinkets",
     LevelingAuction = "ExtrasSkillUp", LevelingJob = "ExtrasSkillUp", LevelingPanel = "ExtrasSkillUp",
     LevelingPlan = "ExtrasSkillUp", LevelingPrices = "ExtrasSkillUp", LevelingRecipes = "ExtrasSkillUp",
     LevelingRows = "ExtrasSkillUp", LevelingText = "ExtrasSkillUp", LevelingTrip = "ExtrasSkillUp",

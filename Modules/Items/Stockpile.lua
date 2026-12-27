@@ -279,7 +279,7 @@ local showTimer = Kit.Timer(module)  -- delay after MERCHANT_SHOW so the vendor'
 local buying = false
 
 function Stockpile.MerchantOpen()
-    return MerchantFrame and MerchantFrame:IsShown() or false
+    return MerchantFrame:IsShown()
 end
 
 -- Item ID of a vendor slot. Falls back to parsing the link where GetMerchantItemID returns nil.
@@ -548,11 +548,11 @@ local function targetFor(itemID)
     return itemID and Stockpile.Items()[itemID] or nil
 end
 
--- Check mark on vendor item buttons for listed items, while the "merchant" option is on; only the
--- "merchant" place is used. OnOptionChanged refreshes, so turning it off clears the marks at once.
-marks = Kit.NewItemMarks(module, function(link, place)
-    return place == "merchant" and module.db.merchant and targetFor(tonumber(link:match("item:(%d+)"))) ~= nil
-end, { texture = "Interface\\RaidFrame\\ReadyCheck-Ready" })
+-- Check mark on vendor item buttons for listed items, while the "merchant" option is on.
+-- OnOptionChanged refreshes, so turning it off clears the marks at once.
+marks = Kit.NewItemMarks(module, function(link)
+    return module.db.merchant and targetFor(tonumber(link:match("item:(%d+)"))) ~= nil
+end, "Interface\\RaidFrame\\ReadyCheck-Ready")
 
 -- "Stockpile: have/target" on listed items' tooltips, green when stocked, orange when short.
 local function addTooltipLine(tooltip, data)

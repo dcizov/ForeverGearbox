@@ -13,7 +13,6 @@ check(#LEFT == 1, "leave channel: Newcomer Chat can't be left")
 BTN = nil; disable(GB.modules.ExtrasLeaveChannel); MODIFIED.MENU_CHAT_FRAME_CHANNEL(nil, rootMenu)
 check(BTN == nil, "leave channel: no button while off"); enable(GB.modules.ExtrasLeaveChannel)
 -- With the link's chat type read before the menu is built (GetColoredChatName runs first).
-ChatFrameUtil.GetColoredChatName = function() return "name" end
 disable(GB.modules.ExtrasLeaveChannel); enable(GB.modules.ExtrasLeaveChannel)
 BTN = nil; ChatFrameUtil.GetColoredChatName("GUILD", nil); MODIFIED.MENU_CHAT_FRAME_CHANNEL(nil, rootMenu)
 check(BTN == nil, "leave channel: no Leave Channel on a Guild or Say menu")

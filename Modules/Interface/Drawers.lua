@@ -454,6 +454,9 @@ end
 
 -- Lifecycle -------------------------------------------------------------------------------------
 
+-- The editor under the macro window (DrawerEditor.lua, loaded later) hands in what starts it.
+local startEditor
+
 module.OnEnable = function(self)
     self:On("UPDATE_MACROS", rebuild)
     self:On("SPELLS_CHANGED", rebuild)
@@ -462,6 +465,7 @@ module.OnEnable = function(self)
         updateOpen()
     end)
     rebuildAfterCombat()
+    startEditor()
 end
 
 module.OnDisable = function()
@@ -475,7 +479,7 @@ end
 -- Shared with DrawerEditor.lua so the editor parses and validates exactly like the runtime.
 ns.Drawers = {
     module = module,
-    Active = function() return module.enabled end,
+    SetEditor = function(start) startEditor = start end,
     IsDrawer = isDrawer,
     ParseLine = parseLine,
     WithClick = withClick,

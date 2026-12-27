@@ -14,7 +14,9 @@
 --                                       Questie addon itself: its hand-kept lists (its Townsfolk
 --                                       module's professionTrainers, keyed by skill line, reached
 --                                       through its public QuestieLoader:ImportModule).
---                                       QuestieDB alone has no such list.
+--                                       QuestieDB alone has no such list. This is Questie's inside,
+--                                       with no contract: an update may move it, and the answer is
+--                                       nil then.
 --
 -- Contract 1 (entity reads `Kind.GetAll(id, fields)` returning values in field order, and
 -- `Support.Get(name)` for whole tables). Reached through GetLibQuestieDB(contract, addonName), which
@@ -30,6 +32,10 @@ ns.QuestieDB = QuestieDB
 
 local CONTRACT = 1
 local lib -- the library once found; false once found but not on our contract
+-- Answers kept for the session, nil until first asked for.
+local zoneMaps       -- [areaID] = uiMapID, or false
+local dropTables     -- [itemID] = { [npcID] = percent }
+local questDrops = {} -- [questID] = QuestDrops' answer, or false for none
 
 function QuestieDB.Lib()
     if lib == nil then
@@ -51,12 +57,6 @@ function QuestieDB.Lib()
         end
     end
     return lib or nil
-end
-
--- For the checks: forget the library and every cached answer.
-function QuestieDB.Reset()
-    lib = nil
-    QuestieDB.zones, QuestieDB.drops, QuestieDB.questDrops = nil, nil, {}
 end
 
 function QuestieDB.Read(kind, id, fields)
@@ -89,7 +89,7 @@ local function support(name)
 end
 
 function QuestieDB.MapOfArea(areaID)
-    if not QuestieDB.zones then
+    if not zoneMaps then
         if not QuestieDB.Lib() then return nil end
         local zones = {}
         local zoneDB = support("ZoneDB")
@@ -101,15 +101,15 @@ function QuestieDB.MapOfArea(areaID)
                 end
             end
         end
-        QuestieDB.zones = zones
+        zoneMaps = zones
     end
-    return QuestieDB.zones[areaID] or nil
+    return zoneMaps[areaID] or nil
 end
 
 -- Drop tables: { [itemID] = { [npcID] = percent } }, Wowhead's first, then CMaNGOS's for items
 -- Wowhead lacks. The first call reads the whole table (a large one): call it out of combat.
 function QuestieDB.DropRates(itemID)
-    if not QuestieDB.drops then
+    if not dropTables then
         if not QuestieDB.Lib() then return nil end
         local drops = {}
         local module = support("QuestieClassicItemDrops") or support("DropDB")
@@ -118,9 +118,9 @@ function QuestieDB.DropRates(itemID)
                 if type(item) == "number" and type(rates) == "table" and not drops[item] then drops[item] = rates end
             end
         end
-        QuestieDB.drops = drops
+        dropTables = drops
     end
-    local rates = QuestieDB.drops[itemID]
+    local rates = dropTables[itemID]
     if type(rates) ~= "table" then return nil end
     local out
     for npc, chance in pairs(rates) do
@@ -132,17 +132,15 @@ function QuestieDB.DropRates(itemID)
     return out
 end
 
-QuestieDB.questDrops = {}
-
 -- QuestieDB's objectives are { creatures, objects, items, reputation, killCredit, spells }; an item
 -- objective is { itemID, text, count }. `index` is its place among the quest's item objectives,
 -- which matches the quest log's item objectives in order.
 function QuestieDB.QuestDrops(questID)
-    local cached = QuestieDB.questDrops[questID]
+    local cached = questDrops[questID]
     if cached ~= nil then return cached or nil end
     local quest = QuestieDB.Read("Quest", questID, { "objectives" })
     if not quest then
-        if QuestieDB.Lib() then QuestieDB.questDrops[questID] = false end
+        if QuestieDB.Lib() then questDrops[questID] = false end
         return nil
     end
     local out = {}
@@ -159,7 +157,7 @@ function QuestieDB.QuestDrops(questID)
         end
         if npcs then out[#out + 1] = { itemID = itemID, index = index, npcs = npcs } end
     end
-    QuestieDB.questDrops[questID] = out
+    questDrops[questID] = out
     return out
 end
 

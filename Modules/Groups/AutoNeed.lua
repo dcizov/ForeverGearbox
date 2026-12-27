@@ -5,7 +5,7 @@
 -- Events: START_LOOT_ROLL (rollID, rollTime, lootHandle). Settings: chat.
 --
 -- Rolls already open when the module starts (a /reload or login mid-roll) are
--- read from GetActiveLootRollIDs, or from Blizzard's GroupLootFrame1..4 on clients without it.
+-- read from GetActiveLootRollIDs.
 local _, ns = ...
 local L = ns.L
 local Kit = ns.Kit
@@ -20,8 +20,8 @@ module.category = "groups"
 
 module.options = { Kit.Options.Chat(L.AUTONEED_CHAT_DESC) }
 
--- Enum.ItemClass.Miscellaneous and its Companion Pets / Mount subclasses.
-local MISC, PET, MOUNT = 15, 2, 5
+local MISC = Enum.ItemClass.Miscellaneous
+local PET, MOUNT = Enum.ItemMiscellaneousSubclass.CompanionPet, Enum.ItemMiscellaneousSubclass.Mount
 local NEED = 1 -- RollOnLoot roll type: 0 pass, 1 need, 2 greed
 local done = {}  -- rolls already handled, so a repeated event doesn't roll twice
 
@@ -33,13 +33,12 @@ local function collected(itemID, classID, subclassID)
         local mountID = C_MountJournal.GetMountFromItem(itemID)
         return mountID ~= nil and select(11, C_MountJournal.GetMountInfoByID(mountID)) == true
     elseif classID == MISC and subclassID == PET then
-        local speciesID = C_PetJournal and C_PetJournal.GetPetInfoByItemID
-            and select(13, C_PetJournal.GetPetInfoByItemID(itemID))
+        local speciesID = select(13, C_PetJournal.GetPetInfoByItemID(itemID))
         if not speciesID then return false end
         local have, limit = C_PetJournal.GetNumCollectedInfo(speciesID)
         return Kit.IsNumber(have) and Kit.IsNumber(limit) and limit > 0 and have >= limit
     end
-    return PlayerHasToy ~= nil and PlayerHasToy(itemID) == true
+    return PlayerHasToy(itemID) == true
 end
 
 -- Toys are not an item class of their own, so they are recognised through C_ToyBox.
@@ -47,7 +46,7 @@ local function wanted(link)
     local itemID, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(link)
     if not itemID then return false end
     local kind = classID == MISC and (subclassID == PET or subclassID == MOUNT)
-        or C_ToyBox ~= nil and C_ToyBox.GetToyInfo(itemID) ~= nil
+        or C_ToyBox.GetToyInfo(itemID) ~= nil
     return kind and not collected(itemID, classID, subclassID)
 end
 
@@ -64,17 +63,6 @@ local function onLootRoll(_, rollID)
     end
 end
 
--- The rolls open right now.
-local function openRolls()
-    if GetActiveLootRollIDs then return GetActiveLootRollIDs() or {} end
-    local ids = {}
-    for i = 1, NUM_GROUP_LOOT_FRAMES or 4 do
-        local frame = _G["GroupLootFrame" .. i]
-        if frame and frame:IsShown() and frame.rollID then ids[#ids + 1] = frame.rollID end
-    end
-    return ids
-end
-
 local catchUp = Kit.Timer(module)
 
 module.OnEnable = function(self)
@@ -82,6 +70,6 @@ module.OnEnable = function(self)
     self:On("START_LOOT_ROLL", onLootRoll)
     -- A moment after start, so the roll frames are up after a /reload.
     catchUp:Start(1, function()
-        for _, rollID in ipairs(openRolls()) do onLootRoll(nil, rollID) end
+        for _, rollID in ipairs(GetActiveLootRollIDs() or {}) do onLootRoll(nil, rollID) end
     end)
 end

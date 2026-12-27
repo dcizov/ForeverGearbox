@@ -46,16 +46,12 @@ module.options = {
     Kit.Options.Chat(L.INSTLIMIT_CHAT_DESC),
 }
 
-function module:IsAvailable()
-    return GetInstanceInfo ~= nil and IsInInstance ~= nil
-end
-
 local current   -- the entry for the dungeon the player is in, or nil outside one
 local created   -- whether `current` was created on this visit (and may be folded into another)
 local me        -- the character's first name and surname, set in OnEnable, stored on each entry as `char`
 
 -- Server time, so stored timestamps survive relogs and match the server's own hour.
-local function now() return GetServerTime and GetServerTime() or time() end
+local now = GetServerTime
 
 local function list()
     local db = ns.DB()

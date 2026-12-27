@@ -51,7 +51,36 @@ local module = ns.Register("ExtrasLootLog", L.LOOTFEED_DESC, {
 
 module.title = L.LOOTFEED_TITLE
 module.category = "items"
-local feed = Rows.New(module)
+
+-- Session history (this login only, not saved): what the player gained, for /loot
+-- (LootHistory.lua). Each record: { time, kind, id, link, name, icon, quality, count }; money and
+-- experience also add to the totals. Listeners get (record) after each one.
+local History = { records = {}, money = 0, xp = 0, listeners = {} }
+ns.LootHistory = History
+local MAX_RECORDS = 500
+function History.Add(record)
+    record.time = time()
+    local list = History.records
+    list[#list + 1] = record
+    if #list > MAX_RECORDS then table.remove(list, 1) end
+    if record.kind == "money" then History.money = History.money + record.count end
+    if record.kind == "xp" then History.xp = History.xp + record.count end
+    for _, fn in ipairs(History.listeners) do Kit.Call(fn, record) end
+end
+function History.Watch(fn)
+    History.listeners[#History.listeners + 1] = fn
+end
+-- The /loot window's toggle, which LootHistory.lua hands over once its window code has loaded.
+-- Callers ask CanToggle and call Toggle; neither looks into this table for a field another file set.
+local openWindow
+function History.SetToggle(fn) openWindow = fn end
+function History.CanToggle() return openWindow ~= nil end
+function History.Toggle()
+    if openWindow then return openWindow() end
+    return false
+end
+
+local feed = Rows.New(module, History)
 
 local SHOW, LOOK = L.LOOTFEED_SECTION_SHOW, L.LOOTFEED_SECTION_LOOK
 module.options = {
@@ -198,13 +227,13 @@ local function lowestQuality()
     return tonumber(module.db.quality) or 0
 end
 
--- Quality from the link itself, for items not yet in the client cache. Newer links carry
--- "|cnIQ<n>:" color tags; older ones a hex color matched against ITEM_QUALITY_COLORS.
+-- Quality from the link itself, for items not yet in the client cache. Most links carry
+-- "|cnIQ<n>:" color tags; some still a hex color, matched against ITEM_QUALITY_COLORS.
 local function qualityFromLink(link)
     local q = tonumber(link:match("|cnIQ(%d):"))
     if q then return q end
     local hex = link:match("|c(%x%x%x%x%x%x%x%x)")
-    if hex and ITEM_QUALITY_COLORS then
+    if hex then
         hex = hex:lower()
         for quality, color in pairs(ITEM_QUALITY_COLORS) do
             if color.hex and color.hex:lower():find(hex, 1, true) then return quality end
@@ -219,34 +248,6 @@ local function startsQuest(link)
     for _, line in ipairs(data.lines) do
         if line.leftText == ITEM_STARTS_QUEST then return true end
     end
-    return false
-end
-
--- Session history (this login only, not saved): what the player gained, for /loot
--- (LootHistory.lua). Each record: { time, kind, id, link, name, icon, quality, count }; money and
--- experience also add to the totals. Listeners get (record) after each one.
-local History = { records = {}, money = 0, xp = 0, listeners = {} }
-ns.LootHistory = History
-local MAX_RECORDS = 500
-function History.Add(record)
-    record.time = time()
-    local list = History.records
-    list[#list + 1] = record
-    if #list > MAX_RECORDS then table.remove(list, 1) end
-    if record.kind == "money" then History.money = History.money + record.count end
-    if record.kind == "xp" then History.xp = History.xp + record.count end
-    for _, fn in ipairs(History.listeners) do Kit.Call(fn, record) end
-end
-function History.Watch(fn)
-    History.listeners[#History.listeners + 1] = fn
-end
--- The /loot window's toggle, which LootHistory.lua hands over once its window code has loaded.
--- Callers ask CanToggle and call Toggle; neither looks into this table for a field another file set.
-local openWindow
-function History.SetToggle(fn) openWindow = fn end
-function History.CanToggle() return openWindow ~= nil end
-function History.Toggle()
-    if openWindow then return openWindow() end
     return false
 end
 
@@ -388,11 +389,9 @@ end
 
 -- Bags: the general-purpose bags only (family 0); quivers and profession bags hold one kind of thing.
 local function freeSlots()
-    local Container = C_Container
-    if not (Container and Container.GetContainerNumFreeSlots) then return end
     local free = 0
-    for bag = BACKPACK_CONTAINER or 0, NUM_BAG_SLOTS or 4 do
-        local n, family = Container.GetContainerNumFreeSlots(bag)
+    for bag = BACKPACK_CONTAINER, NUM_BAG_SLOTS do
+        local n, family = C_Container.GetContainerNumFreeSlots(bag)
         if Kit.IsNumber(n) and (not Kit.IsNumber(family) or family == 0) then free = free + n end
     end
     return free
@@ -402,7 +401,6 @@ end
 local lastFree
 local function checkBags()
     local free = freeSlots()
-    if not free then return end
     local before, warn = lastFree, module.db.bagWarn
     lastFree = free
     if warn <= 0 or not before or free >= before then return end
@@ -422,9 +420,6 @@ end
 -- A chat filter takes out the lines the feed shows instead: your own loot (when Items is on), your
 -- money (Money) and currencies (Currency). It moves your loot from chat to the feed; it deletes
 -- nothing: lines the feed doesn't show, others' loot and rolls, stay in chat.
-local addFilter = ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter or ChatFrame_AddMessageEventFilter
-local removeFilter = ChatFrameUtil and ChatFrameUtil.RemoveMessageEventFilter or ChatFrame_RemoveMessageEventFilter
-
 local function shownInFeed(event, text)
     if not (module.enabled and module.db.hideChat and Kit.IsText(text)) then return false end
     local db = module.db
@@ -443,10 +438,9 @@ local FILTERED = { "CHAT_MSG_LOOT", "CHAT_MSG_MONEY", "CHAT_MSG_CURRENCY" }
 local filtering = false
 
 local function setFilters(on)
-    if on == filtering or not (addFilter and removeFilter) then return end
-    for _, event in ipairs(FILTERED) do
-        if on then addFilter(event, chatFilter) else removeFilter(event, chatFilter) end
-    end
+    if on == filtering then return end
+    local change = on and ChatFrameUtil.AddMessageEventFilter or ChatFrameUtil.RemoveMessageEventFilter
+    for _, event in ipairs(FILTERED) do change(event, chatFilter) end
     filtering = on
 end
 ns.Test.LootFeed = { ShownInFeed = shownInFeed }
@@ -467,9 +461,9 @@ module.OnEnable = function(self)
     self:On("PLAYER_XP_UPDATE", onXP)
     self:On("CHAT_MSG_SKILL", onSkill)
     self:On("BAG_UPDATE_DELAYED", onBags)
-    -- Rows let the mouse through in combat : redraw as combat starts and ends.
-    self:On("PLAYER_REGEN_DISABLED", feed.Redraw)
-    self:On("PLAYER_REGEN_ENABLED", feed.Redraw)
+    -- Rows let the mouse through in combat.
+    self:On("PLAYER_REGEN_DISABLED", function() feed.SetFighting(true) end)
+    self:On("PLAYER_REGEN_ENABLED", function() feed.SetFighting(false) end)
     Kit.EditMode.Register(self, frame, L.LOOTFEED_TITLE, feed.Place, feed.Preview)
 end
 

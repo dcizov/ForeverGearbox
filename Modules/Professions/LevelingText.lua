@@ -1,7 +1,6 @@
 -- Profession Leveling, the panel's words (part of the ExtrasSkillUp module): money, item and step
--- texts, the tooltips of steps, materials and stops, and what a click on them does. Shared with
--- LevelingRows.lua and LevelingPanel.lua through ns.LevelingText (and the SkillUp functions the
--- checks read).
+-- texts, the route's money, the tooltips of steps, materials and stops, and what a click on them
+-- does. All of it is on ns.LevelingText, for LevelingRows.lua and LevelingPanel.lua.
 local _, ns = ...
 local SkillUp = ns.SkillUp
 assert(SkillUp, "LevelingText.lua loads after Leveling.lua (ForeverGearbox.toc)")
@@ -9,6 +8,9 @@ assert(SkillUp, "LevelingText.lua loads after Leveling.lua (ForeverGearbox.toc)"
 local Kit = ns.Kit
 local L = ns.L
 local module = SkillUp.module
+
+local Text = {}
+ns.LevelingText = Text
 
 local SOFT = { 0.73, 0.67, 0.56 } -- secondary text, the craft page's tan
 local stopWhere -- where a stop is; defined with the stops, used by the step tooltips above them
@@ -23,8 +25,8 @@ local STOP_ICONS = {
 
 -- Text ----------------------------------------------------------------------------------------------
 
----Money in its two largest coins with the coins' colours: 96g, 6g 81s, 56s, 10s 50c.
-function SkillUp.Coins(copper)
+-- Money in its two largest coins with the coins' colours: 96g, 6g 81s, 56s, 10s 50c.
+function Text.Coins(copper)
     copper = math.floor((copper or 0) + 0.5)
     local negative = copper < 0
     copper = math.abs(copper)
@@ -37,7 +39,7 @@ function SkillUp.Coins(copper)
     else text = C end
     return negative and ("-" .. text) or text
 end
-local coins = SkillUp.Coins
+local coins = Text.Coins
 
 local function modeLabel(mode)
     return mode == "fastest" and L.SKILLUP_MODE_FASTEST or L.SKILLUP_MODE_CHEAPEST
@@ -51,8 +53,8 @@ end
 -- The other plan's differences as signed figures ("-127 crafts", "+15s 86c"), in the order the
 -- other mode cares about: Fastest's crafts and stops first, Cheapest's gold.
 local function signed(n) return (n > 0 and "+" or "-") .. math.abs(n) end
-function SkillUp.CompareShort(route)
-    local long, same = SkillUp.CompareText(route)
+function Text.CompareShort(route)
+    local long, same = Text.CompareText(route)
     if not long or same then return long end
     local r, other = route.result, route.other
     local o = other.result
@@ -68,9 +70,9 @@ function SkillUp.CompareShort(route)
     return L.SKILLUP_COMPARE_SHORT:format(modeLabel(other.mode), table.concat(list, " · ")), false
 end
 
----What the other plan (Cheapest or Fastest) would change, as "Fastest: 2 fewer crafts, 3 fewer stops,
----49g more in the end." Nil while either has an unpriced material or they reach different skills.
-function SkillUp.CompareText(route)
+-- What the other plan (Cheapest or Fastest) would change, as "Fastest: 2 fewer crafts, 3 fewer stops,
+-- 49g more in the end." Nil while either has an unpriced material or they reach different skills.
+function Text.CompareText(route)
     local r, other = route and route.result, route and route.other
     local o = other and other.result
     if not (r and o) or r.unpriced or o.unpriced or r.reached ~= o.reached then return nil end
@@ -103,9 +105,9 @@ end
 -- An item's name and quality. The client has only the items it has loaded: the names the panel
 -- showed are kept (module.db.itemNames, per client language), so an item seen before shows its name
 -- at once. One never seen is asked for, a placeholder shows meanwhile, and the panel redraws when it
--- arrives (GET_ITEM_INFO_RECEIVED, Leveling.lua).
+-- arrives (GET_ITEM_INFO_RECEIVED, LevelingJob.lua).
 local function knownNames()
-    local db, locale = module.db, GetLocale and GetLocale() or ""
+    local db, locale = module.db, GetLocale()
     if db.namesLocale ~= locale then
         db.itemNames, db.namesLocale = {}, locale
     end
@@ -127,17 +129,17 @@ local function itemName(itemID)
         end
         return name
     end
-    if Kit.IsNumber(itemID) and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(itemID) end
+    if Kit.IsNumber(itemID) then C_Item.RequestLoadItemDataByID(itemID) end
     local kept = known[itemID]
     if type(kept) == "table" and Kit.IsText(kept[1], true) then return kept[1], kept[2] end
     SkillUp.namesMissing = true
-    return RETRIEVING_ITEM_INFO or "..."
+    return RETRIEVING_ITEM_INFO
 end
 
 local function qualityName(itemID)
     local name, keptQuality = itemName(itemID)
     local q = itemQuality(itemID) or keptQuality
-    local color = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    local color = q and ITEM_QUALITY_COLORS[q]
     return color and color.hex and (color.hex .. name .. "|r") or name
 end
 
@@ -149,7 +151,7 @@ local function times(n) return (" |cffffd100×%d|r"):format(n or 0) end
 
 -- A step's title and its sub line. A craft: its name in white, ×crafts in gold; under it the skill it
 -- covers and, when merchants pay for what it makes, "sell them".
-function SkillUp.StepText(step)
+function Text.StepText(step)
     if step.kind == "craft" then
         local sub = L.SKILLUP_SPAN:format(step.from, step.to)
         if (step.back or 0) > 0 then sub = sub .. " · " .. L.SKILLUP_SELL_THEM end
@@ -183,7 +185,7 @@ local function stepFigure(step)
     if step.cost < 0 then return "", WHITE end
     return coins(step.cost), WHITE
 end
-SkillUp.StepFigure = stepFigure
+Text.StepFigure = stepFigure
 
 -- How a learn or rank step is had: "trainer", "merchant", "auction" or "held" (in the bags).
 local function learnKind(step)
@@ -217,6 +219,56 @@ local function stepIcon(step)
     return output and C_Item.GetItemIconByID(output) or 134400
 end
 
+-- What a material of the step still takes, at the row's right: "have all" (green), "make 3" when
+-- the plan makes it; nothing when it is bought, since the Shopping Trip below says where and for how
+-- much (the material's tooltip says it too, for a folded trip).
+function Text.MaterialFigure(need, have, row)
+    if have >= need then return L.SKILLUP_HAVE_ALL, GREEN end
+    if row and row.craft then return L.SKILLUP_MAKE_SHORT:format(row.craft.crafts), SOFT end
+    return "", WHITE
+end
+
+-- The route's money --------------------------------------------------------------------------------
+
+-- What you spend up front (materials, training, recipes), as money like the list's ("192g"), "+"
+-- after it while a material has no price.
+function Text.SpendText(result)
+    local pay = (result.spend or 0) + (result.fees or 0)
+    return coins(pay) .. (result.unpriced and "+" or "")
+end
+
+-- The header's figure, the one Cheapest is chosen by: what the route costs once what it makes is sold
+-- to merchants ("24g", white like the list's money), or what it earns ("+82s", green). Where nothing
+-- is sold back, or a material has no price, it is what you spend. Words only when there is no figure.
+function Text.TotalText(result)
+    if not result then return "", WHITE end
+    local pay = (result.spend or 0) + (result.fees or 0)
+    if not result.unpriced and (result.back or 0) > 0 then
+        local total = result.total or 0
+        if total < 0 then return "+" .. coins(-total), GREEN end
+        if total == 0 then return L.SKILLUP_COSTS_NOTHING, GOLD end
+        return coins(total), WHITE
+    end
+    if pay <= 0 and result.unpriced then return L.SKILLUP_TOTAL_UNKNOWN, SOFT end
+    if pay <= 0 then return L.SKILLUP_COSTS_NOTHING, GOLD end
+    return Text.SpendText(result), WHITE
+end
+
+local function hex(c)
+    return ("|cff%02x%02x%02x"):format(c[1] * 255, c[2] * 255, c[3] * 255)
+end
+
+-- The header's money: what you pay up front ("Up front 196g", gold label) and, where something is
+-- sold back, under it in smaller type what the route costs in the end ("In the end 24g", tan
+-- label; the figure green when it earns). Each its own string: one string with a line break
+-- shows only its first line. Otherwise the one figure, unlabelled: what you spend.
+function Text.HeaderText(result)
+    local total, color = Text.TotalText(result)
+    if not result or result.unpriced or (result.back or 0) <= 0 then return hex(color) .. total .. "|r", nil end
+    return ("%s%s|r %s"):format(hex(GOLD), L.SKILLUP_HEAD_SPEND, Text.SpendText(result)),
+        ("%s%s|r %s%s|r"):format(hex(SOFT), L.SKILLUP_HEAD_NET, hex(color), total)
+end
+
 -- Tooltips --------------------------------------------------------------------------------------
 
 local function hint(text) ns.Hint(GameTooltip, text) end
@@ -232,7 +284,7 @@ end
 local function stepTip(owner, step)
     if GameTooltip:IsForbidden() then return end
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-    local title, sub = SkillUp.StepText(step)
+    local title, sub = Text.StepText(step)
     GameTooltip:SetText(title, 1, 1, 1)
     GameTooltip:AddLine(sub, SOFT[1], SOFT[2], SOFT[3], true)
     if step.kind == "craft" then
@@ -255,7 +307,7 @@ end
 local function materialTip(owner, itemID, row)
     if GameTooltip:IsForbidden() then return end
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-    if GameTooltip.SetItemByID then GameTooltip:SetItemByID(itemID) else GameTooltip:SetText((itemName(itemID))) end
+    GameTooltip:SetItemByID(itemID)
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine(L.SKILLUP_TITLE, GOLD[1], GOLD[2], GOLD[3])
     if row then
@@ -296,7 +348,7 @@ end
 local function stopTip(owner, stop, index)
     if GameTooltip:IsForbidden() then return end
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-    local title = SkillUp.StopTitle(stop)
+    local title = Text.StopTitle(stop)
     GameTooltip:SetText(("%d. %s"):format(index, title), 1, 1, 1)
     if stop.place then
         GameTooltip:AddLine(stopWhere(stop), SOFT[1], SOFT[2], SOFT[3])
@@ -312,7 +364,7 @@ end
 
 -- The place's name alone: the row's icon already says what it is (STOP_ICONS), so no "(auction
 -- house)" or "(trainer)" after it. Without a known place, what kind of place to look for.
-function SkillUp.StopTitle(stop)
+function Text.StopTitle(stop)
     local p = stop.place
     if stop.kind == "mail" then return L.SKILLUP_STOP_MAIL end
     if stop.kind == "bank" then return L.SKILLUP_STOP_BANK end
@@ -375,12 +427,11 @@ local function recipeName(id)
 end
 
 -- A right-click on a craft or learn step: a small menu whose one entry skips the recipe, so nothing
--- is skipped by a stray click. The plan is made again without it.
-local function stepMenu(step)
+-- is skipped by a stray click. The plan is made again without it. The menu closes with `owner`, the panel.
+local function stepMenu(step, owner)
     local line = SkillUp.route and SkillUp.route.line
     if not (line and (step.kind == "craft" or step.kind == "learn")) then return end
-    if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
-    MenuUtil.CreateContextMenu(panel, function(_, root)
+    MenuUtil.CreateContextMenu(owner, function(_, root)
         root:CreateTitle(step.recipe.name or recipeName(step.recipe.id))
         root:CreateButton(L.SKILLUP_SKIP, function() SkillUp.LeaveOut(line, step.recipe.id, true) end)
     end)
@@ -390,21 +441,19 @@ end
 -- Opened from the "2 skipped" link at the header's right.
 local function skippedMenu(owner)
     local route = SkillUp.route
-    if not (route and MenuUtil and MenuUtil.CreateContextMenu) then return end
+    if not route then return end
     local line = route.line
     MenuUtil.CreateContextMenu(owner, function(_, root)
         root:CreateTitle(L.SKILLUP_LEFT_OUT)
         for _, id in ipairs(SkillUp.LeftOut(line)) do
-            if root.CreateCheckbox then
-                root:CreateCheckbox(recipeName(id), function() return SkillUp.IsLeftOut(line, id) end,
-                    function() SkillUp.LeaveOut(line, id, not SkillUp.IsLeftOut(line, id)) end)
-            end
+            root:CreateCheckbox(recipeName(id), function() return SkillUp.IsLeftOut(line, id) end,
+                function() SkillUp.LeaveOut(line, id, not SkillUp.IsLeftOut(line, id)) end)
         end
     end)
 end
 
-local function clickStep(step, button)
-    if button == "RightButton" then return stepMenu(step) end
+local function clickStep(step, button, owner)
+    if button == "RightButton" then return stepMenu(step, owner) end
     if step.kind == "learn" and learnKind(step) == "auction" and step.recipe.learn.item
         and ns.Kit.AuctionHouseOpen() then
         return ns.Kit.SearchAuctionHouse(step.recipe.learn.item)
@@ -415,9 +464,8 @@ end
 
 local function clickItem(itemID)
     local link = select(2, C_Item.GetItemInfo(itemID))
-    local insertLink = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
-    if IsModifiedClick and IsModifiedClick("CHATLINK") and link and insertLink and insertLink(link) then return end
-    if IsAltKeyDown and IsAltKeyDown() then
+    if link and IsModifiedClick("CHATLINK") and ChatFrameUtil.InsertLink(link) then return end
+    if IsAltKeyDown() then
         local m = SkillUp.NearestMerchant(itemID)
         if m and ns.MapPin.Set(m.mapID, m.x, m.y, L.SKILLUP_PIN_MERCHANT:format(m.name)) then
             ns.Say(module, L.SKILLUP_PIN_SET:format(ns.Kit.Gold(m.name), m.zone or "?"))
@@ -442,16 +490,15 @@ end
 -- some back, up front, back and net; then how old the prices are. r is the planner's result.
 local function moneyTip(owner, r, seen)
     if not r or GameTooltip:IsForbidden() then return end
-    local coins = SkillUp.Coins
     GameTooltip:SetOwner(owner, "ANCHOR_BOTTOMLEFT")
     local sold = not r.unpriced and r.back > 0
     GameTooltip:SetText(sold and L.SKILLUP_NET_TITLE or L.SKILLUP_TOTAL_TIP, 1, 1, 1)
     GameTooltip:AddDoubleLine(L.SKILLUP_TIP_SPEND, coins(r.spend), 1, 0.82, 0, 1, 1, 1)
     if r.fees > 0 then GameTooltip:AddDoubleLine(L.SKILLUP_TIP_FEES, coins(r.fees), 1, 0.82, 0, 1, 1, 1) end
     if sold then
-        GameTooltip:AddDoubleLine(L.SKILLUP_TIP_UP_FRONT, SkillUp.SpendText(r), 1, 0.82, 0, 1, 1, 1)
+        GameTooltip:AddDoubleLine(L.SKILLUP_TIP_UP_FRONT, Text.SpendText(r), 1, 0.82, 0, 1, 1, 1)
         GameTooltip:AddDoubleLine(L.SKILLUP_TIP_BACK, "+" .. coins(r.back), 1, 0.82, 0, GREEN[1], GREEN[2], GREEN[3])
-        local net, c = SkillUp.TotalText(r)
+        local net, c = Text.TotalText(r)
         GameTooltip:AddDoubleLine(L.SKILLUP_TIP_NET, net, 1, 0.82, 0, c[1], c[2], c[3])
         GameTooltip:AddLine(L.SKILLUP_NET_TIP, SOFT[1], SOFT[2], SOFT[3], true)
     end
@@ -463,9 +510,23 @@ end
 
 ns.Test.LevelingText = { ItemName = itemName, StepMenu = stepMenu }
 
-ns.LevelingText = {
-    SOFT = SOFT, STOP_ICONS = STOP_ICONS, Ago = ago, LearnHint = learnHint, StopWhere = stopWhere,
-    ModeLabel = modeLabel, ItemQuality = itemQuality, QualityName = qualityName, StepIcon = stepIcon,
-    ThingText = thingText, SimpleTip = simpleTip, StepTip = stepTip, MaterialTip = materialTip,
-    StopTip = stopTip, MoneyTip = moneyTip, SkippedMenu = skippedMenu, ClickStep = clickStep, ClickItem = clickItem, ClickStop = clickStop,
-}
+-- The rest of what the panel and its rows use.
+Text.SOFT = SOFT
+Text.STOP_ICONS = STOP_ICONS
+Text.Ago = ago
+Text.LearnHint = learnHint
+Text.StopWhere = stopWhere
+Text.ModeLabel = modeLabel
+Text.ItemQuality = itemQuality
+Text.QualityName = qualityName
+Text.StepIcon = stepIcon
+Text.ThingText = thingText
+Text.SimpleTip = simpleTip
+Text.StepTip = stepTip
+Text.MaterialTip = materialTip
+Text.StopTip = stopTip
+Text.MoneyTip = moneyTip
+Text.SkippedMenu = skippedMenu
+Text.ClickStep = clickStep
+Text.ClickItem = clickItem
+Text.ClickStop = clickStop

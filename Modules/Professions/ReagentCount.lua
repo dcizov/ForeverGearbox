@@ -16,11 +16,6 @@ local module = ns.Register("ExtrasReagentCount", L.REAGENTS_DESC, {
 module.title = L.REAGENTS_TITLE
 module.category = "professions"
 
--- Hidden from the module list on clients without the recipe schematic API.
-function module:IsAvailable()
-    return C_TradeSkillUI ~= nil and C_TradeSkillUI.GetRecipeSchematic ~= nil and C_Item.GetItemSpell ~= nil
-end
-
 local CLASS_ENHANCEMENT = 8 -- enchant scrolls: their spell is the enchant, not a recipe
 local cache = {} -- item ID -> { reagents = { {itemID|currencyID, need} }, output }, or false for "no recipe"
 
@@ -29,7 +24,7 @@ local cache = {} -- item ID -> { reagents = { {itemID|currencyID, need} }, outpu
 local function reagentsOf(itemID)
     if cache[itemID] ~= nil then return cache[itemID] end
     if not C_Item.IsItemDataCachedByID(itemID) then
-        if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(itemID) end
+        C_Item.RequestLoadItemDataByID(itemID)
         return false
     end
     local info = false

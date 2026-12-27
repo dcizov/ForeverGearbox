@@ -236,8 +236,8 @@ local function hookOnce(module, target, method, fn, install)
     end)
 end
 
--- module:Hook("GlobalFunction", fn) or module:Hook(object, "Method", fn). Does nothing when the
--- function isn't on this client.
+-- module:Hook("GlobalFunction", fn) or module:Hook(object, "Method", fn). Does nothing when there
+-- is no such function.
 ---@param target string|table a global function's name, or an object
 ---@param method string|function the object's method name, or fn for a global
 ---@param fn? function
@@ -281,17 +281,13 @@ local function postCallList(kind)
     end)
     return list
 end
-if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
-    for _, kind in ipairs({ Enum.TooltipDataType.Item, Enum.TooltipDataType.Unit }) do
-        if kind then postCallList(kind) end
-    end
-end
+postCallList(Enum.TooltipDataType.Item)
+postCallList(Enum.TooltipDataType.Unit)
 
 -- fn(tooltip, data) after the game fills in a tooltip of `kind` (Enum.TooltipDataType).
 ---@param kind integer Enum.TooltipDataType
 ---@param fn fun(tooltip: GameTooltip, data: table)
 function Module:TooltipPostCall(kind, fn)
-    if not (TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and kind) then return end
     hookOnce(self, TooltipDataProcessor, kind, fn, function(hook)
         local list = postCallList(kind)
         list[#list + 1] = hook
@@ -301,9 +297,7 @@ end
 -- fn(tooltip, data) on every item tooltip, while the module is on.
 ---@param fn fun(tooltip: GameTooltip, data: table)
 function Module:OnItemInfo(fn)
-    if Enum and Enum.TooltipDataType then
-        self:TooltipPostCall(Enum.TooltipDataType.Item, fn)
-    end
+    self:TooltipPostCall(Enum.TooltipDataType.Item, fn)
 end
 
 -- A chat line the module shows by itself, unless the player turned its Chat Messages off.
@@ -438,6 +432,9 @@ local function stop(module)
 end
 
 -- What the Kit made for a module (marks, map layers, Edit Mode boxes) to undo when it turns off.
+-- Two fields on the module are shared with the Kit as well: `_timers`, the list Kit.Timer adds its
+-- timers to and stop() cancels; and `_stops`, how often the module turned off, which stop() counts
+-- and Kit.After and Kit.WhenQuiet compare, so a call from before a stop doesn't run after it.
 ---@param module GearboxModule
 ---@param fn function
 function ns.OnModuleStop(module, fn)

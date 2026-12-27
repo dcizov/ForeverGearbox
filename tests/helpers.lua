@@ -30,3 +30,40 @@ end
 
 -- The first frame made so far that pred(frame) accepts.
 function find(pred) for _, f in ipairs(FRAMES) do if pred(f) then return f end end end
+
+-- The game's functions as they are now, for restoreGame: global functions, and those in the API's
+-- tables (C_Item, Settings, ...: names in CamelCase; the UPPER_CASE state tables are left alone).
+function snapshotGame()
+  local snap = { hooks = #HOOKS, places = {} }
+  local function keep(t, k, v) snap.places[#snap.places + 1] = { t = t, k = k, v = v } end
+  for name, v in pairs(_G) do
+    if type(v) == "function" then
+      keep(_G, name, v)
+    elseif type(v) == "table" and type(name) == "string" and name:match("^%u.*%l") and not getmetatable(v) then
+      local api = false
+      for k, fn in pairs(v) do if type(fn) == "function" then keep(v, k, fn); api = true end end
+      if api then keep(_G, name, v) end
+    end
+  end
+  return snap
+end
+
+-- Puts back every function a check file replaced or removed since `snap`. Hooks made meanwhile stay:
+-- a module hooks a function once and counts on it. Functions the file added stay too.
+function restoreGame(snap)
+  local hooks = {}
+  for i = snap.hooks + 1, #HOOKS do
+    local h = HOOKS[i]
+    hooks[h.t] = hooks[h.t] or {}
+    hooks[h.t][h.m] = hooks[h.t][h.m] or {}
+    table.insert(hooks[h.t][h.m], h.f)
+  end
+  for _, p in ipairs(snap.places) do
+    local since = hooks[p.t] and hooks[p.t][p.k]
+    if p.t[p.k] ~= p.v or since then
+      local v = p.v
+      for _, f in ipairs(since or {}) do v = hooked(v, f) end
+      p.t[p.k] = v
+    end
+  end
+end

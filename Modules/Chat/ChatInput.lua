@@ -23,13 +23,9 @@ local module = ns.Register("ChatInput", L.CHATINPUT_DESC, {
 module.title = L.CHATINPUT_TITLE
 module.category = "chat"
 
-function module:IsAvailable()
-    return FCF_FadeInChatFrame ~= nil and FCF_FadeOutChatFrame ~= nil
-end
-
 -- Only the IM style leaves the box on screen; the others hide it themselves.
 local function imStyle()
-    return GetCVar ~= nil and GetCVar("chatStyle") == "im"
+    return GetCVar("chatStyle") == "im"
 end
 
 module.notice = { { text = L.CHATINPUT_CLASSIC, description = L.CHATINPUT_CLASSIC_DESC,
@@ -65,7 +61,7 @@ local function update()
         box:SetAlpha((not im or box:HasFocus() or hover) and 1 or 0)
     end
 end
-module.Update = update -- for the checks
+ns.Test.ChatInput = { Update = update }
 
 local function onFadeIn()
     if not module.enabled then return end

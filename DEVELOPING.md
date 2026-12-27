@@ -20,11 +20,11 @@ and change log. This file explains how the code is built and how to work on it.
 | `Core/Diagnostics.lua` | `ns.Kit` too: `/fgb profile`'s timing (Timed, Perf*) and its report (`ns.Profile`), the Troubleshooting Log (Log*), startup costs |
 | `Core/Host.lua` | Modules: `ns.Register`, `module.db`, events and hooks, turning on and off, takeover |
 | `Core/Mover.lua` | `Kit.EditMode`: our own boxes in Blizzard's Edit Mode to move and scale a module's frame |
-| `Core/ItemMarks.lua` | `Kit.NewItemMarks`: icons on bag and merchant buttons (Stockpile) |
+| `Core/ItemMarks.lua` | `Kit.NewItemMarks`: icons on the merchant's item buttons (Stockpile) |
 | `Core/Version.lua` | Tells players with ForeverGearbox each other's version; says when a newer one is out, also at the next logins |
 | `Core/Flyout.lua` | Shared flyout: a line of small action buttons on Blizzard's flyout strip (drawers, Pet Food, Trinkets menu) |
 | `Core/Chat.lua` | What the chat modules share (`ns.Chat`) |
-| `Core/Integrations/` | What other addons know, read only, nil without them: `Auctionator.lua` (`ns.Auctionator`), `QuestieDB.lua` (`ns.QuestieDB`), `MapPin.lua` (`ns.MapPin`, the game's pin arrow addons show) |
+| `Core/Integrations/` | What other addons know, nil without them; only read, except its shopping lists: `Auctionator.lua` (`ns.Auctionator`), `QuestieDB.lua` (`ns.QuestieDB`), `Syndicator.lua` (`ns.Syndicator`, mail and alts), `MapPin.lua` (`ns.MapPin`, the game's pin arrow addons show) |
 | `Core/Settings/Settings.lua` | What the settings pages list, worked out from what modules declare (no frames) |
 | `Core/Settings/SettingsPages.lua` | Gearbox's pages in Blizzard's Options (Settings API); `/fgb`, `/gearbox` (`/fgb profile` hands over to `ns.Profile`) |
 | `Core/Settings/OtherAddons.lua`, `SettingsText.xml` | The Other Addons page (the one place other addons are named); the text row template |
@@ -104,6 +104,9 @@ Module names (saved-data keys) and their files:
   `OnItemInfo(fn)`: handlers run only while the module is on. Register them in `OnEnable`; Host
   drops them when it turns off. `module:Print(text)` follows the module's Chat Messages option.
 - Make Kit timers and item marks while the file loads, not in `OnEnable`.
+- Call what Forever always has directly (no `X and X()`, no number standing in for an `Enum`); a name
+  the tests lack goes into `tests/stubs/game.lua`. Ask first only for what may really be missing:
+  windows loaded on demand, another addon's tables, a global string the UI source doesn't show.
 - A module is on when the player wants it, its job isn't left to another addon (`ns.TakenOver`), and
   `IsAvailable` doesn't say false. Host marks it off before calling `OnDisable`.
 
@@ -196,6 +199,9 @@ luajit tests/run.lua
 - `tests/stubs/host.lua` fakes the Settings API and records what modules
   hand the Kit (Edit Mode frames, item marks, map layers, tooltip functions) for the checks.
 - `tests/helpers.lua` holds what the check files share (`option`, `noticeShown`, `runUntil`, `deepcopy`).
+- In combat (`COMBAT = true`) secure frames, and frames that hold or anchor one, refuse changes as in game;
+  any such attempt fails the check file and names the line.
+- Game functions a check file replaces are put back after it; other state (settings, bags, the clock) carries over.
 - `tests/checks/<page>/*.lua` hold the checks, by settings page (`core/` for Core). Each line prints
   PASS or FAIL. The last line says `ALL PASSED` or `SOME FAILED`, and the exit code is 1 on failure.
   `luajit tests/run.lua --only name,name` runs just those files (after `login`); each runs on its own.

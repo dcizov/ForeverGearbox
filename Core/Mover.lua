@@ -113,11 +113,6 @@ local LAYOUT = {
 }
 local HIGHLIGHT, SELECTED = "editmode-actionbar-highlight", "editmode-actionbar-selected"
 
-local function hasLook(kit)
-    return NineSliceUtil ~= nil and NineSliceUtil.ApplyLayout ~= nil and C_Texture ~= nil
-        and C_Texture.GetAtlasInfo(kit .. "-NineSlice-Corner") ~= nil
-end
-
 local selected -- the info whose box is picked (gold), or nil
 local glow = 1  -- how bright our boxes are: Blizzard's boxes' alpha, read while Edit Mode is open
 
@@ -126,21 +121,14 @@ local function dim(box)
         local texture = box[piece]
         if type(texture) == "table" and texture.SetAlpha then texture:SetAlpha(glow) end
     end
-    if box.tint then box.tint:SetAlpha(glow) end
 end
 
 local function look(info, picked)
     local box = info.box
     local kit = picked and SELECTED or HIGHLIGHT
-    if hasLook(kit) then
-        if box.kit ~= kit then
-            NineSliceUtil.ApplyLayout(box, LAYOUT, kit)
-            box.kit = kit
-        end
-    else
-        box.tint = box.tint or box:CreateTexture(nil, "BACKGROUND")
-        box.tint:SetAllPoints()
-        if picked then box.tint:SetColorTexture(1, 0.82, 0, 0.3) else box.tint:SetColorTexture(0.25, 0.55, 1, 0.3) end
+    if box.kit ~= kit then
+        NineSliceUtil.ApplyLayout(box, LAYOUT, kit)
+        box.kit = kit
     end
     box.text:SetShown(picked or box:IsMouseOver())
     dim(box)
@@ -228,10 +216,8 @@ local function newBox(info)
     -- SecureUtil.lua) when it doesn't fit. The mixin goes on our own font string only.
     local text = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
     text:SetAllPoints()
-    if Mixin and ShrinkUntilTruncateFontStringMixin then
-        Mixin(text, ShrinkUntilTruncateFontStringMixin)
-        text:SetFontObjectsToTry("GameFontHighlightLarge", "GameFontHighlightMedium", "GameFontHighlightSmall")
-    end
+    Mixin(text, ShrinkUntilTruncateFontStringMixin)
+    text:SetFontObjectsToTry("GameFontHighlightLarge", "GameFontHighlightMedium", "GameFontHighlightSmall")
     text:SetText(info.label)
     text:Hide()
     box.text = text
@@ -544,11 +530,9 @@ end
 -- or one of Blizzard's frames) takes over, so ours lets go.
 local function clickedElsewhere()
     if not selected then return end
-    local manager = Menu and Menu.GetManager and Menu.GetManager()
-    local menu = manager and manager.GetOpenMenu and manager:GetOpenMenu()
-    if menu and menu.IsMouseOver and menu:IsMouseOver() then return end
-    local foci = GetMouseFoci and GetMouseFoci() or {}
-    local focus = foci[1]
+    local menu = Menu.GetManager():GetOpenMenu()
+    if menu and menu:IsMouseOver() then return end
+    local focus = GetMouseFoci()[1]
     if focus == nil or focus == WorldFrame then return end
     if within(focus, dialog) or within(focus, EditModeManagerFrame) then return end
     for _, info in pairs(registered) do
@@ -583,11 +567,9 @@ local function setEditModeOpen(on)
     end
 end
 
-if EventRegistry then
-    local owner = {}
-    EventRegistry:RegisterCallback("EditMode.Enter", function() install(); setEditModeOpen(true) end, owner)
-    EventRegistry:RegisterCallback("EditMode.Exit", function() pick(nil); setEditModeOpen(false) end, owner)
-end
+local owner = {}
+EventRegistry:RegisterCallback("EditMode.Enter", function() install(); setEditModeOpen(true) end, owner)
+EventRegistry:RegisterCallback("EditMode.Exit", function() pick(nil); setEditModeOpen(false) end, owner)
 install()
 
 -- Combat: let go of the picked frame and stop a drag (Edit Mode itself closes in combat).

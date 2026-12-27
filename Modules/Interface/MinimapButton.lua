@@ -82,7 +82,6 @@ local function create()
 end
 
 module.OnEnable = function()
-    if not Minimap then return end -- always there in game
     if not button then create() end
     place()
     button:Show()

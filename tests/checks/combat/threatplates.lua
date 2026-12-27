@@ -130,12 +130,11 @@ TP.SetColor("dpsAggro", "00ff00")
 check(tp.db.colors.dpsAggro == "00FF00" and shows("dpsAggro") and PLATE.healthBar._sbc[2] == 1, "threat plates: an own color for one state")
 tp.db.colors = {}; tp.OnOptionChanged(tp)
 tp.db.palette = "traffic"; check(select(2, TP.Color("dpsNoaggro")) > 0.7, "threat plates: Green When Safe palette")
-Enum.NamePlateThreatDisplay = { HealthBarColor = 3 }
 local bits = {}; C_CVar.GetCVarBitfield = function(name, i) return name == "nameplateThreatDisplay" and bits[i] == true end
 check(noticeShown(tp, ns.L.THREATPLATES_GAMECOLORS) == false, "threat plates: no notice while the game's threat color is off")
 bits[3] = true
 check(noticeShown(tp, ns.L.THREATPLATES_GAMECOLORS) == true, "threat plates: a notice while the game's own threat color is on")
-C_CVar.GetCVarBitfield = nil
+C_CVar.GetCVarBitfield = function() return false end
 tp.db.palette = "blue"
 disable(tp)
 check(PLATE.healthBar._sbc[1] == 1 and PLATE.healthBar._sbc[2] == 0, "threat plates: off gives Blizzard's color back")

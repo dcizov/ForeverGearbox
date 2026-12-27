@@ -28,19 +28,12 @@ local overlay, spark, sweep, move
 -- The player cast bar's spark (atlas ui-castingbar-pip at 8 x 20, CastingBarFrameBaseTemplate's
 -- Spark in Blizzard_UIPanels_Game/Mainline/CastingBarFrame.xml), moved across the bar by a
 -- Translation animation whose offset is set to the bar's width at play time (the bar can be
--- resized). The classic spark file stands in on a client without that atlas.
-local PIP = "ui-castingbar-pip"
+-- resized).
 local function createSpark(host)
     overlay = CreateFrame("Frame", nil, host)
     spark = overlay:CreateTexture(nil, "OVERLAY")
-    if C_Texture.GetAtlasInfo(PIP) then
-        spark:SetAtlas(PIP)
-        spark:SetSize(8, 20)
-    else
-        spark:SetTexture("Interface\\CastingBar\\UI-CastingBar-Spark")
-        spark:SetBlendMode("ADD")
-        spark:SetSize(16, 28)
-    end
+    spark:SetAtlas("ui-castingbar-pip")
+    spark:SetSize(8, 20)
     spark:SetPoint("CENTER", overlay, "LEFT")
     spark:Hide()
     sweep = spark:CreateAnimationGroup()

@@ -11,14 +11,13 @@ local Kit = ns.Kit
 local module = SkillUp.module
 local memoized = SkillUp.Memoized
 
-local BASIC = 1   -- Enum.CraftingReagentType.Basic when the enum is missing
 local RANK_STEP = 75
 
 local function T() return C_TradeSkillUI end
 
 -- Levels and chance ---------------------------------------------------------------------------------
 
----{ yellow, gray, skillLine } of a recipe, or nil.
+-- { yellow, gray, skillLine } of a recipe, or nil.
 function SkillUp.Levels(info)
     if type(info) ~= "table" then return nil end
     local own = Kit.IsNumber(info.recipeID) and ns.RecipeSources[info.recipeID]
@@ -31,18 +30,14 @@ end
 
 -- Working Overtime (Legacy professions tree, node 110290, 5 ranks): each rank raises a yellow or
 -- green chance by 4% of itself (players' logs; not confirmed by the game).
-local OVERTIME_NODE, OVERTIME_TREE, OVERTIME_PER_RANK = 110290, 1187, 0.04
+local OVERTIME_NODE, OVERTIME_PER_RANK = 110290, 0.04
 local overtimeRank = 0
 function SkillUp.ReadOvertime()
     local rank = 0
-    local traits = C_Traits
-    if type(traits) == "table" and traits.GetConfigIDByTreeID and traits.GetNodeInfo then
-        local consts = Constants and Constants.LegacyConsts
-        local config = traits.GetConfigIDByTreeID(consts and consts.LEGACY_TREE_PROFESSIONS_ID or OVERTIME_TREE)
-        local info = Kit.IsNumber(config) and traits.GetNodeInfo(config, OVERTIME_NODE)
-        local r = type(info) == "table" and (info.activeRank or info.currentRank)
-        if Kit.IsNumber(r) then rank = math.max(0, math.min(r, 5)) end
-    end
+    local config = C_Traits.GetConfigIDByTreeID(Constants.LegacyConsts.LEGACY_TREE_PROFESSIONS_ID)
+    local info = Kit.IsNumber(config) and C_Traits.GetNodeInfo(config, OVERTIME_NODE)
+    local r = type(info) == "table" and (info.activeRank or info.currentRank)
+    if Kit.IsNumber(r) then rank = math.max(0, math.min(r, 5)) end
     local changed = rank ~= overtimeRank
     overtimeRank = rank
     return changed
@@ -52,7 +47,7 @@ function SkillUp.Chance(levels, skill, line)
     return ns.LevelingPlan.Chance(levels, skill + SkillUp.SkillBonus(line), SkillUp.Bonus())
 end
 
----Skill and the rank's most for a skill line, as the game reads them.
+-- Skill and the rank's most for a skill line, as the game reads them.
 function SkillUp.Skill(line)
     if not Kit.IsNumber(line) then return nil end
     local t = T()
@@ -62,9 +57,9 @@ function SkillUp.Skill(line)
     end
 end
 
----What racial and gear bonuses add to a profession's skill (a gnome's +15 Engineering): recipes turn
----yellow and gray, and can be learned, by the skill with the bonus; the route's from, to and caps stay
----the window's skill. The game's skillModifier.
+-- What racial and gear bonuses add to a profession's skill (a gnome's +15 Engineering): recipes turn
+-- yellow and gray, and can be learned, by the skill with the bonus; the route's from, to and caps stay
+-- the window's skill. The game's skillModifier.
 function SkillUp.SkillBonus(line)
     if not Kit.IsNumber(line) then return 0 end
     local t = T()
@@ -73,7 +68,7 @@ function SkillUp.SkillBonus(line)
     return Kit.IsNumber(mod) and mod > 0 and mod or 0
 end
 
----The open profession's name, for texts ("Leatherworking").
+-- The open profession's name, for texts ("Leatherworking").
 function SkillUp.ProfessionName(line)
     local t = T()
     local info = t and t.GetProfessionInfoBySkillLineID and Kit.IsNumber(line) and t.GetProfessionInfoBySkillLineID(line)
@@ -98,8 +93,7 @@ function SkillUp.RecipeInfo(id) return memoized("info", id, readInfo, id) end
 local function readReagents(id)
     local schematic = SkillUp.Schematic(id)
     if not schematic then return nil end
-    local types = Enum and Enum.CraftingReagentType
-    local basic, modifying = types and types.Basic or BASIC, types and types.Modifying or 0
+    local basic, modifying = Enum.CraftingReagentType.Basic, Enum.CraftingReagentType.Modifying
     local list = {}
     for _, slot in ipairs(schematic.reagentSlotSchematics or {}) do
         local first = slot.reagents and slot.reagents[1]
@@ -136,12 +130,7 @@ function SkillUp.Output(id) return memoized("output", id, readOutput, id) end
 
 -- What crafting may use: bags and the banks crafting draws from (as Blizzard's reagent slots count).
 local function reagentCount(id)
-    local util = ItemUtil and ItemUtil.GetCraftingReagentCount
-    if util then
-        local ok, n = pcall(util, id, false)
-        if ok and Kit.IsNumber(n) then return n end
-    end
-    return C_Item.GetItemCount(id, true, false, true, true) or 0
+    return ItemUtil.GetCraftingReagentCount(id, false)
 end
 
 function SkillUp.Have(itemID, alts)
@@ -153,9 +142,9 @@ function SkillUp.Have(itemID, alts)
     return total
 end
 
----How many of an item, or of any of its alternatives, lie in your bank beyond what crafting may use.
----Forever crafts from the bags only (ReagentsFromBankAllowed() is false), so this is the whole bank
----there; counted as far as the client knows the bank.
+-- How many of an item, or of any of its alternatives, lie in your bank beyond what crafting may use.
+-- Forever crafts from the bags only (ReagentsFromBankAllowed() is false), so this is the whole bank
+-- there; counted as far as the client knows the bank.
 function SkillUp.InBank(itemID, alts)
     local total = 0
     for _, id in ipairs(alts and #alts > 0 and alts or { itemID }) do
@@ -182,7 +171,7 @@ local RANK_OTHER = {
 }
 local CRAFTING = { [171] = true, [164] = true, [185] = true, [333] = true, [202] = true, [129] = true, [165] = true, [197] = true }
 
----The ranks between the cap `most` and `target`: { cap, learn, cost, level, item?, quest? }.
+-- The ranks between the cap `most` and `target`: { cap, learn, cost, level, item?, quest? }.
 function SkillUp.Ranks(line, most, target)
     local list = {}
     if not (CRAFTING[line] and Kit.IsNumber(most)) then return list end
@@ -198,7 +187,7 @@ function SkillUp.Ranks(line, most, target)
     return list
 end
 
----The targets the panel offers: every 25 past the skill, up to 300 where the ranks are known.
+-- The targets the panel offers: every 25 past the skill, up to 300 where the ranks are known.
 function SkillUp.Targets(line, skill, most)
     local top = CRAFTING[line] and 300 or most
     local list = {}
@@ -207,7 +196,7 @@ function SkillUp.Targets(line, skill, most)
     return list
 end
 
----The target: the one picked, else the rank's most (the next rank's once it can be learned).
+-- The target: the one picked, else the rank's most (the next rank's once it can be learned).
 function SkillUp.Target(line, skill, most)
     local picked = module.db.targets[line]
     if Kit.IsNumber(picked) and picked > skill then return picked end
@@ -333,9 +322,9 @@ local function entryFor(id, info, levels, learn, skill)
     return entry
 end
 
----The planner's recipes for the open profession: list, makers (item -> learned recipe), skill line,
----skill and the rank's most; nil when the window shows nothing that gives skill. `yield` is called
----between recipes so the job can spread over frames.
+-- The planner's recipes for the open profession: list, makers (item -> learned recipe), skill line,
+-- skill and the rank's most; nil when the window shows nothing that gives skill. `yield` is called
+-- between recipes so the job can spread over frames.
 -- The recipe read is the costly part of a plan (every recipe's info and materials, and the generated
 -- table's for the ones the list doesn't hold), and it rarely changes: it is kept per open profession
 -- and list size, and SkillUp.Forget drops it when what it holds may have moved (a recipe learned, a
@@ -351,12 +340,12 @@ local function keepFor(store, key, value)
     for k in pairs(store) do if professionOf(k) == prof then store[k] = nil end end
     store[key] = value
 end
----Keeps value under key (a ListKey), dropping what store held for the same profession.
+-- Keeps value under key (a ListKey), dropping what store held for the same profession.
 SkillUp.KeepPerProfession = keepFor
 
----The count SkillUp.Forget and the left-out recipes raise: a route made at another is stale.
+-- The count SkillUp.Forget and the left-out recipes raise: a route made at another is stale.
 function SkillUp.Generation() return generation end
----The ListKey of the recipes last read, or nil.
+-- The ListKey of the recipes last read, or nil.
 function SkillUp.ReadKey() return recipeCache and recipeCache.key end
 
 function SkillUp.Forget() recipeCache = nil; wipe(reads); generation = generation + 1 end
@@ -435,7 +424,7 @@ function readRecipes(yield)
             if not spellAsked[id] and (not Kit.IsText(name) or (not C_Spell.IsSpellDataCached(id))) then
                 spellAsked[id] = true
                 SkillUp.spellsMissing = true
-                if C_Spell.RequestLoadSpellData then C_Spell.RequestLoadSpellData(id) end
+                C_Spell.RequestLoadSpellData(id)
             end
             local learn = Kit.IsText(name) and not learnedNames[name] and learnFor(id, name)
             -- GetRecipeSchematic answers a table for any spell: a recipe counts only with materials

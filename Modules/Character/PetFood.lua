@@ -30,7 +30,7 @@ local overlay, bar
 -- once, in bag order. Reagent bag excluded: food can't go there.
 local function foods()
     local found, seen = {}, {}
-    for bag = 0, NUM_BAG_SLOTS or 4 do
+    for bag = 0, NUM_BAG_SLOTS do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local id = C_Container.GetContainerItemID(bag, slot)
             if id and not seen[id] and C_PetInfo.CanPetEatItem(id) then
@@ -139,7 +139,6 @@ local function createOverlay()
 end
 
 module.OnEnable = function(self)
-    if not PetFrameHappiness then return end
     if not overlay then createOverlay() end
     overlay:Show()
     self:On("PLAYER_REGEN_DISABLED", function() if bar then bar:Hide() end end)

@@ -37,9 +37,9 @@ local function last() local e = EQUIPS[#EQUIPS]; return e and e[1], e and e[2] e
 
 tr.db.list13 = {}; tr.db.list14 = {}
 disable(tr); enable(tr)
-local b13 = tr.Buttons[13]
+local b13 = Trinkets.Buttons[13]
 check(b13 and b13:GetAttribute("type1") == "item" and b13:GetAttribute("item") == "13", "trinkets: the bar's left click uses the worn trinket")
-check(tr.Buttons[14]:GetAttribute("type2") == nil and tr.Buttons[14]:GetAttribute("type") == nil, "trinkets: the right click has no secure action")
+check(Trinkets.Buttons[14]:GetAttribute("type2") == nil and Trinkets.Buttons[14]:GetAttribute("type") == nil, "trinkets: the right click has no secure action")
 
 -- The menu: that slot's list first, then the bag, then the other slot's trinket.
 tr.db.list13 = { 1004 }
@@ -63,7 +63,7 @@ tr.db.rotation = false
 Trinkets.Choose(14, 1003)
 check(last() == 1003 and WORN[14] == 1003, "trinkets: a click equips")
 COMBAT = true; Trinkets.Choose(14, 1005)
-check(last() == 1003 and tr.Buttons[14]._checked, "trinkets: in combat it is queued (marked on the slot)")
+check(last() == 1003 and Trinkets.Buttons[14]._checked, "trinkets: in combat it is queued (marked on the slot)")
 COMBAT = false; Trinkets.Rotate()
 check(last() == 1005 and WORN[14] == 1005, "trinkets: and equipped once combat is over")
 CASTING = { "Frostbolt" }; Trinkets.Choose(14, 1003)
@@ -493,7 +493,7 @@ end
 -- Edit Mode: the bar follows its box while it is dragged, not only when the drag ends.
 do
   local reg = EDITREG.GearboxTrinkets
-  local anchor, bar = reg.frame, tr.Buttons[13]:GetParent()
+  local anchor, bar = reg.frame, Trinkets.Buttons[13]:GetParent()
   reg.sample(true)
   anchor.GetCenter = function() return 640, 300 end
   anchor._scripts.OnUpdate(anchor)
@@ -504,7 +504,7 @@ do
     "trinkets: and goes back to its saved spot when Edit Mode closes")
   anchor.GetCenter = nil
 end
-check(tr.Buttons[13]:GetParent().background == nil and not option(tr, "background") and not option(tr, "columns"),
+check(Trinkets.Buttons[13]:GetParent().background == nil and not option(tr, "background") and not option(tr, "columns"),
   "trinkets: the bar has no box behind it; no Background or Menu Columns options")
 
 -- Swaps the game holds up, refuses or asks about; Feign Death; flights.
@@ -662,7 +662,7 @@ do
     check(WORN[13] == LOW, "trinkets: your own pick is not swapped back" .. mode)
     local status; local addLine = GameTooltip.AddLine
     GameTooltip.AddLine = function(_, text) if text == ns.L.TRINKETS_WAIT_PICK then status = true end end
-    tr.Buttons[13]._scripts.OnEnter(tr.Buttons[13]); GameTooltip.AddLine = addLine
+    Trinkets.Buttons[13]._scripts.OnEnter(Trinkets.Buttons[13]); GameTooltip.AddLine = addLine
     check(status, "trinkets: the slot's tooltip says it is your pick" .. mode)
     MOUNTED = true; tr.db.mount13 = 11122; look(1); Trinkets.Rotate(); look(5)
     local onMount = WORN[13]
@@ -720,11 +720,11 @@ do
   check(listed == 2 and k13:GetAttribute("type1") == "item" and k13:GetAttribute("item") == "13" and k14:GetAttribute("item") == "14",
     "trinkets: the two keys use the two slots")
   check(k13:GetAttribute("useOnKeyDown") == nil and not k13._shown, "trinkets: on press or release as the player has it set, from a hidden button")
-  local hot = tr.Buttons[13].HotKey
+  local hot = Trinkets.Buttons[13].HotKey
   fire("UPDATE_BINDINGS")
   check(not hot._shown, "trinkets: no key set, none shown")
   BINDINGS["CLICK ForeverGearboxTrinketKey1:LeftButton"] = "SHIFT-F"; fire("UPDATE_BINDINGS")
-  check(hot._shown and hot._text == "s-F" and not tr.Buttons[14].HotKey._shown, "trinkets: a slot's key shows on its button")
+  check(hot._shown and hot._text == "s-F" and not Trinkets.Buttons[14].HotKey._shown, "trinkets: a slot's key shows on its button")
   BINDINGS = {}; fire("UPDATE_BINDINGS")
   check(not hot._shown, "trinkets: and goes when it is cleared")
   disable(tr)
@@ -743,7 +743,7 @@ do
     if c and c[1] + c[2] > now then return c[1], c[2], true end
     return 0, 0, true
   end
-  local button, pulses = tr.Buttons[13], 0
+  local button, pulses = Trinkets.Buttons[13], 0
   button.SpellHighlightAnim.Play = function() pulses = pulses + 1 end
   local glow = button.SpellHighlightTexture
   local function setup()

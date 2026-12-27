@@ -16,7 +16,7 @@ local L = ns.L
 local SOFT, STOP_ICONS = Text.SOFT, Text.STOP_ICONS
 local GOLD = Kit.Colors.gold
 local coins, itemQuality, stepFigure, stepIcon, simpleTip =
-    SkillUp.Coins, Text.ItemQuality, SkillUp.StepFigure, Text.StepIcon, Text.SimpleTip
+    Text.Coins, Text.ItemQuality, Text.StepFigure, Text.StepIcon, Text.SimpleTip
 
 local MERCHANT_ICON = 132060  -- a merchant's bag
 local NO_ICON = 134400        -- the question mark
@@ -315,7 +315,7 @@ function show.step(w, d)
     w.name:SetFontObject(next and "GameFontHighlight" or "GameFontHighlightSmall")
     layIcon(w, 8, next and 30 or 26)
     setIcon(w, stepIcon(d.step), d.step.recipe and d.step.recipe.output)
-    local title, sub = SkillUp.StepText(d.step)
+    local title, sub = Text.StepText(d.step)
     local figure, color = stepFigure(d.step)
     w.name:SetText(title); w.sub:SetText(sub); w.right:SetText(figure)
     setColor(w.right, color)
@@ -346,7 +346,7 @@ function show.stop(w, d)
     layIcon(w, 8, 26) -- stops are in the order to walk them; no numbers
     setIcon(w, STOP_ICONS[stop.kind] or MERCHANT_ICON)
     local doneNow = SkillUp.StopDone(stop)
-    local title = SkillUp.StopTitle(stop)
+    local title = Text.StopTitle(stop)
     w.name:SetText(doneNow and ("|cff808080" .. title .. "|r") or title)
     local where = Text.StopWhere(stop)
     if not stop.place then

@@ -24,19 +24,17 @@ local shownRoutes = {}
 
 -- The route job -----------------------------------------------------------------------------------
 
-SkillUp.route = nil -- { line, skill, most, target, result, saving, kept, planning }
-
 local function market()
     return {
         Unit = function(id) return SkillUp.Price(id) end,
         Cost = function(id, n) return SkillUp.Cost(id, n) end,
         Have = function(id, alts) return SkillUp.Have(id, alts) end,
         Bank = function(id, alts) return SkillUp.InBank(id, alts) end,
-        Mail = function(id, alts) return SkillUp.InMail and SkillUp.InMail(id, alts) or 0 end,
+        Mail = function(id, alts) return SkillUp.InMail(id, alts) end,
         Seller = function(id)
             return memoized("seller", id, function(item)
                 local _, source = SkillUp.Price(item)
-                if source ~= "merchant" or not SkillUp.NearestMerchant then return nil end
+                if source ~= "merchant" then return nil end
                 local m = SkillUp.NearestMerchant(item)
                 return m and m.key or nil
             end, id)
@@ -151,10 +149,9 @@ end
 local job -- { co, line } while a plan is being made
 local again = false -- asked to plan again while one was running
 local stepTimer = Kit.Timer(module)
--- The game's precise clock in ms: debugprofilestop is a fallback only, as any addon can reset it.
+-- The game's precise clock in ms (not debugprofilestop: any addon can reset that one).
 local function clock()
-    if GetTimePreciseSec then return GetTimePreciseSec() * 1000 end
-    return debugprofilestop and debugprofilestop() or 0
+    return GetTimePreciseSec() * 1000
 end
 local sliceStart = 0
 
@@ -278,11 +275,11 @@ end
 -- the list's marks use it.
 local function planningWanted()
     local frame = _G.ProfessionsFrame
-    return module.enabled and replaced.Running() and frame and frame:IsShown() and SkillUp.ListHasSkillUps()
+    return replaced.Running() and frame and frame:IsShown() and SkillUp.ListHasSkillUps()
         and (module.db.panelShown or module.db.listMark)
 end
 
----Plans the route again: at once (the first slice now) or after a short quiet spell.
+-- Plans the route again: at once (the first slice now) or after a short quiet spell.
 local replanSoon, replanCancel
 local current -- below, with the events that use it
 -- Back on a profession planned before: its last route at once, before any waiting; the new one is
@@ -346,7 +343,7 @@ replanSoon, replanCancel = Kit.Debounce(module, 0.3, 1.5, function() SkillUp.Rep
 local QUIET = 3
 local quietTimer = Kit.Timer(module)
 local function isCasting()
-    return (UnitCastingInfo and UnitCastingInfo("player")) or (UnitChannelInfo and UnitChannelInfo("player"))
+    return UnitCastingInfo("player") or UnitChannelInfo("player")
 end
 local function whenQuiet()
     quietTimer:Start(QUIET, function()
@@ -355,9 +352,9 @@ local function whenQuiet()
     end)
 end
 
----What the last route still has to buy right now: itemID -> count; nil when nothing.
+-- What the last route still has to buy right now: itemID -> count; nil when nothing.
 function SkillUp.RouteWanted()
-    if not (module.enabled and replaced.Running()) then return nil end
+    if not replaced.Running() then return nil end
     local total, alts = {}, {}
     for line, entry in pairs(module.db.routeNeed) do
         -- (The old shape, itemID -> { want }, is skipped: the next plan replaces it.)
@@ -372,7 +369,7 @@ function SkillUp.RouteWanted()
     local wantedNow, any = {}, false
     for itemID, n in pairs(total) do
         local short = math.ceil(n - 1e-9) - SkillUp.Have(itemID, alts[itemID])
-            - SkillUp.InBank(itemID, alts[itemID]) - (SkillUp.InMail and SkillUp.InMail(itemID, alts[itemID]) or 0)
+            - SkillUp.InBank(itemID, alts[itemID]) - SkillUp.InMail(itemID, alts[itemID])
         if short > 0 then wantedNow[itemID], any = short, true end
     end
     return any and wantedNow or nil
@@ -425,7 +422,7 @@ end
 -- asking the auction house, once it has finished.
 local pricesPending = false
 function SkillUp.PricesChanged()
-    if not (module.enabled and replaced.Running()) then return end
+    if not replaced.Running() then return end
     SkillUp.Forget()
     if SkillUp.Check.Running() then
         pricesPending = true
@@ -449,8 +446,8 @@ local itemInfoSoon = Kit.Debounce(module, 1, 5, function()
     end
 end)
 
----GET_ITEM_INFO_RECEIVED: plans again only for an item the plan asked for that has now loaded; one
----that fails to load is dropped, so it can't keep the route re-planning.
+-- GET_ITEM_INFO_RECEIVED: plans again only for an item the plan asked for that has now loaded; one
+-- that fails to load is dropped, so it can't keep the route re-planning.
 function SkillUp.ItemInfoReceived(itemID, success)
     local missing = SkillUp.infoMissing
     if not (missing and Kit.IsNumber(itemID) and missing[itemID]) then return end

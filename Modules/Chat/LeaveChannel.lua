@@ -15,11 +15,6 @@ local module = ns.Register("ExtrasLeaveChannel", L.LEAVECHAN_DESC, {
 module.title = L.LEAVECHAN_TITLE
 module.category = "chat"
 
-function module:IsAvailable()
-    return Menu ~= nil and Menu.ModifyMenu ~= nil and ChatFrameUtil ~= nil
-        and ChatFrameUtil.ShowChatChannelContextMenu ~= nil
-end
-
 -- zoneChannelIDs the game won't let players leave: 32 is Newcomer Chat.
 local UNLEAVABLE = { [32] = true }
 local target -- the channel (local number or name) the menu was opened for
@@ -77,11 +72,9 @@ local function addToMenu()
 end
 
 module.OnEnable = function(self)
-    if ChatFrameUtil.GetColoredChatName then
-        self:Hook(ChatFrameUtil, "GetColoredChatName", function(chatType, chatTarget)
-            clicked.type, clicked.target, clicked.at = chatType, chatTarget, GetTime()
-        end)
-    end
+    self:Hook(ChatFrameUtil, "GetColoredChatName", function(chatType, chatTarget)
+        clicked.type, clicked.target, clicked.at = chatType, chatTarget, GetTime()
+    end)
     -- Fallback for opening paths that don't go through GetColoredChatName.
     self:Hook(ChatFrameUtil, "ShowChatChannelContextMenu", function(_, _, chatTarget)
         target = tonumber(chatTarget) or chatTarget

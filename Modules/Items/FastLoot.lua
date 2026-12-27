@@ -76,7 +76,7 @@ module.notice = {
 local SOUNDS = { chime = 139, alarm = "ALARM_CLOCK_WARNING_3", raid = "RAID_WARNING" }
 local function soundKit(key)
     local kit = SOUNDS[key] or SOUNDS.chime
-    if type(kit) == "string" then kit = SOUNDKIT and SOUNDKIT[kit] or 139 end
+    if type(kit) == "string" then kit = SOUNDKIT[kit] end
     return kit
 end
 local KEY_FAMILY = 256 -- C_Item.GetItemFamily bit for keys, which go on the keyring
@@ -101,25 +101,19 @@ local sounded = false  -- the bags-full sound has played for this loot
 local waited = 0       -- seconds the leftover check has waited on slots asked for
 
 local function showWindow()
-    if hidden and LootFrame then
+    if hidden then
         LootFrame:SetAlpha(1)
         hidden = false
     end
 end
 
--- The window's open fade, when this client has it.
-local function fade()
-    local anim = LootFrame and LootFrame.ShowAnim
-    if type(anim) == "table" and anim.IsPlaying and anim.Stop then return anim end
-end
-
 -- Alpha only: hiding LootFrame would end the loot session, and its contents must stay
 -- clickable the moment we hand control back. A fade already running would undo it: stopped.
 local function hideWindow()
-    if module.db.hideWindow and LootFrame and not hidden then
+    if module.db.hideWindow and not hidden then
         hidden = true
-        local anim = fade()
-        if anim and anim:IsPlaying() then anim:Stop() end
+        local anim = LootFrame.ShowAnim -- the window's open fade
+        if anim:IsPlaying() then anim:Stop() end
         LootFrame:SetAlpha(0)
     end
 end
@@ -138,10 +132,8 @@ end
 -- The master looter distributes loot from the window, so never take it automatically.
 -- GetLootMethod returns (method, partyIndex, raidIndex); partyIndex 0 means the player.
 local function isMasterLooter()
-    local master = Enum.LootMethod and Enum.LootMethod.Masterlooter
-    if not master then return false end
     local method, partyID, raidID = C_PartyInfo.GetLootMethod()
-    if method ~= master then return false end
+    if method ~= Enum.LootMethod.Masterlooter then return false end
     if raidID then return UnitIsUnit("raid" .. raidID, "player") end
     return partyID == 0
 end
@@ -165,9 +157,8 @@ end
 -- Whether an item at or above the group's loot threshold would go to a roll. Master looter never
 -- gets here (wanted() stands down), so only group loot and need before greed count.
 local function forRoll(quality)
-    if not (IsInGroup() and GetLootThreshold and Kit.IsNumber(quality)) then return false end
+    if not (IsInGroup() and Kit.IsNumber(quality)) then return false end
     local methods = Enum.LootMethod
-    if not methods then return false end
     local method = C_PartyInfo.GetLootMethod()
     if method ~= methods.Group and method ~= methods.Needbeforegreed then return false end
     local threshold = GetLootThreshold()
@@ -187,12 +178,11 @@ local function hasRoom(link, quantity)
         local have = C_Item.GetItemCount(link)
         if Kit.IsNumber(have) and have > 0 and (stack - have % stack) % stack >= quantity then return true end
     end
-    local keyring = Enum.BagIndex and Enum.BagIndex.Keyring
-    if keyring and bit.band(family, KEY_FAMILY) > 0 then
-        local free = C_Container.GetContainerNumFreeSlots(keyring)
+    if bit.band(family, KEY_FAMILY) > 0 then
+        local free = C_Container.GetContainerNumFreeSlots(Enum.BagIndex.Keyring)
         if Kit.IsNumber(free) and free > 0 then return true end
     end
-    for bag = BACKPACK_CONTAINER or 0, NUM_BAG_SLOTS or 4 do
+    for bag = BACKPACK_CONTAINER, NUM_BAG_SLOTS do
         local free, bagFamily = C_Container.GetContainerNumFreeSlots(bag)
         if Kit.IsNumber(free) and free > 0
             and (not Kit.IsNumber(bagFamily) or bagFamily == 0 or bit.band(family, bagFamily) > 0) then
@@ -205,9 +195,7 @@ end
 -- Whether to ask for `slot` now. Money and currency always; an item when it isn't for a roll and
 -- has room. A full-bags miss plays the sound and brings the window back, so it can be dealt with.
 local function takeable(slot)
-    local itemType = Enum.LootSlotType and Enum.LootSlotType.Item
-    if not (GetLootSlotType and GetLootSlotInfo and GetLootSlotLink and itemType) then return true end
-    if GetLootSlotType(slot) ~= itemType then return true end
+    if GetLootSlotType(slot) ~= Enum.LootSlotType.Item then return true end
     local _, _, quantity, _, quality = GetLootSlotInfo(slot)
     if forRoll(quality) then return false end
     local link = GetLootSlotLink(slot)
@@ -268,8 +256,7 @@ end
 
 -- Whether a slot holds money or currency, which never needs bag room.
 local function notItem(slot)
-    local itemType = Enum.LootSlotType and Enum.LootSlotType.Item
-    return GetLootSlotType ~= nil and itemType ~= nil and GetLootSlotType(slot) ~= itemType
+    return GetLootSlotType(slot) ~= Enum.LootSlotType.Item
 end
 
 -- Queues every slot not yet requested and starts on them: money and currency first (they never
@@ -321,7 +308,7 @@ end
 local function autoLootOn()
     -- A CVar change from addon code can be blocked in combat: wait for it to end.
     if InCombatLockdown() then return Kit.AfterCombat(function() if module.enabled then autoLootOn() end end) end
-    if module.db.autoLootOn and C_CVar and not C_CVar.GetCVarBool("autoLootDefault") then
+    if module.db.autoLootOn and not C_CVar.GetCVarBool("autoLootDefault") then
         C_CVar.SetCVar("autoLootDefault", "1")
     end
 end
@@ -346,11 +333,8 @@ local replaced = ns.Replaces(module, {
 module.OnEnable = function(self)
     if not replaced.Enable() then return end
     autoLootOn()
-    local anim = fade()
-    if anim then
-        self:HookScript(anim, "OnPlay", onFadePlay)
-        self:HookScript(anim, "OnFinished", onFadeEnd)
-    end
+    self:HookScript(LootFrame.ShowAnim, "OnPlay", onFadePlay)
+    self:HookScript(LootFrame.ShowAnim, "OnFinished", onFadeEnd)
     self:On("LOOT_READY", function(_, isAutoLoot)
         if module.db.speed == "instant" then start(isAutoLoot) end
     end)
@@ -370,7 +354,7 @@ module.OnEnable = function(self)
         if active and Kit.IsNumber(slot) then taken[slot] = true end
     end)
     -- Matched by message text against the GlobalStrings named in STOP_ERRORS (looked up in _G so
-    -- a string missing on this client is simply skipped).
+    -- a string the game doesn't have is simply skipped).
     self:On("UI_ERROR_MESSAGE", function(_, _, message)
         if not active or not Kit.IsText(message) then return end
         for _, name in ipairs(STOP_ERRORS) do

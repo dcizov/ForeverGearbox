@@ -170,26 +170,23 @@ function Kit.LogSwitch(on)
     if on then
         local db = ns.DB()
         local all = type(db.troubleshoot) == "table" and db.troubleshoot or {}
-        if all.modules then all = {} end -- the first build's single log
         db.troubleshoot = all
-        local first, realm = tostring((UnitName("player")) or "?"), GetRealmName and GetRealmName()
+        local first, realm = tostring((UnitName("player")) or "?"), GetRealmName()
         local key = Kit.FullName("player") or "?"
         if type(realm) == "string" and realm ~= "" then key = key .. "-" .. realm end -- empty on Forever
         local _, class = UnitClass("player")
         local _, race = UnitRace("player")
-        -- Logs from before the surname counted ("First", and "First-" from the first build): taken over
-        -- by the character of that class and race, since another one can share the first name.
-        for _, old in ipairs({ first, first .. "-" }) do
-            local was = all[old]
-            if all[key] == nil and type(was) == "table" and was.class == class and was.race == race then
-                all[key], all[old] = was, nil
-            end
+        -- A log from before the surname counted is taken over by the character of its class and race,
+        -- since another one can share the first name.
+        local was = all[first]
+        if all[key] == nil and type(was) == "table" and was.class == class and was.race == race then
+            all[key], all[first] = was, nil
         end
         local mine = all[key]
         if type(mine) ~= "table" or type(mine.modules) ~= "table" then mine = { modules = {}, sessions = 0 } end
         mine.class, mine.race, mine.level = class, race, UnitLevel("player")
         mine.sessions = (tonumber(mine.sessions) or 0) + 1
-        mine.lastLogin = date and date("%Y-%m-%d %H:%M:%S") or "?"
+        mine.lastLogin = date("%Y-%m-%d %H:%M:%S")
         all[key] = mine
         log = mine
         if not perf then
@@ -228,12 +225,11 @@ function Kit.LogResume()
 end
 
 -- Where the caller of a Kit helper sits ("Leveling.lua:775"): the first line of the stack outside
--- Kit.lua. Read once, when a timer is made at load, so timers have names in a profile. Nil where the
--- client gives no stack (the offline tests).
+-- Kit.lua. Read once, when a timer is made at load, so timers have names in a profile. Nil when
+-- the stack names no file of ours.
 ---@return string|nil
 function Kit.Site()
-    local stack = debugstack and debugstack(2, 6, 0)
-    if type(stack) ~= "string" then return nil end
+    local stack = debugstack(2, 6, 0)
     for file, line in stack:gmatch("([%w_]+%.lua)%]?:(%d+)") do
         if file ~= "Kit.lua" and file ~= "Host.lua" then return file .. ":" .. line end
     end

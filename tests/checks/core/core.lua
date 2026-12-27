@@ -312,8 +312,8 @@ do
   for _, f in ipairs(FRAMES) do if f._scripts.OnUpdate then f._scripts.OnUpdate(f, 1) end end
   local boxes, dark = 0, 0
   for _, f in ipairs(FRAMES) do
-    local tint = rawget(f, "tint")
-    if tint and rawget(f, "text") then boxes = boxes + 1; if tint._alpha == 0 then dark = dark + 1 end end
+    local center = rawget(f, "_look") and rawget(f, "Center")
+    if center and rawget(f, "text") then boxes = boxes + 1; if center._alpha == 0 then dark = dark + 1 end end
   end
   check(dimmed and ns.Test.Mover.Glow() == 0 and boxes > 0 and dark == boxes,
     "edit mode: our boxes follow Blizzard's boxes' brightness (dimmed, then hidden: " .. dark .. "/" .. boxes .. ")")
@@ -439,7 +439,7 @@ do
   local probes = {}
   for line in io.lines(HOME .. "ForeverGearbox.toc") do
     local file = line:match("^((%w+)\\[%w\\_]+%.lua)%s*$")
-    if file and (file:match("^Core") or file:match("^Modules")) and not file:match("Trinkets") then
+    if file and (file:match("^Core") or file:match("^Modules")) then
       local n = 0
       for text in io.lines(HOME .. file:gsub("\\", "/")) do
         n = n + 1
@@ -454,4 +454,51 @@ do
   end
   check(#probes == 0, "core: shared data and the game's namespaces are read without checking they exist"
     .. (#probes > 0 and (" (" .. table.concat(probes, ", ") .. ")") or ""))
+end
+
+
+-- The fake game itself: what it refuses in combat, and what the runner puts back after each file.
+do
+  local holder, target = CreateFrame("Frame", nil, UIParent), CreateFrame("Frame", nil, UIParent)
+  local secure = CreateFrame("Button", nil, holder, "SecureActionButtonTemplate")
+  local plain = CreateFrame("Frame", nil, UIParent)
+  secure:SetPoint("CENTER", target, "CENTER")
+  local _, explicit = secure:IsProtected()
+  local held, heldExplicit = holder:IsProtected()
+  check(explicit and held and not heldExplicit and target:IsProtected() and not plain:IsProtected(),
+    "fake game: a secure frame is protected, and so are its parent and its anchor; others aren't")
+  secure:Show(); holder:Show()
+  COMBAT = true
+  secure:Hide(); holder:Hide(); target:SetPoint("TOP"); secure:SetAttribute("type", "item"); plain:Show()
+  local refused = #BLOCKED
+  local named = (BLOCKED[1] or ""):find("Hide on SecureActionButtonTemplate at core.lua:", 1, true)
+  COMBAT = false
+  wipe(BLOCKED)
+  check(refused == 4 and named and secure:IsShown() and holder:IsShown() and not target._point
+    and not secure:GetAttribute("type") and plain:IsShown(),
+    "fake game: in combat protected frames refuse changes, each noted with its place (" .. refused .. ")")
+  secure:ClearAllPoints()
+  check(not target:IsProtected(), "fake game: an anchor let go is no longer protected")
+  local during
+  local watcher = CreateFrame("Frame")
+  watcher:SetScript("OnEvent", function() during = InCombatLockdown() end)
+  COMBAT = true; gameEvent("PLAYER_REGEN_DISABLED")
+  check(during == false and InCombatLockdown(), "fake game: the lockdown starts after PLAYER_REGEN_DISABLED")
+  COMBAT = false
+  watcher:SetScript("OnEvent", nil)
+  secure:Hide(); holder:Hide(); plain:Hide()
+end
+do
+  local realFn, realTable, realCount = GetMoney, C_Item, C_Item.GetItemCount
+  local game, calls = snapshotGame(), 0
+  hooksecurefunc("GetMoney", function() calls = calls + 1 end)
+  GetMoney = function() return -1 end
+  C_Item.GetItemCount = function() return -1 end
+  C_Item = { GetItemCount = function() return -2 end }
+  restoreGame(game)
+  local money = GetMoney()
+  check(money == MONEY and calls == 1 and C_Item == realTable and C_Item.GetItemCount == realCount,
+    "fake game: replaced functions and tables are put back, hooks made meanwhile stay")
+  table.remove(HOOKS)
+  GetMoney = realFn
 end

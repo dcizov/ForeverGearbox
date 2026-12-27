@@ -55,10 +55,6 @@ module.options = {
 }
 
 
-function module:IsAvailable()
-    return Minimap ~= nil
-end
-
 local CELL = 31   -- minimap button size (LibDBIcon's), also the fan-out grid step
 local EDGE = 2    -- how far inside the minimap's edge a middle may be and still count as on it
 local RESCAN = 3  -- seconds between looks for new buttons
@@ -389,7 +385,6 @@ end
 -- Right-click menu: every collected or kept button, each with Keep on Minimap and Move
 -- Earlier/Later.
 local function showMenu(owner)
-    if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
     local names = {}
     for _, button in ipairs(order) do names[#names + 1] = button:GetName() end
     for name in pairs(kept()) do names[#names + 1] = name end

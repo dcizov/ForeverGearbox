@@ -16,8 +16,13 @@ local MAX_LISTINGS = 40 -- listings kept per item, cheapest first
 
 -- Prices ------------------------------------------------------------------------------------------
 
+-- AuctionPrice, Price, ListingCost and Cost answer in one order, nil when there is none:
+--   amount, source, seenAt, listed
+-- source is "auction" (Auctionator's price), "listings" or "merchant"; seenAt is when an auction price
+-- or the listings were seen; listed is how many are listed when that is fewer than asked for.
+
 function SkillUp.SellPrice(itemID)
-    if not (Kit.IsNumber(itemID) and C_Item.GetItemInfo) then return nil end
+    if not Kit.IsNumber(itemID) then return nil end
     local name, _, _, _, _, _, _, _, _, _, price = C_Item.GetItemInfo(itemID)
     if not name then
         -- Not loaded yet: the client asks the server, and the route is planned again once this item
@@ -29,8 +34,8 @@ function SkillUp.SellPrice(itemID)
     return Kit.IsNumber(price) and price > 0 and price or nil
 end
 
----What a merchant asks for one: seen by us or by Auctionator, else the client's list price
----for an item a merchant is known to sell (LevelingTrip.lua).
+-- What a merchant asks for one: seen by us or by Auctionator, else the client's list price
+-- for an item a merchant is known to sell (LevelingTrip.lua).
 function SkillUp.MerchantPrice(itemID)
     local seen = module.db.vendor[itemID]
     if Kit.IsNumber(seen) then return seen end
@@ -43,16 +48,15 @@ local function stale(seenAt)
     return maxAge > 0 and Kit.IsNumber(seenAt) and time() - seenAt > maxAge * DAY
 end
 
----Auctionator's auction price with the markup, and when it was seen; nil when unknown or too old.
+-- Auctionator's auction price for one, with the markup; nil when unknown or too old.
 function SkillUp.AuctionPrice(itemID)
     local auction, seenAt = ns.Auctionator.Price(itemID)
     if not (Kit.IsNumber(auction) and auction > 0) or stale(seenAt) then return nil end
-    return auction * (1 + (module.db.markup or 0) / 100), seenAt
+    return auction * (1 + (module.db.markup or 0) / 100), "auction", seenAt
 end
 
-
 local function readPrice(itemID)
-    local auction, seenAt = SkillUp.AuctionPrice(itemID)
+    local auction, _, seenAt = SkillUp.AuctionPrice(itemID)
     local vendor = SkillUp.MerchantPrice(itemID)
     local from = module.db.priceSource
     local useAuction
@@ -79,13 +83,13 @@ local function readPrice(itemID)
     return nil
 end
 
----One of an item: price, source ("auction" or "merchant") and, for auction, when it was seen.
+-- One of an item, from the auction house or a merchant as `priceSource` says.
 function SkillUp.Price(itemID)
     return memoized("price", itemID, readPrice, itemID)
 end
 
----Buying `count` up the stored listings, cheapest first: total, when seen, and how many are listed
----when fewer than `count` (the rest at the dearest listing). Nil without listings or when too old.
+-- Buying `count` up the stored listings, cheapest first; when fewer are listed, the rest at the
+-- dearest listing. Nil without listings or when too old.
 function SkillUp.ListingCost(itemID, count)
     local rows = module.db.listings[itemID]
     if not (type(rows) == "table" and rows[1] and count > 0) or stale(rows.seenAt) then return nil end
@@ -96,19 +100,18 @@ function SkillUp.ListingCost(itemID, count)
         if left <= 0 then break end
     end
     if left > 0 then total = total + left * rows[#rows][1] end
-    return total, rows.seenAt, left > 0 and listed or nil
+    return total, "listings", rows.seenAt, left > 0 and listed or nil
 end
 
----Buying `count`: total, source ("auction", "listings" or "merchant"), and how many are listed when
----that is fewer. The listings win over the scan's price, and over a merchant's unless the price
----source setting or a cheaper merchant says otherwise.
+-- Buying `count`. The listings win over the scan's price, and over a merchant's unless the price
+-- source setting or a cheaper merchant says otherwise.
 function SkillUp.Cost(itemID, count)
-    local price, source = SkillUp.Price(itemID)
+    local price, source, priceSeen = SkillUp.Price(itemID)
     local cost = price and price * count
-    local listed, _, short = SkillUp.ListingCost(itemID, count)
-    if not listed then
+    local total, _, seenAt, listed = SkillUp.ListingCost(itemID, count)
+    if not total then
         if not cost then return nil end
-        return cost, source
+        return cost, source, priceSeen
     end
     -- The merchant's cost to weigh against the listings: the one Price chose, or under Cheapest the
     -- merchant's even when the scan's price looked cheaper (the listings may show it is not). Fastest
@@ -119,10 +122,10 @@ function SkillUp.Cost(itemID, count)
         local one = SkillUp.MerchantPrice(itemID)
         merchant = one and one * count
     end
-    if merchant and (from == "merchant" or (from == "cheapest" and merchant <= listed)) then
+    if merchant and (from == "merchant" or (from == "cheapest" and merchant <= total)) then
         return merchant, "merchant"
     end
-    return listed, "listings", short
+    return total, "listings", seenAt, listed
 end
 
 -- Auction listings from any search (Blizzard's, Auctionator's, ours): COMMODITY_SEARCH_RESULTS_UPDATED
@@ -185,7 +188,6 @@ end
 
 -- Merchants and trainers --------------------------------------------------------------------------
 
-local RECIPE_CLASS = 9 -- Enum.ItemClass.Recipe
 local minSkillPattern
 local function requiredSkill(index)
     if not ITEM_MIN_SKILL then return nil end
@@ -201,14 +203,14 @@ end
 -- MERCHANT_SHOW: what each item costs here, and the plans sold (by the recipe name after the colon).
 function SkillUp.LearnMerchant()
     local vendor = module.db.vendor
-    for i = 1, GetMerchantNumItems and GetMerchantNumItems() or 0 do
-        local id = GetMerchantItemID and GetMerchantItemID(i)
+    for i = 1, GetMerchantNumItems() do
+        local id = GetMerchantItemID(i)
         local info = C_MerchantFrame.GetItemInfo(i)
         local price, stack = info and info.price, info and info.stackCount
         if Kit.IsNumber(id) and Kit.IsNumber(price) and price > 0 and not (info and info.hasExtendedCost) then
             vendor[id] = price / (Kit.IsNumber(stack) and stack > 0 and stack or 1)
             local classID = select(6, C_Item.GetItemInfoInstant(id))
-            if classID == RECIPE_CLASS then
+            if classID == Enum.ItemClass.Recipe then
                 local name = C_Item.GetItemNameByID(id)
                 local taught = Kit.IsText(name) and name:match("^[^:]+:%s*(.+)$")
                 local skill = requiredSkill(i)
@@ -222,10 +224,10 @@ end
 
 -- TRAINER_SHOW/UPDATE: each recipe a profession trainer offers, its fee and the skill it asks.
 function SkillUp.LearnTrainer()
-    if not (IsTradeskillTrainer and IsTradeskillTrainer()) then return end
+    if not IsTradeskillTrainer() then return end
     local trained = module.db.trained
-    local step = GetTrainerServiceStepIndex and GetTrainerServiceStepIndex()
-    for i = 1, GetNumTrainerServices and GetNumTrainerServices() or 0 do
+    local step = GetTrainerServiceStepIndex()
+    for i = 1, GetNumTrainerServices() do
         local name, kind = GetTrainerServiceInfo(i)
         if i ~= step and Kit.IsText(name) and kind ~= "used" then
             local cost = GetTrainerServiceCost(i)

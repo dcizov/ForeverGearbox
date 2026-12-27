@@ -229,8 +229,8 @@ end
 
 local SENT_SHOWN = 3 -- seconds the button says how many went
 
----What Send would hand Auctionator: { items = { { name, count } }, merchant = how many left out as a
----merchant's, unnamed = not loaded yet, name = the list's name }.
+-- What Send would hand Auctionator: { items = { { name, count } }, merchant = how many left out as a
+-- merchant's, unnamed = not loaded yet, name = the list's name }.
 function SkillUp.ListToSend(route)
     local items, merchant, unnamed = {}, 0, 0
     for _, row in ipairs(route and route.result and route.result.shopping or {}) do

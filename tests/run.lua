@@ -22,7 +22,9 @@
 --      file is reported as a failure and the rest still run.
 --
 -- Checks share state through globals set here, in the stubs and in helpers.lua (module handles,
--- fire, enable, runTimers, the stub tables). State carries over from file to file, so a check file
+-- fire, enable, runTimers, the stub tables). After each file the game functions it replaced are put
+-- back (restoreGame in helpers.lua), and any change it made to a protected frame in combat is a
+-- failure (BLOCKED in stubs/game.lua). Other state carries over from file to file, so a check file
 -- sets up whatever it relies on rather than assume a clean world, and runs on its own after login
 -- (--only); one that builds on another says so in NEEDS.
 --
@@ -78,8 +80,18 @@ for line in io.lines(HOME .. "ForeverGearbox.toc") do
   end
 end
 hostReady()
+-- Changes to protected frames in combat, which the game would refuse, since the last call.
+local function checkBlocked(where)
+  if #BLOCKED > 0 then check(false, where .. ": protected frames changed in combat: " .. table.concat(BLOCKED, "; ")) end
+  wipe(BLOCKED)
+end
 -- Fires an event at every stub frame's OnEvent script (raw frames, not module:On handlers).
-function gameEvent(e, ...) for _, f in ipairs(FRAMES) do if f._scripts.OnEvent then f._scripts.OnEvent(f, e, ...) end end end
+function gameEvent(e, ...)
+  local args, n = { ... }, select("#", ...)
+  entering(e, function()
+    for _, f in ipairs(FRAMES) do if f._scripts.OnEvent then f._scripts.OnEvent(f, e, unpack(args, 1, n)) end end
+  end)
+end
 Stockpile = ns.Stockpile
 check(GB.modules.ExtrasStockpile, "Stockpile registered")
 sp = GB.modules.ExtrasStockpile
@@ -100,6 +112,7 @@ for _, name in ipairs(GB.order) do
   local m = GB.modules[name]
   if not LATE[name] and not m.enabled and not (m.IsAvailable and m:IsAvailable() == false) then off[#off + 1] = name end
 end
+checkBlocked("login")
 check(#off == 0, "every module started at login" .. (#off > 0 and (" (not: " .. table.concat(off, ", ") .. ")") or ""))
 
 -- The check files (checks/<page>/<name>.lua, by settings page; core/ for the Core), in run order.
@@ -118,8 +131,11 @@ for name in pairs(only or {}) do
 end
 for _, part in ipairs(parts) do
   if only and not only[nameOf(part)] then goto skip end
+  local game = snapshotGame()
   local ok, err = pcall(dofile, TESTS .. "checks/" .. part .. ".lua")
   check(ok, "checks/" .. part .. ".lua ran to the end" .. (ok and "" or (": " .. tostring(err))))
+  checkBlocked("checks/" .. part .. ".lua")
+  restoreGame(game)
   ::skip::
 end
 

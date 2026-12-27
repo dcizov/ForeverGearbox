@@ -113,7 +113,7 @@ end
 MACROS[130] = { "Editing", 1, "#drawer\n#/cast spell:13165\n/click FGBDrawer1" }
 CLEARED = 0; function ClearCursor() CLEARED = CLEARED + 1 end
 MacroFrameText:SetText("#drawer\n#/cast spell:13165\n/click FGBDrawer1")
-ns.Test.DrawerEditor.Create()
+fire("ADDON_LOADED", "Blizzard_MacroUI")
 for _, f in ipairs(FRAMES) do if f._parent == MacroFrame then strip = f end end
 editorSlots = {}; for _, f in ipairs(FRAMES) do if f._parent == strip and f._template == "ActionButtonTemplate" then editorSlots[#editorSlots + 1] = f end end
 check(strip and strip._shown and #editorSlots == 16 and editorSlots[1]._shown and not editorSlots[2]._shown, "editor: a strip under a drawer macro, one button per line")
@@ -145,6 +145,17 @@ MacroFrameText:SetText("#showtooltip\n/cast Feed Pet"); ns.Test.DrawerEditor.Ref
 check(not strip._shown, "editor: hidden for a macro that isn't a drawer")
 function GetCursorInfo() end
 -- Off: macros lose our click, so Plumber could take them back.
+MacroFrameText:SetText("#drawer\n#/cast spell:13165"); ns.Test.DrawerEditor.Refresh()
+local wasShown = strip._shown
+disable(dr)
+MacroFrameText._scripts.OnTextChanged(MacroFrameText); MacroFrameText._scripts.OnShow(MacroFrameText)
+check(wasShown and not strip._shown, "editor: gone with Drawer Macros off, whatever the macro window does")
+enable(dr)
+do
+  local strips = 0
+  for _, f in ipairs(FRAMES) do if f._parent == MacroFrame then strips = strips + 1 end end
+  check(strip._shown and strips == 1, "editor: back when it is on again, the same strip")
+end
 disable(dr)
 check(not MACROS[121][3]:find("/click"), "turning off removes our /click lines")
 check(not MACROS[127][3]:find("/click"), "turning off removes it from #drawer macros too")

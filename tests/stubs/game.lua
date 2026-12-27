@@ -15,8 +15,10 @@
 --     custom fields behave like plain table fields.
 --   - No real layout: sizes and points are stored, not resolved. IsVisible equals IsShown (parents
 --     are ignored); Show runs OnShow, but Hide does not run OnHide.
---   - No taint, protection or combat lockdown beyond the COMBAT flag (InCombatLockdown) and the
---     asserts in EditMacro; IsProtected is always false.
+--   - No taint. In combat (InCombatLockdown) a protected frame refuses the methods the game protects:
+--     nothing changes, and the call is noted in BLOCKED, which run.lua reports as a failure.
+--     A frame is protected when it is made from a secure template, or holds or anchors one that is.
+--     Making a secure frame in combat is not refused, but setting it up is.
 --   - Later sections reassign some tables (C_Container, C_Spell.GetSpellName, UnitName, UnitGUID)
 --     to extend them; read a whole section before relying on an earlier definition.
 
@@ -84,8 +86,11 @@ function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 function wipe(t) for k in pairs(t) do t[k] = nil end return t end
 tinsert = table.insert
 -- Post-hook like the real one, but it wraps the function in place; no taint is modelled.
+HOOKS = {} -- every hook made, in order: { t, m, f } (restoreGame in helpers.lua keeps them)
+function hooked(orig, f) return function(...) local r = { orig(...) }; f(...); return unpack(r) end end
 function hooksecurefunc(a, b, c) local t, m, f = a, b, c; if type(a) == "string" then t, m, f = _G, a, b end
-  local orig = t[m]; t[m] = function(...) local r = { orig(...) }; f(...); return unpack(r) end end
+  HOOKS[#HOOKS + 1] = { t = t, m = m, f = f }
+  t[m] = hooked(t[m], f) end
 function UnitGUID() return "Player-6942-009F6795" end
 function UnitName() return "Ivayi" end
 function GetRealmName() return "Realm" end
@@ -130,7 +135,18 @@ function GetMacroIndexByName(n) for i, m in pairs(MACROS) do if m[1] == n then r
 EDITS = 0
 function EditMacro(i, name, icon, body) assert(not COMBAT, "EditMacro in combat"); EDITS = EDITS + 1; local old = MACROS[i] or {}; MACROS[i] = { name or old[1], icon or old[2], body or old[3] }; return i end
 COMBAT = false
-function InCombatLockdown() return COMBAT end
+-- The game says PLAYER_REGEN_DISABLED just before the lockdown starts: its handlers may still change
+-- protected frames, whether the check set COMBAT before firing it or not.
+ENTERING = false
+function entering(event, fn)
+  if event ~= "PLAYER_REGEN_DISABLED" then return fn() end
+  local was = ENTERING
+  ENTERING = true
+  local ok, err = pcall(fn)
+  ENTERING = was
+  if not ok then error(err, 0) end
+end
+function InCombatLockdown() return COMBAT and not ENTERING end
 KNOWN = { [14319] = true, [5118] = true, [13163] = true, [13161] = true, [883] = true, [982] = true, [1494] = true, [19883] = true, [1499] = true, [13809] = true }
 SPELLNAMES = { [14319] = "Aspect of the Hawk", [5118] = "Aspect of the Cheetah", [1499] = "Freezing Trap" }
 C_Spell = { GetSpellName = function(id) return SPELLNAMES[id] or ("Spell" .. id) end, GetSpellTexture = function() return 1 end,
@@ -146,7 +162,58 @@ function IsPlayerSpell(id) return KNOWN[id] or false end
 C_Container = { GetItemCooldown = function() return 0, 0, 1 end }
 function GetCVarBool() return true end
 WRAPS = 0
-function SecureHandlerWrapScript(b, s, h, pre, post) WRAPS = WRAPS + 1; b._pre, b._post, b._header = pre, post, h end
+function SecureHandlerWrapScript(b, s, h, pre, post)
+  if InCombatLockdown() then return blocked("SecureHandlerWrapScript", b) end
+  WRAPS = WRAPS + 1; b._pre, b._post, b._header = pre, post, h end
+
+-- Protected frames ------------------------------------------------------------------------------
+BLOCKED = {} -- each change a protected frame refused in combat, as text
+SECURE = {}  -- every frame made from a secure template
+-- The methods the game protects (IsProtectedFunction in Forever's generated docs: SimpleFrame,
+-- SimpleScriptRegion, SimpleScriptRegionResizing, SimpleRegion and SimpleButton), and SetAttribute.
+PROTECTED = {}
+for name in ([[ AddRoleset ClearAttribute ClearAttributes EnableGamePadButton EnableGamePadStick EnableKeyboard Hide
+  Lower Raise RemoveRoleset ResizeToBoundsRect SetClampRectInsets SetClampedToScreen SetFixedFrameLevel
+  SetFixedFrameStrata SetFrameLevel SetFrameStrata SetHitRectInsets SetHyperlinksEnabled SetID
+  SetIgnoreParentScale SetRolesets SetScale SetShown SetToplevel SetUsingParentLevel Show StartMoving
+  StartSizing StopMovingOrSizing EnableMouse EnableMouseMotion EnableMouseWheel SetCollapsesLayout
+  SetMouseClickEnabled SetMouseMotionEnabled SetParent SetPassThroughButtons SetPropagateMouseClicks
+  SetPropagateMouseMotion SetRoundLayoutToNearestPixel AdjustPointsOffset ClearAllPoints ClearPoint
+  ClearPointsOffset SetAllPoints SetHeight SetPoint SetPointsOffset SetSize SetWidth Disable Enable
+  RegisterForClicks RegisterForMouse SetEnabled SetAttribute SetFrameRef ]]):gmatch("%a+") do PROTECTED[name] = true end
+-- Our own templates (Drawers.xml) that inherit secure ones.
+SECURE_TEMPLATES = { ForeverGearboxDrawerRootTemplate = true }
+
+function blocked(what, frame)
+  local where = "?"
+  for line in debug.traceback():gmatch("[^\n]+") do
+    local at = line:match("([%w_]+%.lua:%d+)")
+    if at and not line:find("stubs/game.lua", 1, true) then where = at break end
+  end
+  BLOCKED[#BLOCKED + 1] = ("%s on %s at %s"):format(what, frame._name or frame._template or "a frame holding or anchoring a secure one", where)
+end
+
+-- protected, explicitly: as the game's IsProtected. Every parent and anchor of a secure frame is too.
+function isProtected(frame)
+  if frame._secure then return true, true end
+  local seen = {}
+  local function reaches(f)
+    if f == frame then return true end
+    if seen[f] then return false end
+    seen[f] = true
+    if f._parent and reaches(f._parent) then return true end
+    for to in pairs(f._anchors or {}) do if reaches(to) then return true end end
+    return false
+  end
+  for _, f in ipairs(SECURE) do if reaches(f) then return true, false end end
+  return false, false
+end
+
+-- The frame a SetPoint goes to: named as an object or a global's name, else the parent.
+local function anchorOf(s, _, to)
+  if type(to) == "string" then to = _G[to] end
+  return type(to) == "table" and to or s._parent
+end
 
 -- Universal frame mock: every frame, texture, font string and animation is one of these. State
 -- lives in _-prefixed fields (_shown, _point, _text, _font, ...) that checks may read directly.
@@ -213,7 +280,11 @@ function mock(name)
     elseif k == "GetWidth" then f = function(s) return s._w or 1000 end
     elseif k == "GetHeight" then f = function(s) return s._h or 800 end
     elseif k == "GetMousePosition" then f = function() return 0.5, 0.25 end
-    elseif k == "SetPoint" then f = function(s, ...) s._point = { ... } end
+    elseif k == "SetPoint" then f = function(s, ...)
+        s._point = { ... }
+        local to = anchorOf(s, ...)
+        if to then s._anchors = s._anchors or {}; s._anchors[to] = true end
+      end
     elseif k == "GetNormalTexture" then f = function(s) s._nt = s._nt or mock(); return s._nt end
     elseif k == "CreateTexture" or k == "CreateFontString" or k == "CreateMaskTexture" then f = function(s) local c = mock(); s._children = s._children or {}; table.insert(s._children, c); return c end
     elseif k == "GetPushedTexture" or k == "CreateAnimationGroup" or k == "CreateAnimation" then f = function() return mock() end
@@ -224,9 +295,9 @@ function mock(name)
     elseif k == "SetWidth" then f = function(s, v) s._w = v end
     elseif k == "SetScale" then f = function(s, v) s._scale = v end
     elseif k == "GetScale" then f = function(s) return s._scale or 1 end
-    elseif k == "IsProtected" then f = function() return false end
+    elseif k == "IsProtected" then f = isProtected
     elseif k == "GetNumPoints" then f = function(s) return s._point and 1 or 0 end
-    elseif k == "ClearAllPoints" then f = function(s) s._point = nil end
+    elseif k == "ClearAllPoints" then f = function(s) s._point, s._anchors = nil, nil end
     elseif k == "SetFont" then f = function(s, file, size, flags) s._font = { file, size, flags } end
     elseif k == "GetFont" then f = function(s) local t = s._font or { "Fonts\\FRIZQT__.TTF", 12, "" }; return t[1], t[2], t[3] end
     elseif k == "GetJustifyH" then f = function() return "CENTER" end
@@ -243,7 +314,11 @@ function mock(name)
     elseif k == "IsObjectType" then f = function(s, t) return s._type == t end
     elseif k == "GetEffectiveScale" then f = function(s) return s._effectiveScale or 1 end
     elseif k == "SetReverseFill" then f = function(s, v) s._reverse = v end
-    elseif k == "SetAllPoints" then f = function(s, to) s._allPoints = to end
+    elseif k == "SetAllPoints" then f = function(s, to)
+        s._allPoints = to
+        to = anchorOf(s, nil, to)
+        s._anchors = to and { [to] = true } or nil
+      end
     elseif k == "GetTextColor" then f = function(s) return unpack(s._color or { 1, 1, 1 }) end
     elseif k == "GetTop" then f = function(s) return s._top end
     elseif k == "GetBottom" then f = function(s) return s._bottom end
@@ -253,6 +328,13 @@ function mock(name)
     elseif k == "EnableMouse" then f = function(s, on) s._mouseOn = on end
     elseif k == "IsMouseOver" then f = function(s) return s._mouse == true end
     else f = function() end end
+    if PROTECTED[k] then
+      local apply = f
+      f = function(s, ...)
+        if InCombatLockdown() and isProtected(s) then return blocked(k, s) end
+        return apply(s, ...)
+      end
+    end
     rawset(t, k, f); return f end })
 end
 -- Every frame goes into FRAMES (run.lua's gameEvent walks it) and named ones become globals. A few
@@ -261,6 +343,10 @@ FRAMES = {}
 function GetPhysicalScreenSize() return 2560, 1440 end
 function CreateFrame(kind, name, parent, template) local f = mock(name); f._parent = parent; FRAMES[#FRAMES+1] = f; if template == "ButtonFrameTemplate" then f.Inset = mock() end
   f._template = template
+  if type(template) == "string" and (template:find("Secure") or SECURE_TEMPLATES[template]) then
+    f._secure = true
+    SECURE[#SECURE + 1] = f
+  end
   if type(template) == "string" and template:find("ActionButtonTemplate") then f.icon, f.cooldown, f.Count = mock(), mock(), mock()
     f.HotKey, f.SpellHighlightTexture, f.SpellHighlightAnim = mock(), mock(), mock(); f.SpellHighlightTexture._shown = false end
   if template == "LargeSideTabButtonTemplate" then -- Forever's side tab: its icon, checked look, click handler
@@ -467,7 +553,9 @@ ColorManager = { GetAtlasDataForLootBorderItemQuality = function(q) return "loot
 
 -- Buff Reminder: the player's buffs, weapon buffs, and the state driver.
 DRIVERS = {}
-function RegisterStateDriver(f, state, rule) DRIVERS[#DRIVERS + 1] = { f = f, state = state, rule = rule } end
+function RegisterStateDriver(f, state, rule)
+  if InCombatLockdown() then return blocked("RegisterStateDriver", f) end
+  DRIVERS[#DRIVERS + 1] = { f = f, state = state, rule = rule } end
 function UnitIsDeadOrGhost() return false end
 ON_TAXI = false
 function UnitOnTaxi() return ON_TAXI end
@@ -475,6 +563,8 @@ function UnitInVehicle() return false end
 function IsMounted() return MOUNTED end
 function IsInGroup() return INGROUP end
 function GetPetActionInfo() end -- an empty pet bar
+function IsResting() return false end
+function UnitPowerMax() return 0 end
 AURAS = {}
 C_UnitAuras = { GetAuraDataByIndex = function(_, i) return AURAS[i] end, GetBuffDataByIndex = function() end }
 function GetNumTotemSlots() return 0 end
@@ -649,6 +739,9 @@ function UnitThreatSituation() return nil end
 function GetQuestDifficultyColor(level) return { r = 1, g = level > 60 and 0 or 1, b = 0 } end
 RAID_CLASS_COLORS = { HUNTER = { r = 0.67, g = 0.83, b = 0.45 }, ROGUE = { r = 1, g = 0.96, b = 0.41 },
   MAGE = { r = 0.25, g = 0.78, b = 0.92 }, WARRIOR = { r = 0.78, g = 0.61, b = 0.43 } }
+for _, color in pairs(RAID_CLASS_COLORS) do
+  color.WrapTextInColorCode = function(c, s) return ("|cff%02x%02x%02x%s|r"):format(c.r * 255, c.g * 255, c.b * 255, s) end
+end
 COMBO = 0
 function GetComboPoints() return COMBO end
 TOOLTIPS = {} -- unit -> tooltip lines { { leftText, type } }
@@ -875,3 +968,88 @@ C_AddOnProfiler = {
       { addOnName = "IdleAddon", metricValue = 0.2 } }
   end,
 }
+
+-- Names every Forever client has, which modules call without asking whether they exist. Values as in
+-- the client's generated documentation; each answers "nothing there" unless a check says otherwise.
+Constants.QuestWatchConsts = { MAX_QUEST_WATCHES = 25 }
+Constants.LegacyConsts = { LEGACY_TREE_PROFESSIONS_ID = 1187 }
+Enum.ItemClass = { Weapon = 2, Projectile = 6, Recipe = 9, Miscellaneous = 15 }
+Enum.ItemWeaponSubclass = { Axe1H = 0, Axe2H = 1, Bows = 2, Guns = 3, Mace1H = 4, Mace2H = 5, Polearm = 6,
+  Sword1H = 7, Sword2H = 8, Warglaive = 9, Staff = 10, Dagger = 15, Thrown = 16, Crossbow = 18, Wand = 19, Fishingpole = 20 }
+NUM_PET_ACTION_SLOTS = 10
+function IsXPUserDisabled() return false end
+C_Secrets = { ShouldAurasBeSecret = function() return false end }
+Enum.ItemMiscellaneousSubclass = { CompanionPet = 2, Mount = 5 }
+Enum.BagIndex = { Keyring = -1, Backpack = 0 }
+Enum.LootSlotType = { None = 0, Item = 1, Money = 2 }
+Enum.LootMethod = { Freeforall = 0, Roundrobin = 1, Masterlooter = 2, Group = 3, Needbeforegreed = 4, Personal = 5 }
+Enum.UIMapType = { Zone = 3 }
+Enum.CraftingReagentType = { Modifying = 0, Basic = 1 }
+Enum.SpellBookSpellBank = { Player = 0 }
+Enum.SpellBookItemType = { Spell = 1 }
+Enum.DamageMeterSessionType = { Current = 1 }
+Enum.DamageMeterType = { DamageDone = 0 }
+Enum.NamePlateThreatDisplay = { HealthBarColor = 3 }
+Enum.InputDeviceInterfaceType = { Gamepad = 1 }
+Enum.TooltipDataType = { Item = 0, Spell = 1, Unit = 2, Object = 4 }
+BACKPACK_CONTAINER, ATTACHMENTS_MAX_RECEIVE, MERCHANT_ITEMS_PER_PAGE = 0, 16, 10
+RETRIEVING_ITEM_INFO = "Retrieving item information"
+SOUNDKIT.UI_MAP_WAYPOINT_SUPER_TRACK_ON = 170270
+SOUNDKIT.UI_GARRISON_ARCHITECT_TABLE_BUILDING_PLACEMENT_ERROR = 47355
+C_EventUtils = { IsEventValid = function() return true end }
+C_InputInterfaceStyle = { GetCurrentStyle = function() return 0 end }
+C_Traits = { GetConfigIDByTreeID = function() return nil end, GetNodeInfo = function() return nil end }
+C_CVar.GetCVarBitfield = function() return false end
+C_Item.RequestLoadItemDataByID = C_Item.RequestLoadItemDataByID or function() end
+C_Spell.GetSpellAutoCast = C_Spell.GetSpellAutoCast or function() end -- nothing for a spell it does not find
+C_Spell.RequestLoadSpellData = C_Spell.RequestLoadSpellData or function() end
+C_DamageMeter.GetCombatSessionSourceFromType = function() return nil end
+UiMapPoint = { CreateFromCoordinates = function(mapID, x, y) return { uiMapID = mapID, position = { x = x, y = y } } end }
+function CreateVector2D(x, y) return { x = x, y = y } end
+function GetTimePreciseSec() return debugprofilestop() / 1000 end
+function debugstack() return "" end
+function GetCritChance() return 0 end
+function GetSpellCritChance() return 0 end
+function GetShapeshiftFormID() return nil end
+function GetPartyAssignment() return false end
+function UnitGroupRolesAssigned() return "NONE" end
+function UnitSelectionColor() return 1, 0, 0 end
+function SpellIsTargeting() return false end
+function GetLootThreshold() return 2 end
+function GetLootSlotType() return Enum.LootSlotType.Item end
+function GetLootSlotInfo() end
+function GetLootSlotLink() end
+function GetActiveLootRollIDs() return nil end
+function PlayerHasToy() return false end
+C_PetJournal = C_PetJournal or { GetPetInfoByItemID = function() end, GetNumCollectedInfo = function() return 0, 0 end }
+LootFrame.ShowAnim = mock()
+LootFrame.ShowAnim.IsPlaying = function() return false end
+InboxTooMuchMail = mock("InboxTooMuchMail")
+function GetInboxItemLink() return nil end
+function IsTradeskillTrainer() return false end
+function GetNumTrainerServices() return 0 end
+function GetTrainerServiceStepIndex() return nil end
+function GetTrainerServiceSkillLine() return nil end
+function CanAutoSetGamePadCursorControl() return false end
+function HandleModifiedItemClick() end
+function PanelTemplates_SetTab() end
+function PanelTemplates_SetNumTabs() end
+function PanelTemplates_TabResize() end
+function GameTooltip_AddInstructionLine(tooltip, text) tooltip:AddLine(text, 0.1, 1, 0.1, true) end
+function GetMouseFoci() return {} end
+function GetCVar(n) return C_CVar.GetCVar(n) end
+Minimap = mock("Minimap"); Minimap._w, Minimap._h = 140, 140; Minimap._center = { 500, 500 }
+function Mixin(object, ...)
+  for _, mixin in ipairs({ ... }) do for k, v in pairs(mixin) do object[k] = v end end
+  return object
+end
+ShrinkUntilTruncateFontStringMixin = { SetFontObjectsToTry = function(self, ...) self._fonts = { ... } end }
+NineSliceUtil = { ApplyLayout = function(frame, layout, kit)
+  frame._look = kit
+  for piece in pairs(layout) do
+    if type(rawget(frame, piece)) ~= "table" then frame[piece] = frame:CreateTexture() end
+  end
+end }
+Menu.GetManager = function() return { GetOpenMenu = function() return nil end } end
+ChatFrameUtil.GetColoredChatName = function() return "name" end
+ChatFrameUtil.InsertLink = function() return false end

@@ -123,7 +123,7 @@ end
 
 local function detectTank()
     local _, class = UnitClass("player")
-    local form = GetShapeshiftFormID and known(GetShapeshiftFormID())
+    local form = known(GetShapeshiftFormID())
     if class == "WARRIOR" then return form == DEFENSIVE_STANCE end
     if class == "DRUID" then return form ~= nil and BEAR_FORMS[form] == true end
     if class == "PALADIN" then return hasFury() end
@@ -141,8 +141,8 @@ end
 -- Whether a unit is a group tank (main tank assignment or the tank role).
 local function isTank(unit)
     if not known(UnitIsPlayer(unit)) then return false end
-    if GetPartyAssignment and known(GetPartyAssignment("MAINTANK", unit)) then return true end
-    return UnitGroupRolesAssigned ~= nil and known(UnitGroupRolesAssigned(unit)) == "TANK"
+    if known(GetPartyAssignment("MAINTANK", unit)) then return true end
+    return known(UnitGroupRolesAssigned(unit)) == "TANK"
 end
 
 -- Whether `unit` (not the player) has `mob` on it, and whether the threat API said so.
@@ -193,7 +193,7 @@ local function grayish(r, g, b)
 end
 
 local function tapDenied(plate, unit)
-    local tapped = UnitIsTapDenied and known(UnitIsTapDenied(unit))
+    local tapped = known(UnitIsTapDenied(unit))
     if tapped ~= nil then return tapped end
     local c = blizzard[plate]
     return c ~= nil and grayish(c[1], c[2], c[3]) == true
@@ -232,7 +232,7 @@ local function restore(plate)
     local c = blizzard[plate]
     if c then
         bar:SetStatusBarColor(c[1], c[2], c[3])
-    elseif plate.unit and UnitSelectionColor then
+    elseif plate.unit then
         bar:SetStatusBarColor(UnitSelectionColor(plate.unit, true)) -- may be secret: only passed on
     end
 end
@@ -406,10 +406,7 @@ end
 -- nameplateThreatDisplay CVar's HealthBarColor bit, read as Blizzard_NamePlateUnitFrame.lua's
 -- UpdateThreatDisplay does). Ours is painted after the game's, so this is only a heads-up.
 local function gameThreatColors()
-    local bit = Enum and Enum.NamePlateThreatDisplay and Enum.NamePlateThreatDisplay.HealthBarColor
-    if not bit then return false end
-    local ok, on = pcall(C_CVar.GetCVarBitfield, "nameplateThreatDisplay", bit)
-    return ok and on == true
+    return C_CVar.GetCVarBitfield("nameplateThreatDisplay", Enum.NamePlateThreatDisplay.HealthBarColor) == true
 end
 
 replaced = ns.Replaces(module, {
@@ -420,7 +417,7 @@ replaced = ns.Replaces(module, {
 local hooked = false
 module.OnEnable = function(self)
     if not replaced.Enable() then return end
-    if not hooked and CompactUnitFrame_UpdateHealthColor then
+    if not hooked then
         hooked = true
         self:Hook(_G, "CompactUnitFrame_UpdateHealthColor", onBlizzardColor)
     end

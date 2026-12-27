@@ -24,7 +24,6 @@ module.options = {
     { key = "sound", name = L.LOOTMETHOD_SOUND, description = L.LOOTMETHOD_SOUND_DESC },
 }
 
-local SOUND = "RAID_WARNING"
 local warned -- the method last warned about in this group
 
 local function masterUnit(partyID, raidID)
@@ -65,7 +64,7 @@ local function check()
     warned = method
     local red = Kit.Colors.red
     ns.Say(module, ("|cff%02x%02x%02x%s|r"):format(red[1] * 255, red[2] * 255, red[3] * 255, text))
-    if module.db.sound and SOUNDKIT and SOUNDKIT[SOUND] then PlaySound(SOUNDKIT[SOUND]) end
+    if module.db.sound then PlaySound(SOUNDKIT.RAID_WARNING) end
 end
 
 ns.Test.LootMethod = { Check = check }

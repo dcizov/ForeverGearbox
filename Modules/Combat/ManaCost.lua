@@ -60,7 +60,7 @@ local function manaCost(spellID)
 end
 
 local function attach()
-    local host = PlayerFrame_GetManaBar and PlayerFrame_GetManaBar()
+    local host = PlayerFrame_GetManaBar()
     if not host then return nil end
     if not overlay then
         overlay = CreateFrame("Frame", nil, host)
@@ -159,10 +159,8 @@ module.OnEnable = function(self)
     self:OnUnit("UNIT_MAXPOWER", { "player" }, onPower)
     self:OnUnit("UNIT_DISPLAYPOWER", { "player" }, draw)
     self:On("PLAYER_ENTERING_WORLD", draw)
-    if Enum.TooltipDataType and Enum.TooltipDataType.Spell then
-        self:TooltipPostCall(Enum.TooltipDataType.Spell, onSpellTooltip)
-    end
-    if GameTooltip then self:HookScript(GameTooltip, "OnHide", onTooltipHide) end
+    self:TooltipPostCall(Enum.TooltipDataType.Spell, onSpellTooltip)
+    self:HookScript(GameTooltip, "OnHide", onTooltipHide)
 end
 
 module.OnDisable = function()

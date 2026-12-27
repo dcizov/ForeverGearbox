@@ -30,20 +30,20 @@ local said = log[#log] or ""
 check(said:find("Fireball", 1, true) and said:find("2 buttons", 1, true), "ranks: says what changed: " .. said)
 
 ACTIONS[5] = { "spell", 133 } -- the player puts rank 1 back on purpose
-sr.Update()
+ns.Test.SpellRanks.Update()
 check(slot(5) == 133, "ranks: a lower rank put back by hand stays")
 disable(sr); enable(sr)
 check(slot(5) == 133, "ranks: and stays across a login")
 
 COMBAT = true
-learn(145); sr.Update()
+learn(145); ns.Test.SpellRanks.Update()
 check(slot(1) == 143, "ranks: nothing in combat")
 COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED")
 check(slot(1) == 145, "ranks: done when combat ends")
 check(slot(5) == 133, "ranks: a rank 1 kept on purpose stays when the next rank is learned")
 
 busy = true
-learn(3140); sr.Update()
+learn(3140); ns.Test.SpellRanks.Update()
 check(slot(1) == 145, "ranks: not while the cursor holds something")
 busy = false; runUntil(now + 1.5)
 check(slot(1) == 3140, "ranks: looked at again once the cursor is free")
@@ -57,11 +57,11 @@ C_Spell.RequestLoadSpellData = function(id) wanted[#wanted + 1] = id end
 C_Spell.GetSpellSubtext = function(id) if not unloaded[id] then return RANKS[id] end end
 BOOK = { { id = 133, name = "Fireball", sub = "Rank 1" }, { id = 3140, name = "Fireball" } }
 ACTIONS = { [1] = { "spell", 3140 }, [5] = { "spell", 133 } }
-placed = 0; enable(sr); sr.Update()
+placed = 0; enable(sr); ns.Test.SpellRanks.Update()
 check(#wanted == 1 and wanted[1] == 3140, "ranks: a rank not loaded yet is asked for, once")
 fire("SPELL_DATA_LOAD_RESULT", 3140, false); runUntil(now + 1)
 check(#wanted == 1, "ranks: and not again when it fails to load")
-unloaded[3140] = nil; fire("SPELL_DATA_LOAD_RESULT", 3140, true); runUntil(now + 1); sr.Update()
+unloaded[3140] = nil; fire("SPELL_DATA_LOAD_RESULT", 3140, true); runUntil(now + 1); ns.Test.SpellRanks.Update()
 check(slot(5) == 133 and placed == 0, "ranks: a rank 1 kept on purpose stays when the best rank loads late")
 -- Learned while its text isn't loaded: put on the bars once it is.
 RANKS[8400], RANKNAMES[8400], SPELLNAMES[8400] = "Rank 5", "Fireball", "Fireball"

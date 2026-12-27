@@ -134,9 +134,7 @@ end
 ns.Test.GatherSkill = { Tooltip = onObjectTooltip, Node = nodeOf, Error = onError }
 
 module.OnEnable = function(self)
-    if Enum.TooltipDataType and Enum.TooltipDataType.Object then
-        self:TooltipPostCall(Enum.TooltipDataType.Object, onObjectTooltip)
-    end
+    self:TooltipPostCall(Enum.TooltipDataType.Object, onObjectTooltip)
     self:On("UI_ERROR_MESSAGE", onError)
 end
 

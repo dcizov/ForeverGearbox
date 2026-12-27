@@ -50,14 +50,9 @@ module.options = {
 }
 
 local Q = C_QuestLog
-local MAX_WATCHES = Constants and Constants.QuestWatchConsts and Constants.QuestWatchConsts.MAX_QUEST_WATCHES or 25
+local MAX_WATCHES = Constants.QuestWatchConsts.MAX_QUEST_WATCHES
 local DELAY = 0.5 -- seconds: one pass after a burst of quest log events (tracker addons sort after 0.2)
 local ZONE_WINDOW = 3 -- seconds after a zone change in which new tracked quests aren't the player's
-
-function module:IsAvailable()
-    return Q ~= nil and Q.AddQuestWatch ~= nil and Q.RemoveQuestWatch ~= nil
-        and Q.GetQuestDifficultyLevel ~= nil and Q.GetNumQuestWatches ~= nil
-end
 
 -- Another tracker's watch management (BetterTracker) does the same job; it can be switched on and
 -- off without a reload, so ours checks before each pass instead of idling for good.
@@ -119,8 +114,7 @@ local function watchList()
 end
 
 local function blocked()
-    if InCombatLockdown() then return true end
-    return WorldMapFrame ~= nil and WorldMapFrame:IsShown() and true or false
+    return InCombatLockdown() or WorldMapFrame:IsShown()
 end
 
 local function pass()
@@ -237,7 +231,7 @@ module.actions = {
 }
 
 module.OnEnable = function(self)
-    replaced.Enable()
+    if not replaced.Enable() then return end
     last, sweep, waiting, levelUp, zoneAt = nil, true, false, nil, nil
     accepted = {}
     self:On("QUEST_ACCEPTED", function(_, questID)
@@ -263,11 +257,9 @@ module.OnEnable = function(self)
     self:On("PLAYER_REGEN_ENABLED", function()
         if waiting then queue() end
     end)
-    if WorldMapFrame then
-        self:HookScript(WorldMapFrame, "OnHide", function()
-            if module.enabled and waiting then queue() end
-        end)
-    end
+    self:HookScript(WorldMapFrame, "OnHide", function()
+        if module.enabled and waiting then queue() end
+    end)
     queue()
 end
 

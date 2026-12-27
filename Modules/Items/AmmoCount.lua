@@ -72,8 +72,7 @@ module.options = {
 local SOUND_KITS = { RAID_WARNING = "RAID_WARNING", READY_CHECK = "READY_CHECK" }
 
 local function playWarning()
-    local kit = SOUNDKIT and SOUNDKIT[SOUND_KITS[module.db.soundKey] or "RAID_WARNING"]
-    if kit then PlaySound(kit) end -- the sound effects channel, as the game's own warnings
+    PlaySound(SOUNDKIT[SOUND_KITS[module.db.soundKey] or "RAID_WARNING"]) -- the sound effects channel, as the game's own warnings
 end
 
 local AMMO_SLOT = 0
@@ -259,9 +258,8 @@ local function wantedAmmo(itemID)
 end
 
 local function merchantSlot(itemID)
-    for index = 1, (GetMerchantNumItems and GetMerchantNumItems() or 0) do
-        local id = GetMerchantItemID and GetMerchantItemID(index)
-        if id == itemID then
+    for index = 1, GetMerchantNumItems() do
+        if GetMerchantItemID(index) == itemID then
             local info = C_MerchantFrame.GetItemInfo(index)
             if info and info.isPurchasable ~= false and not info.hasExtendedCost then
                 return index, math.max(info.stackCount or 1, 1), info.price or 0
@@ -289,7 +287,7 @@ local function buyAmmo(tries)
     end
     -- Stockpile is off: buy here, as much as the money allows, in lots the merchant accepts.
     if price > 0 then amount = math.min(amount, math.floor(GetMoney() * bundle / price)) end
-    local lot = math.max(1, GetMerchantItemMaxStack and GetMerchantItemMaxStack(index) or bundle)
+    local lot = math.max(1, GetMerchantItemMaxStack(index) or bundle)
     local left = amount
     while left > 0 do
         local n = math.min(lot, left)

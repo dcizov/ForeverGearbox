@@ -48,15 +48,10 @@ module.options = {
     { key = "autoGold", name = L.MAIL_AUTO_GOLD, description = L.MAIL_AUTO_GOLD_DESC },
 }
 
--- Hidden on clients without the classic inbox API.
-function module:IsAvailable()
-    return GetInboxHeaderInfo ~= nil and TakeInboxMoney ~= nil and GetInboxNumItems ~= nil
-end
-
 local STEP = 0.15         -- seconds between letters, matching Open All (OPEN_ALL_MAIL_MIN_DELAY)
 local REPLY_WAIT = 2      -- max seconds to wait for MAIL_INBOX_UPDATE after a take before continuing
 local MAX_STEPS = 200     -- safety cap on loop iterations in case the inbox never changes
-local ATTACHMENTS = ATTACHMENTS_MAX_RECEIVE or ATTACHMENTS_MAX or 16
+local ATTACHMENTS = ATTACHMENTS_MAX_RECEIVE
 local SUMMARY_ITEMS = 6   -- item types named in the summary; further ones are only counted
 
 local mailOpen = false
@@ -100,7 +95,7 @@ end
 
 -- Open All disables its button while it runs; that is the only public "running" signal.
 local function openAllBusy()
-    return OpenAllMail ~= nil and not OpenAllMail:IsEnabled()
+    return not OpenAllMail:IsEnabled()
 end
 
 -- Inbox controls -------------------------------------------------------------------------------------
@@ -115,7 +110,7 @@ local function updateControls()
     local usable = money > 0 and not taking and not openAllBusy()
     goldButton:SetEnabled(usable)
     -- InboxTooMuchMail uses the same spot above the letters; it takes precedence.
-    local warned = InboxTooMuchMail and InboxTooMuchMail.IsShown and InboxTooMuchMail:IsShown()
+    local warned = InboxTooMuchMail:IsShown()
     waitingText:SetShown(module.enabled and module.db.waiting and money > 0 and not warned)
     waitingText:SetText(money > 0 and L.MAIL_WAITING .. ": " .. shortMoney(money) or "")
 end
@@ -175,7 +170,7 @@ local function onGoldEnter(self)
 end
 
 local function createControls()
-    if goldButton or not (InboxFrame and OpenAllMail) then return end
+    if goldButton then return end
     -- Open All's template, sized to its text, in the dark band between the title bar and the
     -- parchment (InboxFrameBg starts 62 px down, MailFrame.xml). Centered in it on InboxTooMuchMail's
     -- line (TOP -25, 32 high: center 41 px down), its right edge on the letters' (MailItem1: x 13,
@@ -210,7 +205,7 @@ local function addItem(index, attachment)
     if not got.counts[itemID] then
         got.counts[itemID] = 0
         got.order[#got.order + 1] = itemID
-        got.links[itemID] = GetInboxItemLink and GetInboxItemLink(index, attachment) or nil
+        got.links[itemID] = GetInboxItemLink(index, attachment)
     end
     got.counts[itemID] = got.counts[itemID] + count
     lastTake[itemID] = count
@@ -232,7 +227,7 @@ local function onAutoLoot(index)
     if cod > 0 then return end
     got.money = got.money + money
     for attachment = 1, ATTACHMENTS do
-        if HasInboxItem == nil or HasInboxItem(index, attachment) then addItem(index, attachment) end
+        if HasInboxItem(index, attachment) then addItem(index, attachment) end
     end
 end
 
@@ -307,7 +302,7 @@ end
 -- SendMailFrame_Reset clears the form after MAIL_SEND_SUCCESS; put the recipient back (only if the
 -- box is empty) and clear the selection so typing doesn't replace it.
 local function onSendReset()
-    if module.db.keepRecipient and lastRecipient and SendMailNameEditBox
+    if module.db.keepRecipient and lastRecipient
         and SendMailNameEditBox:GetText() == "" then
         SendMailNameEditBox:SetText(lastRecipient)
         SendMailNameEditBox:HighlightText(0, 0)
@@ -362,7 +357,7 @@ module.OnEnable = function(self)
     self:On("MAIL_INBOX_UPDATE", onInboxUpdate)
     self:On("MAIL_CLOSED", onMailClosed)
     self:On("MAIL_FAILED", onMailFailed)
-    if MailFrame and MailFrame:IsShown() then onMailShow() end -- enabled while at a mailbox
+    if MailFrame:IsShown() then onMailShow() end -- enabled while at a mailbox
 end
 
 module.OnDisable = function()

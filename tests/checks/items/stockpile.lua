@@ -30,13 +30,53 @@ check(not row.status._text:find("/", 1, true), "stockpile: the row says what you
 TOOLTIPBY.ExtrasStockpile(GameTooltip, { id = 3030 })
 check(log[#log]:find("1000 / 1000"), "tooltip shows have / target")
 icon = mock(); icon.GetParent = function() return mock() end
-WALKS.ExtrasStockpile[1](icon, "item:3030", "merchant"); check(icon._mark == true, "list item marked at vendor")
+WALKS.ExtrasStockpile[1](icon, "item:3030"); check(icon._mark == true, "list item marked at vendor")
 icon2 = mock(); icon2.GetParent = icon.GetParent
-WALKS.ExtrasStockpile[1](icon2, "item:159", "merchant"); check(not icon2._mark, "other item unmarked")
+WALKS.ExtrasStockpile[1](icon2, "item:159"); check(not icon2._mark, "other item unmarked")
 sp.db.merchant = false
 icon3 = mock(); icon3.GetParent = icon.GetParent
-WALKS.ExtrasStockpile[1](icon3, "item:3030", "merchant"); check(not icon3._mark, "stockpile: no vendor marks with the option off")
+WALKS.ExtrasStockpile[1](icon3, "item:3030"); check(not icon3._mark, "stockpile: no vendor marks with the option off")
 sp.db.merchant = true
+
+-- The marks on the merchant's own buttons (Core/ItemMarks.lua).
+do
+  local shown, page, tab = MerchantFrame:IsShown(), MerchantFrame.page, MerchantFrame.selectedTab
+  local oldNum, oldLink, oldUpdate = GetMerchantNumItems, GetMerchantItemLink, MerchantFrame_UpdateMerchantInfo
+  local links = { "item:3030", "item:159" }
+  GetMerchantNumItems = function() return #links end
+  GetMerchantItemLink = function(i) return links[i] end
+  MerchantFrame_UpdateMerchantInfo = function() end
+  for i = 1, 2 do _G["MerchantItem" .. i .. "ItemButton"] = CreateFrame("Button") end
+  local before = #FRAMES
+  local function marked(i)
+    for n = before + 1, #FRAMES do
+      if FRAMES[n]:GetParent() == _G["MerchantItem" .. i .. "ItemButton"] then return FRAMES[n]:IsShown() end
+    end
+    return false
+  end
+  MerchantFrame:Show()
+  MerchantFrame.page, MerchantFrame.selectedTab = 1, 1
+  disable(sp); enable(sp)
+  check(marked(1) and not marked(2), "merchant marks: only the listed item's button")
+  links = { "item:159", "item:3030" }
+  MerchantFrame_UpdateMerchantInfo()
+  check(marked(2) and not marked(1), "merchant marks: follow the merchant's page")
+  MerchantFrame.selectedTab = 2
+  MerchantFrame_UpdateMerchantInfo()
+  check(not marked(1) and not marked(2), "merchant marks: none on the buyback tab")
+  MerchantFrame.selectedTab = 1
+  MerchantFrame_UpdateMerchantInfo()
+  local on = marked(2)
+  disable(sp)
+  local off = not marked(2)
+  MerchantFrame_UpdateMerchantInfo()
+  check(on and off and not marked(2), "merchant marks: gone, and stay gone, with the module off")
+  enable(sp)
+  MerchantItem1ItemButton, MerchantItem2ItemButton = nil, nil
+  MerchantFrame.page, MerchantFrame.selectedTab = page, tab
+  GetMerchantNumItems, GetMerchantItemLink, MerchantFrame_UpdateMerchantInfo = oldNum, oldLink, oldUpdate
+  MerchantFrame:SetShown(shown)
+end
 
 -- Spending limit: 1 bundle's worth.
 BUYS = {}; BAGS[3030] = 0; sp.db.spendLimit = 0; MerchantFrame:Hide(); fire("MERCHANT_CLOSED")

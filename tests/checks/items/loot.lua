@@ -55,6 +55,7 @@ do
   anim.Stop = function(a) a._playing = false end
   anim.Play = function(a) a._playing = true; if a._scripts.OnPlay then a._scripts.OnPlay(a) end end
   anim.Finish = function(a) a._playing = false; LootFrame:SetAlpha(1); if a._scripts.OnFinished then a._scripts.OnFinished(a) end end
+  local stockAnim = LootFrame.ShowAnim
   LootFrame.ShowAnim = anim; disable(fl); enable(fl)
   LOOTSLOTS = { true }; LOOTED = {}; LOCKED = { [1] = true }
   fire("LOOT_READY", true); anim:Play()
@@ -62,7 +63,7 @@ do
   anim:Finish(); check(LootFrame._alpha == 0, "instant loot: and its end doesn't show the window")
   fire("LOOT_CLOSED"); LOCKED = nil
   anim:Play(); check(anim._playing, "instant loot: a normal open fades as usual")
-  LootFrame.ShowAnim = nil
+  LootFrame.ShowAnim = stockAnim
 end
 -- Loot Everything: a container opened by hand.
 LOOTSLOTS = { true }; LOOTED = {}
@@ -90,8 +91,7 @@ LOADED.Plumber = nil; PlumberDB = nil
 -- Room in the bags and rolls: items without room stay, with one sound.
 local saved = { PlaySound = PlaySound, Info = C_Item.GetItemInfo, Count = C_Item.GetItemCount,
   Free = C_Container.GetContainerNumFreeSlots, Family = C_Item.GetItemFamily }
-Enum.LootSlotType = { None = 0, Item = 1, Money = 2 }
-Enum.LootMethod.Group, Enum.LootMethod.Needbeforegreed = 3, 4
+local slotType, slotInfo, slotLink, threshold = GetLootSlotType, GetLootSlotInfo, GetLootSlotLink, GetLootThreshold
 SLOTINFO = {}  -- slot -> { type, quantity, quality, link }
 function GetLootSlotType(i) return SLOTINFO[i] and SLOTINFO[i][1] or 0 end
 function GetLootSlotInfo(i) local v = SLOTINFO[i]; return 1, "x", v[2], nil, v[3], false end
@@ -131,14 +131,14 @@ LOOTSLOTS = { true, true, true }; LOOTED = {}
 fire("LOOT_READY", true); paced()
 check(LOOTED[1] == 1 and LOOTED[2] == 3 and LOOTED[3] == 2, "instant loot: money first, then items last to first")
 fire("LOOT_CLOSED"); FREE = {}
-fl.db.fullSound = true; SOUNDS = {}; SLOTINFO = nil; Enum.LootSlotType = nil
+fl.db.fullSound = true; SOUNDS = {}; SLOTINFO = { { 1, 1, 1, "item" } }
 LOOTSLOTS = { true }; LOCKED = { [1] = true }; LOOTED = {}
 fire("LOOT_READY", true); fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL)
 check(#SOUNDS == 1, "instant loot: the server's bags-full error plays the sound too")
 fire("LOOT_CLOSED"); LOCKED = nil
 PlaySound, C_Item.GetItemInfo, C_Item.GetItemCount = saved.PlaySound, saved.Info, saved.Count
 C_Container.GetContainerNumFreeSlots, C_Item.GetItemFamily = saved.Free, saved.Family
-GetLootSlotType, GetLootSlotInfo, GetLootSlotLink, GetLootThreshold = nil, nil, nil, nil
+GetLootSlotType, GetLootSlotInfo, GetLootSlotLink, GetLootThreshold = slotType, slotInfo, slotLink, threshold
 check(option(fl, "fullSound") ~= nil, "instant loot: Sound When Bags Are Full offered in the options")
 -- Which sound.
 do

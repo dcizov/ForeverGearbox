@@ -1,4 +1,5 @@
--- ns.Auctionator: Auctionator's public API (Auctionator.API.v1), read only, for any module. Without
+-- ns.Auctionator: Auctionator's public API (Auctionator.API.v1), for any module. It only reads, except
+-- SendList, which writes a shopping list into Auctionator when the player asks for it. Without
 -- Auctionator every function answers nil or false. Auctionator is where Gearbox takes auction prices
 -- from.
 --

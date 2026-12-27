@@ -60,9 +60,11 @@ SkillUp.Fastest = saved.fastest
 
 -- Buying many up the listings, cheapest first; past the last one, at the dearest price.
 su.db.listings[2] = { { 10, 3 }, { 20, 5 }, seenAt = time() }
-local total, _, short = SkillUp.ListingCost(2, 5)
+local total, from2, seen, short = SkillUp.ListingCost(2, 5)
 check(total == 3 * 10 + 2 * 20 and short == nil, "leveling prices: 5 bought up the listings cost 70")
-total, _, short = SkillUp.ListingCost(2, 10)
+check(from2 == "listings" and seen == su.db.listings[2].seenAt and select(2, SkillUp.AuctionPrice(1)) == "auction"
+  and select(3, SkillUp.AuctionPrice(1)) == SEEN[1], "leveling prices: every price answers amount, source, when seen")
+total, _, _, short = SkillUp.ListingCost(2, 10)
 check(total == 3 * 10 + 5 * 20 + 2 * 20 and short == 8, "leveling prices: 10 when 8 are listed: the 2 more at the dearest, and says 8")
 su.db.listings[2].seenAt = time() - 8 * DAY
 check(SkillUp.ListingCost(2, 5) == nil, "leveling prices: listings older than Max Age are not used")

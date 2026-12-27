@@ -19,10 +19,113 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 | R10 | Stockpile buys exactly what is missing at merchants within a spending limit; Ammo Count refills through it                                                           | Modules/Items/Stockpile\*.lua, AmmoCount.lua                       |
 | R11 | Instant Loot takes only what fits and leaves group-roll items; Loot Feed shows loot, money, currency, reputation, experience and skill-ups with a session history    | Modules/Items/FastLoot.lua, Modules/Items/LootFeed\*.lua           |
 | R12 | Our frames are placed in Edit Mode; positions saved in our own data                                                                                                  | Core/Mover.lua                                                     |
-| R13 | Trinkets: use from a bar, swap from a menu (queued while the game refuses), a per-slot priority rotation out of combat, a key per slot, an alert when a used one is ready | Modules/Character/Trinkets.lua                                     |
+| R13 | Trinkets: use from a bar, swap from a menu (queued while the game refuses), a per-slot priority rotation out of combat, a key per slot, an alert when a used one is ready | Modules/Character/Trinkets.lua, TrinketsBar.lua                    |
 | R14 | Best Spell Rank: a newly learned higher rank replaces lower ranks on the action bars, out of combat; ranks kept on purpose stay                                      | Modules/Character/SpellRanks.lua                                   |
 
 ## Change log
+
+### 2026-12-27: Interrupt Alert: Short Buzz can be heard
+- It named `IG_PLAYER_INVITE_DECLINE`, which Forever's SOUNDKIT doesn't have, so it was silent. It now plays
+  the game's error sound (`sound/interface/error.ogg`), sound kit 47355; that kit and its file are in
+  Forever's SoundKit tables (build 1.60.1.71619). Settings stay as they are (the saved choice is still `error`).
+- Not verified in game: how it sounds in a fight, and whether it is loud enough.
+
+### 2026-12-27: Buff Reminder: only Forever's own paths
+- Same rule as for the other modules (below): no asking whether the game's functions exist, no
+  classic button frame for a client without the action bar atlases, unit queries called without
+  pcall, item classes and weapon kinds from `Enum`. The names were checked against the Forever UI source (71619).
+- Kept: the secret-value checks; `C_Secrets.ShouldAurasBeSecret` before any aura is read, and pcall around
+  those reads (they raise an error where auras are restricted); the pet messages by name, since the UI
+  source doesn't show which of them Forever has.
+- Not verified in game. Nothing should look or work differently.
+
+### 2026-12-27: Small fixes in single modules
+- Loot Feed hands its history to its rows (`Rows.New(module, history)`): LootFeedRows no longer reads
+  `ns.LootHistory`, which a later file makes.
+- Modules that wait for another addon do it one way, described at `ns.Replaces`. Track Quests by Level
+  still asks `replaced.On()` before each pass, because BetterTracker's setting changes without a
+  /reload; `Running()` alone would miss that.
+- Drawer Macros' editor starts and stops with the module: nothing is built or hooked in the macro
+  window while it is off. Turning it off with the macro window open now hides the strip at once.
+- Troubleshooting Log: the conversions for the first build's logs are gone. A log under the first
+  name alone is still taken over by its character.
+- What only the checks use moved to `ns.Test` (ChatInput, SpellRanks, Trinkets' buttons); unused ones
+  deleted; the QuestieDB reader's caches are private to its file. Profession Cooldowns: `SAY` is `say`.
+- Not verified in game: the drawer editor (macro window opened first with the module on, then off and
+  on again), a click on a loot row.
+
+### 2026-12-27: Only Forever's own paths (Buff Reminder: see above)
+- Game functions, constants and frames that Forever always has are called directly: no `X and X()`,
+  no `NUM_BAG_SLOTS or 4`, no `IsAvailable` that only asks whether the game is there. Checked against
+  the Forever branch of Blizzard's UI source (1.60.1, build 71619) and its generated documentation.
+- Second paths for other clients are gone: the spark, tick line and Edit Mode tint drawn without the
+  atlas; the roll frames read without GetActiveLootRollIDs; the hand-made map point; the
+  spell-ID-first cursor; the list rebuilt without its scroll position.
+- Chat goes through `ChatFrameUtil` only. `ChatEdit_InsertLink`, `ChatFrame_AddMessageEventFilter` and
+  `NUM_CHAT_WINDOWS` exist only while the `loadDeprecationFallbacks` CVar is on. An addon that still
+  calls the old `ChatEdit_InsertLink` therefore no longer fills Stockpile's add box.
+- Kept on purpose: combat, forbidden and secret-value checks; pcall around the aura lookups (they
+  refuse restricted auras); windows loaded on demand (the macro window); global strings the UI source
+  doesn't show; other addons' tables; and the hex color in item links, which Forever's loot messages
+  still carry now and then (seen in saved chat, next to `|cnIQ`).
+- The fake game has all these names now. A check catches new guards on `C_` namespaces (Trinkets no
+  longer excepted); for the rest it is a rule in `DEVELOPING.md`.
+- Found, fixed since (see above): Interrupt Alert's "Short Buzz" names a sound (`IG_PLAYER_INVITE_DECLINE`) that
+  Forever's SOUNDKIT doesn't have, so that choice is silent.
+- Not verified in game. Nothing should look or work differently.
+
+### 2026-12-27: Profession Leveling: how its files share texts and prices
+
+- All the panel's texts are on `ns.LevelingText`; the money and material figures moved there from `LevelingPanel.lua`.
+- `AuctionPrice`, `Price`, `ListingCost` and `Cost` answer in one order: amount, source, seenAt, listed.
+- What the files tell each other on `ns.SkillUp` (`route`, `readFailed`, `infoMissing`, ...) is listed in `Leveling.lua`.
+- Syndicator is read in `Core/Integrations/Syndicator.lua` (`ns.Syndicator`; a full client restart loads it).
+- The Skip menu on a step now belongs to the panel, so it closes with it. Before, it was handed a `panel` its file
+  never had, and the game used the whole screen instead. The rest should look and act as before.
+- Not verified in game: the panel's figures and tooltips, the Skip menu, mail and alt counts.
+
+### 2026-12-27: Trinkets: the bar and menu in their own file
+
+- `TrinketsBar.lua` (new; a full client restart loads it) draws the bar, the menu, the keys' buttons and the ready
+  pulse. `Trinkets.lua` decides: lists, rotation, places, the queue. They meet in `ns.Trinkets` and its `Bar`.
+- The check for a running effect is three small ones (the spell's aura, a recent buff, a recent totem).
+- Nothing should look or act differently. Not verified in game: the bar, the menu (also opened in combat), the keys,
+  dragging it in Edit Mode, the pulse.
+
+### 2026-12-27: Tests: protected frames in combat, replaced functions put back
+
+- The fake game refuses changes to protected frames in combat (the methods Forever's generated docs mark
+  IsProtectedFunction, and SetAttribute), notes each in `BLOCKED`, and the runner fails the check file.
+  Protected: made from a secure template, or holding or anchoring one that is.
+- PLAYER_REGEN_DISABLED now comes before the lockdown, as in game: InCombatLockdown() is false in its handlers.
+- After each check file the game functions it replaced are put back; hooks made meanwhile stay.
+- Found by it and fixed: Loot Feed redrew its rows on PLAYER_REGEN_DISABLED, when InCombatLockdown() is still
+  false, so rows on screen when combat started kept taking the mouse until the next redraw. It now goes by the
+  event itself. Not verified in game.
+
+### 2026-12-27: Core notes match the code; merchant marks only
+
+- `Kit.NewItemMarks(module, test, texture)` marks the merchant's items only. Its bag windows, looks per item,
+  corners and drawing callbacks had no user (Stockpile's check mark is the only one). It looks and works as before.
+- Corrected notes: which flyouts must stay closed in combat (secure ones; the Trinkets menu may open), what
+  `ns.Auctionator` and `ns.MapPin` write, the fields Host and Kit share, Kit.BlendRatio's arguments.
+- Questie is in the `.toc`'s OptionalDeps, for the trainers read from it (a full client restart applies it).
+- Not verified in game: the check mark at a merchant, on a second page and on the buyback tab.
+
+### 2026-12-27: Buff Reminder: Camp Benefits
+
+- Asked for, if the buff suits a reminder. How it works (client tables, build 1.60.1.71542; public guides): a campfire
+  kit (Cooking; 5 min cooldown) makes a fire. By it (aura Campfire Nearby 1283391) each player adds one camp object
+  (one shared 1 h cooldown; stands 15 min). A minute sitting there (Welcoming Campfire 1229739, broken by moving)
+  gives Camp Benefits (1229741) for an hour: the objects' stats. A bare fire gives nothing.
+- So it shows only a step you can take: kit and object carried and ready -> place the fire; by a fire -> place the
+  object; yours placed in the last 15 min -> `/sit`. Outdoors, not in inns or cities. Setting Camp Benefits, on.
+- Left out: other players' camps (nothing tells whether the fire has objects), tents (rested experience only), bots,
+  workbenches and Cooking's objects (no stats); Mana Well, Incense Candle and Faction Banner kinds without mana.
+- The kits' spells take a ground target (SpellTargetRestrictions 64), the objects' don't: the click on a kit probably
+  gives the placing circle and needs a second click on the ground.
+- Not verified in game: the whole chain; that Campfire Nearby is readable as a buff; that placing works from the
+  button; whether camps are refused in some places.
 
 ### 2026-12-27: Buff Reminder: Growl in dungeon groups
 

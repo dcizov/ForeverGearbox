@@ -174,10 +174,8 @@ local function addRow(category, module, row, parents)
             init = Settings.CreateCheckbox(category, setting, option.description)
         elseif row.kind == "slider" then
             local options = Settings.CreateSliderOptions(option.min, option.max, option.step or 1)
-            local labels = MinimalSliderWithSteppersMixin and MinimalSliderWithSteppersMixin.Label
-            if labels and options.SetLabelFormatter then
-                options:SetLabelFormatter(labels.Right, function(value) return sliderText(option, value) end)
-            end
+            options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,
+                function(value) return sliderText(option, value) end)
             init = Settings.CreateSlider(category, setting, options, option.description)
         elseif row.kind == "dropdown" then
             local function choices()
@@ -211,7 +209,6 @@ end
 -- "RRGGBB"; advanced rows show only with Show Advanced Options): Blizzard's color
 -- swatch row, whose setting holds "AARRGGBB" (CreateColorFromHexString, Color:GenerateHexColor).
 local function addColor(category, module, row, parents)
-    if not Settings.CreateColorSwatch then return end
     local var = variable(module, "color_" .. row.key)
     local setting = Pages.settings[var]
     if not setting then
@@ -262,7 +259,7 @@ local function textHeight(words, font)
 end
 
 local function addText(category, words, font, onDraw)
-    if not (Settings.CreateElementInitializer and words and words ~= "") then return nil end
+    if not words or words == "" then return nil end
     local init = Settings.CreateElementInitializer("ForeverGearboxSettingsTextTemplate", { name = words, text = words, font = font, onDraw = onDraw })
     local extent = textHeight(words, font) + 10
     init.GetExtent = function() return extent end
@@ -497,9 +494,7 @@ local function otherPage()
 end
 
 local function build()
-    if Pages.root or not (Settings and Settings.RegisterVerticalLayoutCategory and Settings.RegisterAddOnCategory) then
-        return
-    end
+    if Pages.root then return end
     Model.Build()
     Pages.about = aboutPage()
     local root = Settings.RegisterCanvasLayoutCategory(Pages.about, L.ADDON_TITLE)
@@ -509,11 +504,9 @@ local function build()
         Pages.pages[group.key] = page
         for _, module in ipairs(group.modules) do addModule(page, module) end
     end
-    -- Other Addons last, after the groups (Blizzard's canvas subpage; Questie uses it on this client).
+    -- Other Addons last, after the groups (Blizzard's canvas subpage).
     Pages.other = otherPage()
-    if Settings.RegisterCanvasLayoutSubcategory then
-        Pages.otherCategory = Settings.RegisterCanvasLayoutSubcategory(root, Pages.other, L.OTHER_TITLE)
-    end
+    Pages.otherCategory = Settings.RegisterCanvasLayoutSubcategory(root, Pages.other, L.OTHER_TITLE)
     Settings.RegisterAddOnCategory(root)
 end
 
@@ -572,7 +565,7 @@ SLASH_FOREVERGEARBOX1 = "/fgb"
 SLASH_FOREVERGEARBOX2 = "/gearbox"
 -- "/fgb profile" (or "perf") is ns.Profile (Core/Diagnostics.lua); anything else opens Options.
 -- Everything has loaded once this last file runs: note what loading took.
-if ns.loadStarted and debugprofilestop then ns.Kit.NoteStartup("files", debugprofilestop() - ns.loadStarted) end
+ns.Kit.NoteStartup("files", debugprofilestop() - ns.loadStarted)
 
 SlashCmdList.FOREVERGEARBOX = function(text)
     local word = tostring(text or ""):lower():match("^%s*(%a+)")

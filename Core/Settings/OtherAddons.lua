@@ -24,7 +24,6 @@ local HELPERS = {
     { "QuestieDB", L.OTHER_QUESTIE_NAME, L.OTHER_QUESTIE },
     { "Syndicator", L.OTHER_SYNDICATOR_NAME, L.OTHER_SYNDICATOR },
 }
-Other.HELPERS = HELPERS -- for the checks
 
 function Other.State(addon)
     local api = C_AddOns

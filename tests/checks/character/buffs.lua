@@ -44,6 +44,24 @@ check(rows[1]._attr["*type2"] == "", "buff reminder: a right click does nothing 
 rows[1]._scripts.PostClick(rows[1], "LeftButton"); check(br.db.lastMain == 2871, "buff reminder: remembers what went on the main hand")
 br.db.lastMain = 2862; brRefresh(); rows = brRows()
 check(rows[1]._attr.item == "item:2862", "buff reminder: what you put on last comes first")
+do -- every kind of weapon, by its number in Enum.ItemWeaponSubclass: what goes on it
+  local sharp, blunt, wrong = "item:2862", "item:3239", {}
+  local fits = { [0] = sharp, [1] = sharp, [6] = sharp, [7] = sharp, [8] = sharp, [15] = sharp, [4] = blunt, [5] = blunt, [10] = blunt }
+  for kind = 0, 20 do
+    ITEMCLASS[2491] = { 2, kind }; brRefresh()
+    local first = brRows()[1]
+    if (first.row.key == "weapon16" and first._attr.item or nil) ~= fits[kind] then wrong[#wrong + 1] = kind end
+  end
+  check(#wrong == 0, "buff reminder: sharpening stones on blades, weightstones on blunt weapons, nothing on ranged ones " .. table.concat(wrong, ","))
+  -- An oil goes on any melee weapon, a fist weapon (13) too, but never on a ranged one.
+  BAGS[20744] = 1; wrong = {}
+  for kind, oiled in pairs({ [13] = true, [2] = false, [3] = false, [16] = false, [18] = false, [19] = false, [20] = false }) do
+    ITEMCLASS[2491] = { 2, kind }; brRefresh()
+    if (brRows()[1].row.key == "weapon16") ~= oiled then wrong[#wrong + 1] = kind end
+  end
+  check(#wrong == 0, "buff reminder: no oil for bows, guns, thrown weapons, crossbows, wands and fishing poles " .. table.concat(wrong, ","))
+  BAGS[20744] = nil; ITEMCLASS[2491] = { 2, 7 }
+end
 WEAPONBUFF[16] = 30 * 60 * 1000; brRefresh(); rows = brRows()
 check(#rows == 1 and rows[1].row.key == "aspect", "buff reminder: a weapon with half an hour left is fine")
 WEAPONBUFF[16] = 2 * 60 * 1000; brRefresh(); rows = brRows()
@@ -212,9 +230,9 @@ do
   check(ForeverGearboxCharDB.modules.ExtrasBuffReminder.petDead == true, "pet: its death is saved per character, for a /reload")
   -- An answer that can't be read changes nothing.
   local isDead = UnitIsDead
-  pet = true; UnitIsDead = function() error("hidden") end; look()
+  pet = true; local secret = {}; SECRET[secret] = true; UnitIsDead = function() return secret end; look()
   check(#brRows() == 0 and br.db.petDead == true, "pet: can't tell whether it's dead: no reminder, and nothing forgotten")
-  UnitIsDead = isDead; pet, dead = false, false
+  UnitIsDead = isDead; SECRET[secret] = nil; pet, dead = false, false
   -- Died unseen: Call Pet is refused, and the game's words say what to offer.
   PETTAME_DEAD, PETTAME_NOTDEAD = "Your pet is dead. Use Revive Pet", "Your pet is not dead"
   PETTAME_NOPETAVAILABLE = "You do not have a pet to summon"
@@ -312,6 +330,15 @@ do
   auras.party1[1] = { name = "Power Word: Fortitude", sourceUnit = "party2" }
   auras.party3[1] = { name = "Power Word: Fortitude", sourceUnit = "player" }
   look(); check(#brRows() == 0, "group buffs: everyone has it, nothing")
+  do -- Divine Spirit: only for those with mana; a power that can't be read counts as none
+    local powerType, secret = UnitPowerType, {}
+    SECRET[secret] = true; SPELLNAMES[14752] = "Divine Spirit"; KNOWN[14752] = true
+    UnitPowerType = function(u) return ({ party1 = 1, party2 = 0, party3 = secret })[u] end
+    look(); rows = brRows()
+    check(#rows == 1 and rows[1].row.key == "groupSpirit" and rows[1]._attr.unit == "party2" and rows[1].row.count == 1,
+      "group buffs: Divine Spirit only for those who use mana")
+    UnitPowerType, SECRET[secret], KNOWN[14752] = powerType, nil, nil
+  end
   do -- a member whose auras can't be read isn't said to lack anything
     local get = C_UnitAuras.GetAuraDataByIndex
     C_UnitAuras.GetAuraDataByIndex = function(u, i) if auras[u] then error("no access") end return get(u, i) end
@@ -399,14 +426,73 @@ do
   br.db.weapons, br.db.class, br.db.food = saved.weapons, saved.class, saved.food
   brRefresh()
 end
+-- Camp Benefits: your own camp step by step, only when the next step can be taken.
+do
+  local saved = { cd = C_Item.GetItemCooldown, usable = C_Item.IsUsableItem, power = UnitPowerMax, resting = IsResting,
+    weapons = br.db.weapons, class = br.db.class, food = br.db.food, xp = br.db.xpFood, inst = INSTANCE }
+  local cds, resting, mana = {}, false, 0
+  C_Item.GetItemCooldown = function(id) local c = cds[id]; if c then return c[1], c[2], true end return 0, 0, true end
+  IsResting = function() return resting end
+  UnitPowerMax = function() return mana end
+  br.db.weapons, br.db.class, br.db.food, br.db.xpFood = "never", "never", "never", false
+  INSTANCE, AURAS = { false, "none", 0 }, {}
+  SPELLNAMES[1229741], SPELLNAMES[1229739], SPELLNAMES[1283391] = "Camp Benefits", "Welcoming Campfire", "Campfire Nearby"
+  -- Only what is due now: runTimers would run the clock on past the object's 15 minutes.
+  local function look()
+    fire("BAG_UPDATE_DELAYED")
+    local stop = now + 0.3
+    for _ = 1, 100 do
+      table.sort(timers, function(a, b) return a.t < b.t end)
+      local x = timers[1]
+      if not x or x.t > stop then break end
+      table.remove(timers, 1); now = math.max(now, x.t); if not x.cancelled then x.fn() end
+    end
+  end
+  local function only() look(); local r = brRows(); return #r == 1 and r[1] or nil, #r end
+  local function none() look(); return #brRows() == 0 end
+  check(none(), "camp: nothing carried, nothing")
+  BAGS[279981] = 2; check(none(), "camp: a kit without an object gives nothing: no reminder")
+  BAGS[279978] = 1; check(none(), "camp: a tent gives no stats")
+  BAGS[279956] = 1; check(none(), "camp: a Mana Well is no use without mana")
+  mana = 1000; local row = only()
+  check(row and row.row.item == 279981, "camp: with mana it is")
+  mana, BAGS[279956] = 0, nil
+  BAGS[279979] = 1; row = only()
+  check(row and row.row.key == "camp" and row._attr.type == "item" and row._attr.item == "item:279981",
+    "camp: kit and chair carried: the campfire first")
+  resting = true; check(none(), "camp: not in an inn or city"); resting = false
+  INSTANCE = { true, "party", 36 }; check(none(), "camp: not in a dungeon"); INSTANCE = { false, "none", 0 }
+  cds[279979] = { now - 60, 3600 }; check(none(), "camp: not while the object cools down"); cds[279979] = nil
+  cds[279981] = { now - 60, 300 }; check(none(), "camp: nor while the kit does")
+  AURAS = { { name = "Campfire Nearby", sourceUnit = "player" } }; row = only()
+  check(row and row._attr.item == "item:279979", "camp: by a fire, the object, whatever the kit's cooldown")
+  C_Item.IsUsableItem = function(id) return id ~= 279979 end
+  check(none(), "camp: an object you can't use isn't offered"); C_Item.IsUsableItem = saved.usable
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 1307229); BAGS[279979] = nil; row = only()
+  check(row and row._attr.type == "macro" and row._attr.macrotext == "/sit", "camp: the object placed: sit down")
+  AURAS[2] = { name = "Welcoming Campfire", sourceUnit = "player", expirationTime = now + 60, duration = 60 }
+  check(none(), "camp: sitting by the fire: gone")
+  AURAS[2] = { name = "Camp Benefits", sourceUnit = "player", expirationTime = now + 3600, duration = 3600 }
+  check(none(), "camp: Camp Benefits on")
+  AURAS[2].expirationTime = now + 100; row = only()
+  check(row and row.row.left == 2 and row.face.left._text == "2m", "camp: running out, with its minutes")
+  AURAS[2] = nil; now = now + 16 * 60
+  check(none(), "camp: a fire nearby and no object of yours: nothing")
+  BAGS[279979], AURAS, cds = 1, {}, {}; br.db.camp = false
+  check(none(), "camp: can be turned off")
+  br.db.camp = true; AURAS = {}; BAGS[279979], BAGS[279978], BAGS[279981] = nil, nil, nil
+  C_Item.GetItemCooldown, UnitPowerMax, IsResting, INSTANCE = saved.cd, saved.power, saved.resting, saved.inst
+  br.db.weapons, br.db.class, br.db.food, br.db.xpFood = saved.weapons, saved.class, saved.food, saved.xp
+  brRefresh()
+end
 -- Auras hidden from addons (C_Secrets.ShouldAurasBeSecret): not read at all, nothing shown.
 do
-  local read, getAura = 0, C_UnitAuras.GetAuraDataByIndex
+  local read, getAura, secrets = 0, C_UnitAuras.GetAuraDataByIndex, C_Secrets
   C_UnitAuras.GetAuraDataByIndex = function(...) read = read + 1; return getAura(...) end
   C_Secrets = { ShouldAurasBeSecret = function() return true end }
   brRefresh()
   local shown = 0; for _, r in ipairs(brRows()) do if r._shown then shown = shown + 1 end end
   check(read == 0 and shown == 0, "buff reminder: no aura reads and no rows while the game hides auras (" .. read .. " reads)")
-  C_Secrets = nil; C_UnitAuras.GetAuraDataByIndex = getAura
+  C_Secrets = secrets; C_UnitAuras.GetAuraDataByIndex = getAura
   brRefresh()
 end

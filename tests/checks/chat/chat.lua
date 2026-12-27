@@ -18,7 +18,7 @@ enable(M.ChatFade)
 local getCVarWas = GetCVar
 local chatStyle = "im"
 GetCVar = function(n) if n == "chatStyle" then return chatStyle end return getCVarWas and getCVarWas(n) end
-M.ChatInput.Update()
+ns.Test.ChatInput.Update()
 local box = ChatFrame1.editBox
 check(box._alpha == 0, "chat input: IM style: hidden while not typing")
 FCF_FadeInChatFrame(ChatFrame1)

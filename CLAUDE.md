@@ -54,7 +54,7 @@ In game: `/reload` picks up Lua edits; a new file in the `.toc` needs a full cli
 
 - **Load order** (`ForeverGearbox.toc`): `Locales/` → `Core/` → `Modules/<category>/` →
   `Core/Settings/Settings.lua` → `Core/Settings/SettingsPages.lua` (last, so every module has registered). Module order only matters where one
-  file uses another's `ns` field (e.g. Stockpile → StockpileWindow → AmmoCount, BuffReminder → BuffReminderButtons, LootFeedRows → LootFeed → LootHistory, Leveling → LevelingPrices → LevelingRecipes → LevelingPlan → LevelingJob → LevelingTrip/Auction → LevelingText → LevelingRows → LevelingPanel). The test runner
+  file uses another's `ns` field (e.g. Stockpile → StockpileWindow → AmmoCount, BuffReminder → BuffReminderButtons, Trinkets → TrinketsBar, LootFeedRows → LootFeed → LootHistory, Leveling → LevelingPrices → LevelingRecipes → LevelingPlan → LevelingJob → LevelingTrip/Auction → LevelingText → LevelingRows → LevelingPanel). The test runner
   loads files by parsing the `.toc`, so a file missing from it is missing from the tests too.
 - **Host** (`Core/Host.lua`): `ns.Register(id, desc, defaults)` makes a module; `module.db` is a
   proxy: writes are strict (only keys in `defaults`, the default's type), reading an unknown key gives nil. Set `options`, `notice`, `actions`, `colorRows`
@@ -63,10 +63,10 @@ In game: `/reload` picks up Lua edits; a new file in the `.toc` needs a full cli
   disable, and `OnDisable` must restore everything else the module changed. Modules start at
   PLAYER_LOGIN; on/off goes through `ns.SetEnabled`, option changes through `ns.SetOption`.
 - **Kit** (`Core/Kit.lua`, `Diagnostics.lua`, `Mover.lua`, `ItemMarks.lua`): shared helpers modules use as `ns.Kit`
-  (timers, Coalesce, AfterCombat, Edit Mode boxes, bag/merchant marks).
+  (timers, Coalesce, AfterCombat, Edit Mode boxes, merchant marks).
 - **Other addons' data**: `ns.Auctionator` (Core/Integrations/Auctionator.lua: auction and merchant prices, shopping lists),
-  `ns.QuestieDB` (merchants and NPC spots), `ns.MapPin` (the game's pin, which arrow addons show). Read only,
-  each answers nil without its addon; any module may use them.
+  `ns.QuestieDB` (merchants and NPC spots), `ns.Syndicator` (counts in the mail and on alts), `ns.MapPin` (the game's pin, which arrow addons show). They only read,
+  except `Auctionator.SendList` (writes a shopping list) and `MapPin.Set` (sets the game's pin); the addon readers answer nil without their addon; any module may use them.
 - **Module IDs are saved-data keys**: never rename one (e.g. Loot Feed is still `ExtrasLootLog`), or
   players lose their settings.
 - **Saved data**: `ForeverGearboxDB.modules[id]` (settings), `ForeverGearboxCharDB.modules[id]`
@@ -97,7 +97,8 @@ In game: `/reload` picks up Lua edits; a new file in the `.toc` needs a full cli
   extend it when a module calls something new. `tests/stubs/host.lua` fakes the Settings API and
   records what modules hand the Kit. Helpers available to checks:
   `check`, `fire` (module events), `gameEvent` (raw frame OnEvent), `runTimers`,
-  `enable`/`disable`, `option(m, key)`. Tests prove logic, not looks.
+  `enable`/`disable`, `option(m, key)`. Tests prove logic, not looks. A protected frame changed in
+  combat fails the check file (`BLOCKED`); game functions a file replaced are put back after it.
 - **Blizzard source**: UI facts in comments refer to Gethe/wow-ui-source on the Forever branch;
   check frame names, templates and event payloads there, and API signatures/secrecy in the target
   client's generated docs (the `wow-addon-dev` skills).

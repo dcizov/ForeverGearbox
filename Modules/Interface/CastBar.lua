@@ -51,10 +51,6 @@ module.options = {
     { key = "craftsLeft", name = L.CASTBAR_CRAFTS_LEFT, description = L.CASTBAR_CRAFTS_LEFT_DESC },
 }
 
-function module:IsAvailable()
-    return PlayerCastingBarFrame ~= nil
-end
-
 -- Channelled spells and the seconds between their ticks, keyed by the rank-1 spell ID. The IDs
 -- are turned into localized names on first use (tickByName) and matched by name, so every rank
 -- and every client language is covered by one entry.
@@ -121,11 +117,7 @@ end
 
 -- The tick marker is the divider the cast bar itself draws between empowered stages
 -- (CastingBarFrameStagePipTemplate's BasePip, Blizzard_UIPanels_Game/Mainline/CastingBarFrame.xml).
--- A plain white line stands in on a client without that atlas.
 local PIP = "ui-castingbar-empower-pip"
-local function hasPip()
-    return C_Texture ~= nil and C_Texture.GetAtlasInfo ~= nil and C_Texture.GetAtlasInfo(PIP) ~= nil
-end
 
 local function hideTicks()
     for _, marker in ipairs(markers) do marker:Hide() end
@@ -146,7 +138,7 @@ local function showTicks()
         end
     end
     local every, duration = tickByName[name], (endMS - startMS) / 1000
-    local width, height = bar:GetSize()
+    local width = bar:GetWidth()
     if not every or duration <= 0 or width <= 0 then return end
     local n = 0
     for elapsed = every, duration - 0.05, every do
@@ -154,20 +146,8 @@ local function showTicks()
         local marker = markers[n]
         if not marker then
             marker = bar:CreateTexture(nil, "OVERLAY", nil, 7)
-            if hasPip() then
-                marker:SetAtlas(PIP, true) -- at its atlas size, as CastingBarFrameStagePipTemplate
-                marker.native = true
-            else
-                marker:SetColorTexture(1, 1, 1, 0.9)
-            end
+            marker:SetAtlas(PIP, true) -- at its atlas size, as CastingBarFrameStagePipTemplate
             markers[n] = marker
-        end
-        if not marker.native then
-            -- Whole screen pixels, so every marker draws equally sharp.
-            local scale = bar:GetEffectiveScale()
-            local pixel = scale > 0 and 1 / scale or 1
-            marker:SetSize(math.max(pixel, math.floor(2 * scale + 0.5) * pixel),
-                math.max(pixel, math.floor(height * 0.82 * scale + 0.5) * pixel))
         end
         marker:ClearAllPoints()
         -- A channel bar drains from right to left, so the tick at `elapsed` seconds sits that

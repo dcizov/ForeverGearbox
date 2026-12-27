@@ -17,7 +17,6 @@ ON_TAXI = false
 function UnitIsDeadOrGhost() return false end
 -- Ammo.
 AMMO = 2512; ITEMCLASS[2512] = { 6, 2 }; BAGS[2512] = 180
-Enum.ItemClass = { Projectile = 6 }
 function GetInventoryItemID(_, slot) if slot == 0 then return AMMO end end
 FAMILY = { [2] = 1 }
 C_Container.GetContainerNumFreeSlots = function(b) return 3, FAMILY[b] or 0 end
@@ -27,7 +26,6 @@ SOUNDS = {}
 SOUNDKIT = { RAID_WARNING = 8959, MAP_PING = 3175, READY_CHECK = 8960 }
 function PlaySound(k) SOUNDS[#SOUNDS+1] = k end
 -- Minimap and its buttons.
-Minimap = mock("Minimap"); Minimap._w, Minimap._h = 140, 140; Minimap._center = { 500, 500 }
 MinimapBackdrop = mock("MinimapBackdrop")
 function minimapButton(name, x, y) local b = mock(name); b._type = "Button"; b._shown = true; b._center = { x, y }; b._parent = Minimap
   b._point = { "CENTER", Minimap, "CENTER", x - 500, y - 500 }; if name then _G[name] = b end; return b end

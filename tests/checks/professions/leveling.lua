@@ -200,44 +200,46 @@ do
     and shut and shut.figure == open.figure and shut.link and shut.link.text == skippedText,
     "panel: the Later bar says its crafts and the skipped count, folded too")
 end
-check(SkillUp.Coins(96 * 10000 + 5) == "96|cffffd100g|r" and SkillUp.Coins(681) == "6|cffc7c7cfs|r 81|cffeda55fc|r", "panel: money in its two largest coins")
+check(ns.LevelingText.Coins(96 * 10000 + 5) == "96|cffffd100g|r" and ns.LevelingText.Coins(681) == "6|cffc7c7cfs|r 81|cffeda55fc|r", "panel: money in its two largest coins")
 -- The header's money: what the route costs once what it makes is sold (white like the list's),
 -- or earns (green); what you spend where nothing is sold back or a price is missing.
-local t1, c1 = SkillUp.TotalText({ total = -25300, spend = 1000, back = 26300, fees = 0 })
-local t2, c2 = SkillUp.TotalText({ total = 240000, spend = 1960000, back = 1720000, fees = 0 })
-check(t1 == "+" .. SkillUp.Coins(25300) and c1[2] > c1[1]
-  and t2 == SkillUp.Coins(240000) and c2[1] == c2[2]
-  and SkillUp.TotalText({ total = 5000, spend = 4000, back = 0, fees = 1000 }) == SkillUp.Coins(5000)
-  and SkillUp.TotalText({ total = -5, spend = 5, back = 10, fees = 0, unpriced = true }) == SkillUp.Coins(5) .. "+"
-  and SkillUp.TotalText({ total = 0, spend = 0, back = 0, fees = 0, unpriced = true }) == L.SKILLUP_TOTAL_UNKNOWN
-  and SkillUp.SpendText({ spend = 1960000, fees = 0 }) == SkillUp.Coins(1960000),
+local t1, c1 = ns.LevelingText.TotalText({ total = -25300, spend = 1000, back = 26300, fees = 0 })
+local t2, c2 = ns.LevelingText.TotalText({ total = 240000, spend = 1960000, back = 1720000, fees = 0 })
+check(t1 == "+" .. ns.LevelingText.Coins(25300) and c1[2] > c1[1]
+  and t2 == ns.LevelingText.Coins(240000) and c2[1] == c2[2]
+  and ns.LevelingText.TotalText({ total = 5000, spend = 4000, back = 0, fees = 1000 }) == ns.LevelingText.Coins(5000)
+  and ns.LevelingText.TotalText({ total = -5, spend = 5, back = 10, fees = 0, unpriced = true }) == ns.LevelingText.Coins(5) .. "+"
+  and ns.LevelingText.TotalText({ total = 0, spend = 0, back = 0, fees = 0, unpriced = true }) == L.SKILLUP_TOTAL_UNKNOWN
+  and ns.LevelingText.SpendText({ spend = 1960000, fees = 0 }) == ns.LevelingText.Coins(1960000),
   "panel: the cost after selling (196g spent, 172g back: 24g), or the spend where nothing is sold back")
-local head1, head2 = SkillUp.HeaderText({ total = 240000, spend = 1960000, back = 1720000, fees = 0 })
+local head1, head2 = ns.LevelingText.HeaderText({ total = 240000, spend = 1960000, back = 1720000, fees = 0 })
 local head = head1 .. "\n" .. head2
 check(head1:find(L.SKILLUP_HEAD_SPEND, 1, true) and not head1:find(L.SKILLUP_HEAD_NET, 1, true)
   and head2:find(L.SKILLUP_HEAD_NET, 1, true), "panel: up front on the first line, in the end on its own second line")
-check(head:find(L.SKILLUP_HEAD_SPEND, 1, true) and head:find(SkillUp.Coins(1960000), 1, true)
-  and head:find(L.SKILLUP_HEAD_NET, 1, true) and head:find(SkillUp.Coins(240000), 1, true)
-  and select(2, SkillUp.HeaderText({ total = 5000, spend = 4000, back = 0, fees = 1000 })) == nil,
+check(head:find(L.SKILLUP_HEAD_SPEND, 1, true) and head:find(ns.LevelingText.Coins(1960000), 1, true)
+  and head:find(L.SKILLUP_HEAD_NET, 1, true) and head:find(ns.LevelingText.Coins(240000), 1, true)
+  and select(2, ns.LevelingText.HeaderText({ total = 5000, spend = 4000, back = 0, fees = 1000 })) == nil,
   "panel: header shows Up front and In the end, labelled; only the spend when nothing is sold back")
-local earns, earnsColor = SkillUp.StepFigure({ kind = "craft", recipe = craftA, from = 1, to = 30, crafts = 29, cost = -2803, back = 5000 })
+local earns, earnsColor = ns.LevelingText.StepFigure({ kind = "craft", recipe = craftA, from = 1, to = 30, crafts = 29, cost = -2803, back = 5000 })
 check(earns == "", "panel: a step that pays for itself shows no figure (the header's total says it)")
-local title, sub = SkillUp.StepText({ kind = "craft", recipe = craftA, from = 212, to = 240, crafts = 28, back = 10 })
+local title, sub = ns.LevelingText.StepText({ kind = "craft", recipe = craftA, from = 212, to = 240, crafts = 28, back = 10 })
 check(title:find("×28", 1, true) and sub == L.SKILLUP_SPAN:format(212, 240) .. " · " .. L.SKILLUP_SELL_THEM, "panel: a craft step reads name ×crafts, from to to · sell them")
-check(SkillUp.MaterialFigure(75, 27, { cost = 9600, missing = 96, source = "auction" }) == ""
-  and SkillUp.MaterialFigure(30, 0, { cost = 150, missing = 30, source = "merchant" }) == ""
-  and SkillUp.MaterialFigure(30, 30, nil) == L.SKILLUP_HAVE_ALL
-  and SkillUp.MaterialFigure(30, 0, { craft = { crafts = 3 } }) == L.SKILLUP_MAKE_SHORT:format(3),
+check(ns.LevelingText.MaterialFigure(75, 27, { cost = 9600, missing = 96, source = "auction" }) == ""
+  and ns.LevelingText.MaterialFigure(30, 0, { cost = 150, missing = 30, source = "merchant" }) == ""
+  and ns.LevelingText.MaterialFigure(30, 30, nil) == L.SKILLUP_HAVE_ALL
+  and ns.LevelingText.MaterialFigure(30, 0, { craft = { crafts = 3 } }) == L.SKILLUP_MAKE_SHORT:format(3),
   "panel: a bought material shows no source or price (the trip says it); made or had, it says so")
 -- A right-click on a step opens a menu whose one entry skips the recipe; nothing is skipped before.
 do
   local made
   local real, wasRoute = MenuUtil.CreateContextMenu, SkillUp.route
-  MenuUtil.CreateContextMenu = function(owner, gen) made = gen end
+  local menuOwner, thePanel = nil, {}
+  MenuUtil.CreateContextMenu = function(owner, gen) made, menuOwner = gen, owner end
   local su = GB.modules.ExtrasSkillUp
   local keep = su.db.keptRoutes[4242]
   SkillUp.route = { line = 4242 }
-  ns.Test.LevelingText.StepMenu({ kind = "craft", recipe = { id = 777, name = "Pants" } })
+  ns.LevelingText.ClickStep({ kind = "craft", recipe = { id = 777, name = "Pants" } }, "RightButton", thePanel)
+  check(menuOwner == thePanel, "panel: the skip menu belongs to the panel, so it closes with it")
   local entries = {}
   local root = { CreateTitle = function(_, t) entries[#entries + 1] = { title = t } end,
     CreateButton = function(_, t, fn) entries[#entries + 1] = { text = t, fn = fn } end }
@@ -262,9 +264,9 @@ for _, row in ipairs(SkillUp.Rows({ line = 197, skill = 30, target = 75, most = 
   if row.kind == "line" then hintRow = row end
 end
 check(hintRow and hintRow.icon and hintRow.text == L.SKILLUP_HINT_PIN_AUCTION, "panel: a recipe from the auction house says to get it there, with an icon")
-check(SkillUp.StopTitle({ kind = "auction", place = { name = "Auctioneer Tricket" } }) == "Auctioneer Tricket"
-  and SkillUp.StopTitle({ kind = "trainer", place = { name = "Telonis" } }) == "Telonis"
-  and SkillUp.StopTitle({ kind = "auction" }) == L.SKILLUP_STOP_ANY_AUCTION,
+check(ns.LevelingText.StopTitle({ kind = "auction", place = { name = "Auctioneer Tricket" } }) == "Auctioneer Tricket"
+  and ns.LevelingText.StopTitle({ kind = "trainer", place = { name = "Telonis" } }) == "Telonis"
+  and ns.LevelingText.StopTitle({ kind = "auction" }) == L.SKILLUP_STOP_ANY_AUCTION,
   "panel: a stop is its place's name; the icon says what it is (no \"(auction house)\")")
 do -- item names the panel showed are kept, so an unloaded item shows its name at once
   local getName, asked = C_Item.GetItemNameByID, 0
@@ -351,25 +353,25 @@ end
 do
   local cheap = { total = 180000, crafts = 76, stops = 7, reached = 300 }
   local fast = { total = 670000, crafts = 74, stops = 4, reached = 300 }
-  local onCheap = SkillUp.CompareText({ result = cheap, other = { mode = "fastest", result = fast } })
-  local onFast = SkillUp.CompareText({ result = fast, other = { mode = "cheapest", result = cheap } })
+  local onCheap = ns.LevelingText.CompareText({ result = cheap, other = { mode = "fastest", result = fast } })
+  local onFast = ns.LevelingText.CompareText({ result = fast, other = { mode = "cheapest", result = cheap } })
   check(onCheap and onCheap:find(L.SKILLUP_FEWER_CRAFTS:format(2), 1, true) and onCheap:find(L.SKILLUP_FEWER_STOPS:format(3), 1, true)
-    and onCheap:find(L.SKILLUP_GOLD_MORE:format(SkillUp.Coins(490000)), 1, true) and onCheap:find(L.SKILLUP_MODE_FASTEST, 1, true),
+    and onCheap:find(L.SKILLUP_GOLD_MORE:format(ns.LevelingText.Coins(490000)), 1, true) and onCheap:find(L.SKILLUP_MODE_FASTEST, 1, true),
     "compare: on Cheapest, what Fastest saves in crafts and stops and costs in gold")
-  check(onFast and onFast:find(L.SKILLUP_GOLD_LESS:format(SkillUp.Coins(490000)), 1, true) and onFast:find(L.SKILLUP_MORE_STOPS:format(3), 1, true)
+  check(onFast and onFast:find(L.SKILLUP_GOLD_LESS:format(ns.LevelingText.Coins(490000)), 1, true) and onFast:find(L.SKILLUP_MORE_STOPS:format(3), 1, true)
     and onFast:find(L.SKILLUP_MORE_CRAFTS:format(2), 1, true) and onFast:find(L.SKILLUP_MODE_CHEAPEST, 1, true),
     "compare: on Fastest, what Cheapest saves in gold and costs in crafts and stops")
-  local short = SkillUp.CompareShort({ result = cheap, other = { mode = "fastest", result = fast } })
+  local short = ns.LevelingText.CompareShort({ result = cheap, other = { mode = "fastest", result = fast } })
   check(short == L.SKILLUP_COMPARE_SHORT:format(L.SKILLUP_MODE_FASTEST, L.SKILLUP_DELTA_CRAFTS:format("-2") .. " · "
-    .. L.SKILLUP_DELTA_STOPS:format("-3") .. " · +" .. SkillUp.Coins(490000)), "compare: one short line, signed: " .. tostring(short))
-  local shortFast = SkillUp.CompareShort({ result = fast, other = { mode = "cheapest", result = cheap } })
-  check(shortFast and shortFast:find("-" .. SkillUp.Coins(490000), 1, true) == #L.SKILLUP_MODE_CHEAPEST + 3,
+    .. L.SKILLUP_DELTA_STOPS:format("-3") .. " · +" .. ns.LevelingText.Coins(490000)), "compare: one short line, signed: " .. tostring(short))
+  local shortFast = ns.LevelingText.CompareShort({ result = fast, other = { mode = "cheapest", result = cheap } })
+  check(shortFast and shortFast:find("-" .. ns.LevelingText.Coins(490000), 1, true) == #L.SKILLUP_MODE_CHEAPEST + 3,
     "compare: on Fastest the short line leads with the gold Cheapest saves")
-  local _, same = SkillUp.CompareText({ result = cheap, other = { mode = "fastest", result = cheap } })
+  local _, same = ns.LevelingText.CompareText({ result = cheap, other = { mode = "fastest", result = cheap } })
   check(same == true, "compare: the same route says so")
-  check(SkillUp.CompareText({ result = cheap, other = { mode = "fastest", result = { total = 1, crafts = 1, stops = 1, reached = 300, unpriced = true } } }) == nil
-    and SkillUp.CompareText({ result = cheap }) == nil, "compare: nothing while a material has no price or there is no other plan")
-  check(asRead(SkillUp.CompareText({ result = { total = 0, crafts = 2, stops = 1, reached = 300 }, other = { mode = "fastest", result = { total = 0, crafts = 1, stops = 0, reached = 300 } } }))
+  check(ns.LevelingText.CompareText({ result = cheap, other = { mode = "fastest", result = { total = 1, crafts = 1, stops = 1, reached = 300, unpriced = true } } }) == nil
+    and ns.LevelingText.CompareText({ result = cheap }) == nil, "compare: nothing while a material has no price or there is no other plan")
+  check(asRead(ns.LevelingText.CompareText({ result = { total = 0, crafts = 2, stops = 1, reached = 300 }, other = { mode = "fastest", result = { total = 0, crafts = 1, stops = 0, reached = 300 } } }))
     :find("1 fewer craft,", 1, true), "compare: one craft in the singular")
 end
 -- Re-planning only when something the route reads changed: the recipe read is kept, list updates, other items in the bags,
@@ -503,7 +505,7 @@ Auctionator = { API = { v1 = {
   RegisterForDBUpdate = function(caller, fn) dbUpdate = fn end,
   CreateShoppingList = function() end, ConvertToSearchString = function(caller, t) return t.searchString end,
 } } }
-local price, seenAt = SkillUp.AuctionPrice(2589)
+local price, _, seenAt = SkillUp.AuctionPrice(2589)
 check(price == 300 and seenAt == time() - 2 * 86400 and ns.Auctionator.Loaded(), "prices: Auctionator's, with its age, when it is loaded")
 check(SkillUp.AuctionPrice(4306) == nil, "prices: none for what Auctionator hasn't seen")
 check(ns.Auctionator.VendorPrice(2320) == 10 and ns.Auctionator.SendList("x", { { "Linen Cloth", 2 } }) == 1, "prices: Auctionator's merchant prices and shopping lists")

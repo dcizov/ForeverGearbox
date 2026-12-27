@@ -18,10 +18,6 @@ module.options = {
       min = 12, max = 32, step = 1, format = "%d" },
 }
 
-function module:IsAvailable()
-    return UIErrorsFrame ~= nil
-end
-
 local saved -- UIErrorsFrame's stock size, flags, width and height, captured once
 
 local function applyFont()

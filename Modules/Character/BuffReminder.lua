@@ -9,6 +9,8 @@
 --     the time left as a clock sweep on the icon;
 --   * a Hunter's or Warlock's pet: Call Pet, Revive Pet (once it was seen dead, or the game said so
 --     when it was called), a demon;
+--   * Camp Benefits (an hour of stats from a camp): with a campfire kit and a camp object in the bags,
+--     both ready, a click places the fire, then the object, then sits down by it;
 --   * a Hunter's pet with Growl on autocast in a dungeon group (it pulls mobs off the tank): a click
 --     turns it off; outside again, a reminder to turn it back on;
 --   * buffs you can give your group (GROUP: Fortitude, Divine Spirit, Arcane Intellect, Mark of the
@@ -57,6 +59,7 @@ local module = ns.Register("ExtrasBuffReminder", L.BUFFREM_DESC, {
     food = "instance",
     xpFood = true,      -- while leveling: Well Fed from food without the kill experience bonus is missing
     sleepingBag = true, -- while leveling: Well-Rested from the Cozy Sleeping Bag, missing or running out
+    camp = true,        -- Camp Benefits, with what a camp takes in the bags
     class = "always",
     pet = "always",     -- a Hunter's or Warlock's missing or dead pet
     group = "group",    -- buffs you can give party members who lack them
@@ -104,9 +107,7 @@ end
 
 -- Below the level cap, earning experience (not turned off at an Experience Eliminator).
 local function leveling()
-    local max = GetMaxPlayerLevel and GetMaxPlayerLevel()
-    if not (Kit.IsNumber(max) and UnitLevel("player") < max) then return false end
-    return not (IsXPUserDisabled and IsXPUserDisabled())
+    return UnitLevel("player") < GetMaxPlayerLevel() and not IsXPUserDisabled()
 end
 
 local WHERE = { { "always", L.BUFFREM_WHERE_ALWAYS }, { "group", L.BUFFREM_WHERE_GROUP },
@@ -119,6 +120,7 @@ module.options = {
     { key = "food", name = L.BUFFREM_FOOD, description = L.BUFFREM_FOOD_DESC, choices = WHERE },
     { key = "xpFood", name = L.BUFFREM_XP_FOOD, description = L.BUFFREM_XP_FOOD_DESC, shown = function() return leveling() end },
     { key = "sleepingBag", name = L.BUFFREM_SLEEP, description = L.BUFFREM_SLEEP_DESC, shown = function() return leveling() end },
+    { key = "camp", name = L.BUFFREM_CAMP, description = L.BUFFREM_CAMP_DESC },
     { key = "class", name = L.BUFFREM_CLASS, description = L.BUFFREM_CLASS_DESC, choices = WHERE },
     { key = "pet", name = L.BUFFREM_PET, description = L.BUFFREM_PET_DESC, choices = WHERE, shown = hasPet },
     { key = "growl", name = L.BUFFREM_GROWL, description = L.BUFFREM_GROWL_DESC, shown = isHunter },
@@ -128,19 +130,17 @@ module.options = {
     { key = "dismiss", advanced = true, name = L.BUFFREM_DISMISS, description = L.BUFFREM_DISMISS_DESC, min = 1, max = 60, step = 1, format = L.MINUTES },
 }
 
-function module:IsAvailable()
-    return C_UnitAuras ~= nil and C_UnitAuras.GetAuraDataByIndex ~= nil and GetWeaponEnchantInfo ~= nil
-end
-
 -- Static data -------------------------------------------------------------------------------------
 
 local MAINHAND, OFFHAND = 16, 17
-local WEAPON = 2 -- Enum.ItemClass.Weapon
--- Weapon subclasses (Enum.ItemWeaponSubclass): bladed weapons take sharpening stones, blunt ones
+-- Weapon subclasses: bladed weapons take sharpening stones, blunt ones
 -- weightstones. Ranged weapons take no temporary enchant at all (no stone, oil or poison).
-local SHARP = { [0] = true, [1] = true, [6] = true, [7] = true, [8] = true, [15] = true }
-local BLUNT = { [4] = true, [5] = true, [10] = true }
-local RANGED = { [2] = true, [3] = true, [16] = true, [18] = true, [19] = true, [20] = true }
+local KIND = Enum.ItemWeaponSubclass
+local SHARP = { [KIND.Axe1H] = true, [KIND.Axe2H] = true, [KIND.Polearm] = true, [KIND.Sword1H] = true,
+    [KIND.Sword2H] = true, [KIND.Dagger] = true }
+local BLUNT = { [KIND.Mace1H] = true, [KIND.Mace2H] = true, [KIND.Staff] = true }
+local RANGED = { [KIND.Bows] = true, [KIND.Guns] = true, [KIND.Thrown] = true, [KIND.Crossbow] = true,
+    [KIND.Wand] = true, [KIND.Fishingpole] = true }
 
 -- Temporary weapon enchant items by item ID (Classic IDs), mapped to the melee weapon kind they
 -- accept: "sharp", "blunt" or "any".
@@ -222,7 +222,6 @@ local GROUP_EVERY = 5 -- seconds between looks while group buffs apply: range ch
 -- Pets: Call Pet and Revive Pet; a Warlock's demons (rank-1 IDs), Imp first.
 local CALL_PET, REVIVE_PET = 883, 982
 local GROWL = 2649 -- rank 1; every rank has its name
-local PET_BAR = NUM_PET_ACTION_SLOTS or 10
 local IMP, SOUL_SHARD = 688, 6265
 local DEMONS = { IMP, 697, 712, 713, 691 } -- Imp, Voidwalker, Succubus, Incubus, Felhunter; all but the Imp cost a shard
 -- What Demonic Sacrifice leaves on the Warlock, who then does without a demon on purpose.
@@ -255,12 +254,40 @@ local XP_FOODS = { 724, 733, 787, 1017, 1082, 2680, 2681, 2682, 2683, 2684, 2685
     250077, 250078, 250079, 250080, 250081, 263509, 263512, 268912, 268913, 274971, 274976, 286152,
     287973, 287974 }
 
+-- Camps (same tables). A campfire kit makes a fire; by it (Campfire Nearby) each player may add one
+-- camp object an hour (one shared cooldown), standing 15 minutes. A minute sitting by the fire
+-- (Welcoming Campfire) gives Camp Benefits for an hour: the stats of the objects there, nothing from
+-- a bare fire.
+local CAMP_BENEFITS, BY_THE_FIRE, FIRE_NEARBY = 1229741, 1229739, 1283391
+local CAMP_STANDS = 15 * 60
+local CAMP_KITS = { 279981, 279961, 279974 } -- Basic, Journeyman, Expert
+-- The objects that give stats, item -> the spell that places it. Tents (rested experience), bots,
+-- workbenches and Cooking's give none. MANA_CAMP: only of use to those with mana.
+local CAMP_OBJECTS = {
+    [279979] = 1307229, [279969] = 1307243, [279938] = 1307397, -- Camp Chair, Field Guide, Trapper's Workbench
+    [279968] = 1307244, [279940] = 1307396, [279951] = 1307265, -- First Aid Kit, Toxin Study, Plague Doctor's Laboratory
+    [279967] = 1307245, [279965] = 1307247, [279966] = 1307246, -- Fish Bowl, Fishing Rack, Fishing Hut
+    [279960] = 1307254, [279948] = 1307386, [279952] = 1307264, -- Lodestone, Rock Garden, Molten Foundry
+    [279944] = 1307392, [279988] = 1307175, [279955] = 1307261, -- Sharpening Wheel, Anvil, Master Forge
+    [279976] = 1307234, [279985] = 1307223, [279987] = 1307176, -- Enchanted Lute, Arcane Salvager, Arcane Forge
+}
+local MANA_CAMP = {
+    [279956] = 1307259, [279970] = 1307242, [279990] = 1307172, -- Mana Well, Fermenter, Alchemy Laboratory
+    [279962] = 1307251, [279964] = 1307248, [279947] = 1307387, -- Incense Candle, Greenhouse, Seed Hybridizer
+    [279972] = 1307240, [279973] = 1307239, [279943] = 1307393, [279959] = 1307255, -- Faction Banners, Spinning Wheel, Loom
+}
+local CAMP_PLACING = {} -- the placing spells of both
+for _, objects in ipairs({ CAMP_OBJECTS, MANA_CAMP }) do
+    for _, spell in pairs(objects) do CAMP_PLACING[spell] = true end
+end
+
 local SOON_EVERY = 15 -- minimum seconds between re-checks while a buff counts down (not group range)
 
 local playerClass
 local dismissed = {}  -- row key -> GetTime() when the row may show again
 local aspectOn       -- player's own aspect (rank-1 ID) as last read out of combat, or nil
 local noPet = false  -- the game said there is no pet to call; until one is seen
+local campUntil = 0   -- GetTime() your own camp object stands until
 local readyUntil = 0  -- GetTime() a ready check ends by: everything shows meanwhile, pulsing
 
 local function spellName(id)
@@ -280,23 +307,18 @@ local function where(setting)
     return instance or IsInGroup() -- "group"
 end
 
+-- Whether the client lets addons read auras right now. Where it doesn't (C_Secrets.ShouldAurasBeSecret),
+-- GetAuraDataByIndex raises an error from addon code ("RequiresUnitAuraAccess", FailureMode Error,
+-- UnitAuraDocumentation) and names this addon as the taint: logged 2026-12-17 from a refresh timer.
+local function aurasReadable()
+    return not C_Secrets.ShouldAurasBeSecret()
+end
+
 -- A unit's helpful auras keyed by localized name: name -> { mine = cast by the player, expires =
 -- GetTime() it ends (0: never), duration }. A secret (unreadable) or missing sourceUnit counts as
 -- the player's own; unreadable times as lasting. Auras with unreadable names are skipped, so the
 -- table is empty when auras cannot be read. Second value: whether every aura could be read; when
 -- not, one that isn't in the table may still be on.
--- Whether the client lets addons read auras right now. Where it doesn't (C_Secrets.ShouldAurasBeSecret),
--- GetAuraDataByIndex raises an error from addon code ("RequiresUnitAuraAccess", FailureMode Error,
--- UnitAuraDocumentation) and names this addon as the taint: logged 2026-12-17 from a refresh timer.
-local function aurasReadable()
-    local secrets = C_Secrets
-    if secrets and secrets.ShouldAurasBeSecret then
-        local ok, hidden = pcall(secrets.ShouldAurasBeSecret)
-        if not ok or hidden ~= false then return false end
-    end
-    return true
-end
-
 local function buffs(unit)
     unit = unit or "player"
     local found = {}
@@ -363,7 +385,7 @@ end
 local function bestCarried(ids, fits, last)
     local best, bestLevel
     for _, id in ipairs(ids) do
-        if fits(id) and (C_Item.GetItemCount(id) or 0) > 0 and C_Item.IsUsableItem(id) ~= false then
+        if fits(id) and C_Item.GetItemCount(id) > 0 and C_Item.IsUsableItem(id) ~= false then
             if id == last then return id end
             local level = itemLevel(id)
             if not best or level > bestLevel or (level == bestLevel and id > best) then
@@ -382,7 +404,7 @@ local function weaponKind(slot)
     local id = GetInventoryItemID("player", slot)
     if not id then return nil end
     local _, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(id)
-    if classID ~= WEAPON or RANGED[subclassID] then return nil end
+    if classID ~= Enum.ItemClass.Weapon or RANGED[subclassID] then return nil end
     return SHARP[subclassID] and "sharp" or BLUNT[subclassID] and "blunt" or "other"
 end
 
@@ -459,7 +481,7 @@ end
 -- Well Fed and class buffs --------------------------------------------------------------------------
 
 local function hasAura(id)
-    if not (C_UnitAuras.GetPlayerAuraBySpellID and aurasReadable()) then return false end
+    if not aurasReadable() then return false end
     local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
     return ok and aura ~= nil
 end
@@ -468,7 +490,8 @@ end
 -- Kept until the bags change or the player levels (a food's level can make it usable): asking for
 -- the count of each of ~120 foods took ~1 ms a refresh (/fgb profile, 2026-12-18).
 local foodKnown, foodBest = false, nil
-local function forgetFood() foodKnown = false end
+local campBags -- camp things in the bags: { kits, objects }, kept as long
+local function forgetFood() foodKnown, campBags = false, nil end
 
 local function any() return true end
 local function xpFood()
@@ -503,26 +526,90 @@ local function foodRow(list, have, xp, outside)
     list[#list + 1] = row
 end
 
+-- Seconds until an item can be used again (at least 1 while the game reports a cooldown), 0 when it
+-- can be now.
+local function cooldownLeft(id)
+    local start, duration = C_Item.GetItemCooldown(id)
+    if Kit.IsNumber(start) and Kit.IsNumber(duration) and start > 0 and duration > 1.5 then
+        return math.max(1, start + duration - GetTime())
+    end
+    return 0
+end
+
 -- Well-Rested missing or running out, the Cozy Sleeping Bag in the bags and ready, outdoors.
 -- Returns seconds until something changes (the buff crosses "soon", the bag's cooldown ends).
 local function sleepRow(list, have)
-    if (C_Item.GetItemCount(SLEEPING_BAG) or 0) == 0 or IsInInstance() then return math.huge end
+    if C_Item.GetItemCount(SLEEPING_BAG) == 0 or IsInInstance() then return math.huge end
     local name = spellName(WELL_RESTED)
     local left = name and timeLeft(have[name])
     local soon = module.db.soon * 60
     if name and have[name] and not (left and left <= soon) then
         return left and left - soon or math.huge
     end
-    local start, duration = C_Item.GetItemCooldown(SLEEPING_BAG)
-    if Kit.IsNumber(start) and Kit.IsNumber(duration) and start > 0 and duration > 1.5 then
-        return math.max(1, start + duration - GetTime())
-    end
+    local wait = cooldownLeft(SLEEPING_BAG)
+    if wait > 0 then return wait end
     local row = { key = "sleep", item = SLEEPING_BAG, icon = C_Item.GetItemIconByID(SLEEPING_BAG),
         title = name or L.BUFFREM_SLEEP, label = L.BUFFREM_SLEEP, text = L.BUFFREM_SLEEP_HINT,
         hint = L.BUFFREM_SLEEP_HINT }
     if left then withTimeLeft(row, left) end
     list[#list + 1] = row
     return math.huge
+end
+
+local function campCarried()
+    if campBags then return campBags end
+    campBags = { kits = {}, objects = {} }
+    local function add(list, id)
+        if C_Item.GetItemCount(id) > 0 then list[#list + 1] = id end
+    end
+    for _, id in ipairs(CAMP_KITS) do add(campBags.kits, id) end
+    for id in pairs(CAMP_OBJECTS) do add(campBags.objects, id) end
+    local mana = UnitPowerMax("player", Enum.PowerType.Mana)
+    if Kit.IsNumber(mana) and mana > 0 then
+        for id in pairs(MANA_CAMP) do add(campBags.objects, id) end
+    end
+    return campBags
+end
+
+-- Camp Benefits missing or running out: the next step of your own camp, when there is one to take.
+-- Someone else's fire alone shows nothing: whether it has objects can't be told. Outdoors, away from
+-- inns and cities. Returns seconds until something changes with no event.
+local function campRow(list, have)
+    if IsInInstance() or IsResting() then return math.huge end
+    local name, sitting, nearby = spellName(CAMP_BENEFITS), spellName(BY_THE_FIRE), spellName(FIRE_NEARBY)
+    if not (name and sitting and nearby) or have[sitting] then return math.huge end
+    local left, soon = timeLeft(have[name]), module.db.soon * 60
+    if have[name] and not (left and left <= soon) then return left and left - soon or math.huge end
+    local row = { key = "camp", title = name, label = L.BUFFREM_CAMP, text = name }
+    local fire, nextLook = have[nearby] ~= nil, math.huge
+    if fire and campUntil > GetTime() then
+        row.spell, row.icon, row.macro = BY_THE_FIRE, C_Spell.GetSpellTexture(BY_THE_FIRE), "/sit"
+        row.hint, row.click = L.BUFFREM_CAMP_SIT, L.BUFFREM_CAMP_SIT_CLICK
+        nextLook = campUntil - GetTime()
+    else
+        local bags = campCarried()
+        -- Away from a fire an object may not count as usable, so that is asked only by one.
+        local object
+        for _, id in ipairs(bags.objects) do
+            if (not fire or C_Item.IsUsableItem(id) ~= false)
+                and (not object or itemLevel(id) > itemLevel(object)
+                    or (itemLevel(id) == itemLevel(object) and id > object)) then
+                object = id
+            end
+        end
+        local kit = not fire and bestCarried(bags.kits, any)
+        if not object or not (fire or kit) then return math.huge end
+        local wait = math.max(cooldownLeft(object), kit and cooldownLeft(kit) or 0)
+        if wait > 0 then return wait end
+        row.item = kit or object
+        row.icon = C_Item.GetItemIconByID(row.item)
+        row.hint = kit and L.BUFFREM_CAMP_FIRE:format(C_Item.GetItemNameByID(object) or L.BUFFREM_ITEM)
+            or L.BUFFREM_CAMP_OBJECT
+        row.click = L.BUFFREM_CAMP_PLACE_CLICK
+    end
+    if left then withTimeLeft(row, left) end
+    list[#list + 1] = row
+    return nextLook
 end
 
 -- One row per CLASS group with nothing of it on, or (`timed`) under the "soon" minutes; offers
@@ -552,11 +639,10 @@ local function classRows(list, have)
     return nextLook
 end
 
--- Calls a unit API safely and returns true only for a readable boolean true; errors and secret
--- values count as false.
+-- Whether a unit API answers a readable true; a secret value counts as false.
 local function yes(fn, ...)
-    local ok, value = pcall(fn, ...)
-    return ok and Kit.IsReadable(value) and value == true
+    local value = fn(...)
+    return Kit.IsReadable(value) and value == true
 end
 
 -- Pets ---------------------------------------------------------------------------------------------
@@ -574,11 +660,10 @@ local REFUSALS = {
 -- Whether a pet is out and alive. Also keeps what is known of it (petDead, noPet), which only a
 -- clear answer changes.
 local function petAlive()
-    local ok, exists = pcall(UnitExists, "pet")
-    if not (ok and Kit.IsReadable(exists) and exists) then return false end
+    if not yes(UnitExists, "pet") then return false end
     noPet = false
-    local okDead, dead = pcall(UnitIsDead, "pet")
-    if not okDead or not Kit.IsReadable(dead) then return true end -- can't tell: no reminder
+    local dead = UnitIsDead("pet")
+    if not Kit.IsReadable(dead) then return true end -- can't tell: no reminder
     dead = dead and true or false
     if module.db.petDead ~= dead then module.db.petDead = dead end
     return not dead
@@ -608,7 +693,7 @@ end
 
 -- The demon to summon: the last one, else the first known; without a Soul Shard only the Imp.
 local function demon()
-    if (C_Item.GetItemCount(SOUL_SHARD) or 0) > 0 then return firstKnown(DEMONS, module.db.lastDemon) end
+    if C_Item.GetItemCount(SOUL_SHARD) > 0 then return firstKnown(DEMONS, module.db.lastDemon) end
     return firstKnown({ IMP })
 end
 
@@ -637,9 +722,9 @@ end
 -- Whether the pet casts Growl by itself; nil when it has none or the game doesn't say.
 -- C_Spell.GetSpellAutoCast answers nothing for a spell it doesn't find, so the pet bar is asked too.
 local function growlOn(name)
-    local ok, allowed, on = pcall(C_Spell.GetSpellAutoCast, name)
-    if ok and Kit.IsReadable(allowed) and Kit.IsReadable(on) and allowed then return on == true end
-    for i = 1, PET_BAR do
+    local allowed, on = C_Spell.GetSpellAutoCast(name)
+    if Kit.IsReadable(allowed) and Kit.IsReadable(on) and allowed then return on == true end
+    for i = 1, NUM_PET_ACTION_SLOTS do
         local _, _, isToken, _, can, auto, spellID = GetPetActionInfo(i)
         if Kit.IsReadable(isToken) and not isToken and Kit.IsNumber(spellID) and spellName(spellID) == name
             and Kit.IsReadable(can) and Kit.IsReadable(auto) and can then
@@ -702,8 +787,8 @@ end
 local function canTake(unit, buff, name)
     if not (yes(UnitIsConnected, unit) and yes(UnitIsVisible, unit)) or yes(UnitIsDeadOrGhost, unit) then return false end
     if buff.who == "mana" then
-        local ok, power = pcall(UnitPowerType, unit)
-        if not (ok and power == 0) then return false end
+        local power = UnitPowerType(unit)
+        if not (Kit.IsNumber(power) and power == Enum.PowerType.Mana) then return false end
     end
     return yes(C_Spell.IsSpellInRange, name, unit)
 end
@@ -788,9 +873,8 @@ end
 local function onCombat()
     if not (module.db.aspects and (aspectOn == CHEETAH or aspectOn == PACK)) then return end
     local text = L.BUFFREM_ASPECT_WARNING:format(spellName(aspectOn) or "")
-    local red = RED_FONT_COLOR
-    UIErrorsFrame:AddMessage(text, red and red.r or 1, red and red.g or 0.1, red and red.b or 0.1)
-    if SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3 then PlaySound(SOUNDKIT.ALARM_CLOCK_WARNING_3) end
+    UIErrorsFrame:AddMessage(text, RED_FONT_COLOR:GetRGB())
+    PlaySound(SOUNDKIT.ALARM_CLOCK_WARNING_3)
 end
 
 -- Suppress reminders while dead, on a taxi, in a vehicle or mounted.
@@ -816,6 +900,7 @@ local function wanted()
     local here = where(module.db.food)
     if here or (xp and not IsInInstance()) then foodRow(list, have, xp, not here) end
     if up and module.db.sleepingBag then nextLook = math.min(nextLook, math.max(SOON_EVERY, sleepRow(list, have))) end
+    if module.db.camp then nextLook = math.min(nextLook, math.max(SOON_EVERY, campRow(list, have))) end
     if where(module.db.class) then nextLook = math.min(nextLook, math.max(SOON_EVERY, classRows(list, have))) end
     if playerClass == "HUNTER" then aspectRows(list) end
     if hasPet() and where(module.db.pet) then petRow(list) end
@@ -861,6 +946,7 @@ end
 -- UNIT_SPELLCAST_SUCCEEDED (player): matches by name so every rank maps to its rank-1 ID.
 local function onCast(_, _, _, spellID)
     if not Kit.IsNumber(spellID) then return end
+    if CAMP_PLACING[spellID] then campUntil = GetTime() + CAMP_STANDS end
     local name = spellName(spellID)
     local entry = name and remember[name]
     if entry then module.db[entry.setting] = entry.id end

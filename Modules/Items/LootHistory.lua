@@ -26,7 +26,7 @@ local window, list, provider, tabs, summary
 local view = "latest" -- "latest" or "items"
 
 local function qualityColor(quality)
-    local c = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+    local c = quality and ITEM_QUALITY_COLORS[quality]
     if c then return c.r, c.g, c.b end
     return 1, 1, 1
 end
@@ -104,7 +104,7 @@ local function initRow(row, data)
             if not GameTooltip:IsForbidden() and GameTooltip:GetOwner() == self then GameTooltip:Hide() end
         end)
         row:SetScript("OnMouseUp", function(self)
-            if self.link and IsModifiedClick() and HandleModifiedItemClick then HandleModifiedItemClick(self.link) end
+            if self.link and IsModifiedClick() then HandleModifiedItemClick(self.link) end
         end)
     end
     row.link = data.link
@@ -136,7 +136,7 @@ local VIEWS = { "latest", "items" }
 
 local function selectTab(id)
     view = VIEWS[id] or "latest"
-    if PanelTemplates_SetTab then PanelTemplates_SetTab(window, id) end
+    PanelTemplates_SetTab(window, id)
     refresh()
 end
 
@@ -166,7 +166,7 @@ local function build()
     window:SetScript("OnShow", function()
         refresh()
         PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN)
-        if CanAutoSetGamePadCursorControl and CanAutoSetGamePadCursorControl(true) then SetGamePadCursorControl(true) end
+        if CanAutoSetGamePadCursorControl(true) then SetGamePadCursorControl(true) end
     end)
     window:SetScript("OnHide", function() PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE) end)
     window:Hide()
@@ -179,7 +179,7 @@ local function build()
         local tab = CreateFrame("Button", "ForeverGearboxLootHistoryTab" .. i, window, "PanelTabButtonTemplate")
         tab:SetID(i)
         tab:SetText(label)
-        if PanelTemplates_TabResize then PanelTemplates_TabResize(tab, 0) end
+        PanelTemplates_TabResize(tab, 0)
         tab:SetScript("OnClick", function(self)
             PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB)
             selectTab(self:GetID())
@@ -188,7 +188,7 @@ local function build()
     end
     window.Tabs[1]:SetPoint("CENTER", window, "BOTTOMLEFT", 50, -15)
     window.Tabs[2]:SetPoint("LEFT", window.Tabs[1], "RIGHT", -16, 0)
-    if PanelTemplates_SetNumTabs then PanelTemplates_SetNumTabs(window, #window.Tabs) end
+    PanelTemplates_SetNumTabs(window, #window.Tabs)
     tabs = window.Tabs
 
     summary = window:CreateFontString(nil, "OVERLAY", "GameFontNormal")

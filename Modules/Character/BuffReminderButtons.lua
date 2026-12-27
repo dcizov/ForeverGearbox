@@ -30,10 +30,7 @@ local refresh -- forward declaration, defined below
 
 -- The action bars' own frame art (Blizzard_ActionBar ActionButtonTemplate: slot, frame, pushed and
 -- mouseover atlases), drawn on our button rather than inheriting the template, whose mixin acts as
--- an action slot. Without those atlases: the classic Quickslot frame.
-local function hasAtlas(name)
-    return C_Texture.GetAtlasInfo(name) ~= nil
-end
+-- an action slot.
 
 -- Builds a button's visuals (slot, icon, frame, red border, minutes). Shared by the
 -- secure buttons and the insecure Edit Mode samples; runs out of combat.
@@ -41,12 +38,9 @@ local function buildFace(frame)
     local face = CreateFrame("Frame", nil, frame)
     face:SetAllPoints(frame)
     frame.face = face
-    local modern = hasAtlas("UI-HUD-ActionBar-IconFrame")
-    if modern then
-        face.slot = face:CreateTexture(nil, "BACKGROUND")
-        face.slot:SetAllPoints(frame)
-        face.slot:SetAtlas("UI-HUD-ActionBar-IconFrame-Background")
-    end
+    face.slot = face:CreateTexture(nil, "BACKGROUND")
+    face.slot:SetAllPoints(frame)
+    face.slot:SetAtlas("UI-HUD-ActionBar-IconFrame-Background")
     face.icon = face:CreateTexture(nil, "ARTWORK")
     face.icon:SetPoint("TOPLEFT", 2, -2)
     face.icon:SetPoint("BOTTOMRIGHT", -2, 2)
@@ -56,39 +50,26 @@ local function buildFace(frame)
     face.highlight = face:CreateTexture(nil, "OVERLAY", nil, 2)
     face.highlight:SetBlendMode("ADD")
     face.highlight:Hide()
-    if modern then
-        -- The atlases are 46 x 45 for a 45 button: the same share of ours.
-        for _, t in ipairs({ face.frame, face.border, face.highlight }) do
-            t:SetPoint("TOPLEFT", frame, "TOPLEFT")
-            t:SetSize(ICON * 46 / 45, ICON)
-        end
-        face.frame:SetAtlas("UI-HUD-ActionBar-IconFrame")
-        face.border:SetAtlas("UI-HUD-ActionBar-IconFrame-Border")
-        face.highlight:SetAtlas("UI-HUD-ActionBar-IconFrame-Mouseover")
-    else
-        for _, t in ipairs({ face.frame, face.border, face.highlight }) do
-            t:SetPoint("CENTER", frame, "CENTER", 0, -1)
-            t:SetSize(ICON * 64 / 36, ICON * 64 / 36)
-        end
-        face.frame:SetTexture("Interface\\Buttons\\UI-Quickslot2")
-        face.border:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-        face.border:SetBlendMode("ADD")
-        face.highlight:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
-        face.highlight:SetAllPoints(face.icon)
+    -- The atlases are 46 x 45 for a 45 button: the same share of ours.
+    for _, t in ipairs({ face.frame, face.border, face.highlight }) do
+        t:SetPoint("TOPLEFT", frame, "TOPLEFT")
+        t:SetSize(ICON * 46 / 45, ICON)
     end
+    face.frame:SetAtlas("UI-HUD-ActionBar-IconFrame")
+    face.border:SetAtlas("UI-HUD-ActionBar-IconFrame-Border")
+    face.highlight:SetAtlas("UI-HUD-ActionBar-IconFrame-Mouseover")
     face.border:SetVertexColor(unpack(Kit.Colors.red))
     face.border:Hide()
     -- A buff running out: the time it has left, as a clock sweep over the icon (no numbers: the
     -- minutes are in the corner).
     face.sweep = CreateFrame("Cooldown", nil, face, "CooldownFrameTemplate")
     face.sweep:SetAllPoints(face.icon)
-    if face.sweep.SetHideCountdownNumbers then face.sweep:SetHideCountdownNumbers(true) end
-    if face.sweep.SetReverse then face.sweep:SetReverse(true) end
+    face.sweep:SetHideCountdownNumbers(true)
+    face.sweep:SetReverse(true)
     -- A ready check: the icon's mouseover glow pulses.
     face.glow = face:CreateTexture(nil, "OVERLAY", nil, 3)
     face.glow:SetAllPoints(face.highlight)
-    if modern then face.glow:SetAtlas("UI-HUD-ActionBar-IconFrame-Mouseover")
-    else face.glow:SetTexture("Interface\\Buttons\\ButtonHilight-Square"); face.glow:SetAllPoints(face.icon) end
+    face.glow:SetAtlas("UI-HUD-ActionBar-IconFrame-Mouseover")
     face.glow:SetBlendMode("ADD")
     face.glow:SetAlpha(0)
     face.pulse = face:CreateAnimationGroup()

@@ -11,8 +11,10 @@
 -- Forever draws some action bar atlases from its own "-c60" variants; an atlas missing under its
 -- plain name is looked up with that suffix. Without the art the buttons stand bare.
 --
--- Secure buttons can only be created, shown, hidden or re-attributed out of combat; callers must
--- check InCombatLockdown() before building or opening a flyout.
+-- Flyout.Button makes secure buttons: those, and any frame holding them, can only be created, shown,
+-- hidden, moved or re-attributed out of combat, so a flyout of them checks InCombatLockdown() before
+-- it is built, opened or closed. A flyout of plain buttons (the Trinkets menu) may open in combat;
+-- the strip and the layout functions are safe there.
 --
 --   Flyout.Strip(parent)               the frame art, covering `parent`, under its buttons
 --   Flyout.SetDirection(strip, dir, size) which way it runs: "UP", "DOWN", "LEFT", "RIGHT"

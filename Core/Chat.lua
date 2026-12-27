@@ -10,15 +10,8 @@ ns.Chat = Chat
 
 function Chat.Frames()
     local list = {}
-    if type(CHAT_FRAMES) == "table" then
-        for _, name in ipairs(CHAT_FRAMES) do
-            if _G[name] then list[#list + 1] = _G[name] end
-        end
-    end
-    if #list == 0 then
-        for i = 1, (NUM_CHAT_WINDOWS or 10) do
-            if _G["ChatFrame" .. i] then list[#list + 1] = _G["ChatFrame" .. i] end
-        end
+    for _, name in ipairs(CHAT_FRAMES) do
+        if _G[name] then list[#list + 1] = _G[name] end
     end
     return list
 end
@@ -36,7 +29,7 @@ end
 
 function Chat.OnNewFrame(module, fn)
     newFrameUsers[#newFrameUsers + 1] = { module = module, fn = fn }
-    if not newFrameHooked and FCF_OpenTemporaryWindow then
+    if not newFrameHooked then
         newFrameHooked = true
         hooksecurefunc("FCF_OpenTemporaryWindow", function()
             local frames = Chat.Frames()

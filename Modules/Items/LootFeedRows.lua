@@ -1,5 +1,5 @@
 -- Loot Feed rendering (ns.LootFeedRows). No module of its own: LootFeed.lua creates a feed with
--- Rows.New(module) and pushes entries with feed.Add(entry). Must load before LootFeed.lua (.toc).
+-- Rows.New(module, history) and pushes entries with feed.Add(entry). Must load before LootFeed.lua (.toc).
 --
 -- Row styles (option "look"), all built from stock game art:
 --   card   the loot window's item card atlases (looting_itemcard_*, LootFrame.xml), vertex-tinted
@@ -16,7 +16,7 @@
 -- "compact": one short line per row (COMPACT measures): the name, and right after it the entry's
 -- `short` text ("17x", what you have now) instead of the line under it.
 -- Also reads: lines, background, fontSize, duration, growUp, tooltips, dismiss (right-click
--- removes a row), x, y, scale. Left-click on a row opens Loot History (ns.LootHistory.Toggle, while
+-- removes a row), x, y, scale. Left-click on a row opens Loot History (the history's Toggle, while
 -- CanToggle says its window is there): rows take the mouse out of combat for it, and their tooltip says so.
 --
 -- Entry fields accepted by feed.Add:
@@ -62,14 +62,14 @@ Rows.COIN = "Interface\\Icons\\INV_Misc_Coin_01"
 
 -- An item quality's color as {r, g, b}; white for unknown qualities.
 function Rows.QualityColor(quality)
-    local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+    local c = ITEM_QUALITY_COLORS[quality]
     if c then return { c.r, c.g, c.b } end
     return Rows.WHITE
 end
 
 -- Creates a feed bound to `module` (reads module.db live). The frame is created lazily by Show,
--- so Add before Show is a no-op.
-function Rows.New(module)
+-- so Add before Show is a no-op. `history` opens the /loot window: CanToggle and Toggle.
+function Rows.New(module, history)
     local feed = {}
 
     local frame
@@ -278,7 +278,7 @@ function Rows.New(module)
     -- Hover only reaches rows that take the mouse (feed.Interactive). Hovering pins the row: expiry
     -- pauses (tick skips hovered rows) and leaving grants at least one more second.
     local function historyThere()
-        return ns.LootHistory.CanToggle()
+        return history.CanToggle()
     end
 
     local function onEnter(row)
@@ -295,7 +295,7 @@ function Rows.New(module)
     -- Left-click opens Loot History; right-click (option `dismiss`) sends the row out at once.
     local function onMouseUp(row, button)
         if button == "LeftButton" then
-            if historyThere() then ns.LootHistory.Toggle() end
+            if historyThere() then history.Toggle() end
             return
         end
         if button ~= "RightButton" or not module.db.dismiss or row.fadeOut:IsPlaying() then return end
@@ -450,10 +450,20 @@ function Rows.New(module)
 
     -- Public API ------------------------------------------------------------------------------------
 
+    -- Set from PLAYER_REGEN_DISABLED/ENABLED: InCombatLockdown() is still false while
+    -- PLAYER_REGEN_DISABLED is being handled.
+    local fighting = false
+
+    -- Combat starts or ends: the rows let the mouse through, or take it again.
+    function feed.SetFighting(on)
+        fighting = on
+        feed.Redraw()
+    end
+
     -- Whether a row takes the mouse: for its tooltip, or to be right-clicked away; never in combat,
     -- so the camera can be turned over the feed.
     function feed.Interactive(row)
-        if InCombatLockdown() then return false end
+        if fighting or InCombatLockdown() then return false end
         return row.link ~= nil or module.db.dismiss == true or historyThere()
     end
 

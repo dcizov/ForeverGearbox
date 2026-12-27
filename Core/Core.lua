@@ -10,7 +10,7 @@
 --   ns.L                      every text, by key (Locales/enUS.lua, Locales/deDE.lua)
 --   ns.Kit                    helpers the modules use: secret-value checks, error reporting, timers,
 --                             item tooltips (Core/Kit.lua); /fgb profile and the Troubleshooting Log
---                             (Core/Diagnostics.lua); Edit Mode placement (Core/Mover.lua); bag and
+--                             (Core/Diagnostics.lua); Edit Mode placement (Core/Mover.lua);
 --                             merchant marks (Core/ItemMarks.lua)
 --   ns.Register(...)          registers a module (Core/Host.lua)
 --   ns.Modules()              every module, in registration order (Core/Host.lua)
@@ -43,6 +43,8 @@
 --   ns.LootFeedRows           Loot Feed's rows: New(module) makes the feed (Modules/Items/LootFeedRows.lua)
 --   ns.BuffReminder           Buff Reminder's rows to show and what they change, for its buttons
 --                             (Modules/Character/BuffReminder.lua, BuffReminderButtons.lua)
+--   ns.Trinkets               what Trinkets decides, for its bar, and what it asks of the bar (Bar)
+--                             (Modules/Character/Trinkets.lua, TrinketsBar.lua)
 --   ns.LootHistory            what Loot Feed saw you gain this login: records, money, xp, Add, Watch,
 --                             Toggle; LootHistory.lua hands in the /loot window with SetToggle
 --   ns.Drawers                Drawers' bars and buttons, for the drawer editor (Modules/Interface/Drawers.lua)
@@ -53,6 +55,8 @@
 --                             (Core/Integrations/QuestieDB.lua)
 --   ns.Auctionator            Auctionator's auction and merchant prices, shopping lists, OnPrices;
 --                             nil answers without it (Core/Integrations/Auctionator.lua)
+--   ns.Syndicator             Syndicator's counts of an item in your mail and on alts, else answers nil
+--                             (Core/Integrations/Syndicator.lua)
 --   ns.MapPin                 the game's map pin, tracked: MapPin.Set (Core/Integrations/MapPin.lua)
 --   ns.Version                version check with other players: Mine, Newer (Core/Version.lua)
 --   ns.AuctionHouses          { mapID, x, y, side } of every auction house (Data/AuctionHouses.lua)
@@ -62,7 +66,7 @@
 --   ns.SkillUp                Profession Leveling: route, prices, trip and panel; RouteWanted for
 --                             Stockpile's Leveling Route section (Modules/Professions/Leveling*.lua)
 --   ns.LevelingPlan           the route planner, pure Lua (Modules/Professions/LevelingPlan.lua)
---   ns.LevelingText           the panel's texts, tooltips (steps, materials, stops, money) and clicks (LevelingText.lua)
+--   ns.LevelingText           all the panel's texts, tooltips (steps, materials, stops, money) and clicks (LevelingText.lua)
 --   ns.LevelingRows           draws the panel's list rows (LevelingRows.lua)
 --   ns.loadStarted            when this file started loading, for /fgb profile (this file)
 --   ns.Test                   for the offline checks only, never read by the addon: Host (Dispatch,
@@ -70,9 +74,9 @@
 --                             SettingsPages, MapPinWatcher, Mover (also Select, Dialog, Glow),
 --                             LevelingRecipes (LearnSkill), LevelingText (ItemName, StepMenu),
 --                             LevelingTrip (ForgetPlaces), and a module's locals by its name
---                             (AmmoCount, DotKill, DrawerEditor, ExecuteIcon, GatherSkill, LootFeed,
+--                             (AmmoCount, ChatInput, DotKill, DrawerEditor, ExecuteIcon, GatherSkill, LootFeed,
 --                             LootHistory, LootMethod, ManaCost, MinimapButton, ProfCooldowns,
---                             ThreatPlates, Trinkets, Troubleshoot, Version)
+--                             SpellRanks, ThreatPlates, Trinkets, Troubleshoot, Version)
 --
 -- tests/checks/core/core.lua checks this list against what the files define.
 local _, ns = ...
@@ -80,7 +84,7 @@ local _, ns = ...
 -- whole of what the addon itself shares.
 ns.Test = {}
 -- When this file started loading: /fgb profile reports how long loading our files took (Data/ included).
-ns.loadStarted = debugprofilestop and debugprofilestop()
+ns.loadStarted = debugprofilestop()
 local L = ns.L
 
 
@@ -109,11 +113,7 @@ end
 -- refusals (UIErrorsMixin:AddExternalErrorMessage, Blizzard_UIErrorsFrame/Mainline/UIErrorsFrame.lua).
 ---@param message string
 function ns.Refuse(message)
-    if UIErrorsFrame and UIErrorsFrame.AddExternalErrorMessage then
-        UIErrorsFrame:AddExternalErrorMessage(message)
-    else
-        ns.Say(nil, message)
-    end
+    UIErrorsFrame:AddExternalErrorMessage(message)
 end
 
 -- The answer to a command or button of a module that is off.
@@ -127,11 +127,7 @@ end
 ---@param tooltip GameTooltip
 ---@param text string
 function ns.Hint(tooltip, text)
-    if GameTooltip_AddInstructionLine then
-        GameTooltip_AddInstructionLine(tooltip, text, true)
-    else
-        tooltip:AddLine(text, 0.1, 1, 0.1, true)
-    end
+    GameTooltip_AddInstructionLine(tooltip, text, true)
 end
 
 -- Saved data -------------------------------------------------------------------------------------
@@ -221,6 +217,10 @@ end
 -- returns right after the import), because loading or unloading an addon needs a /reload anyway.
 -- If the old addon can toggle itself without a reload, pass `isOn`: the module then always starts
 -- and checks replaced.On() before each action instead.
+--
+-- Every such module does the same: OnEnable starts with `if not replaced.Enable() then return end`,
+-- anything that runs later asks replaced.Running() (it covers module.enabled; with `isOn`, On() as
+-- well), and OnDisable calls replaced.Stop().
 --
 --   spec.addon    the old addon's folder name
 --   spec.isOn     optional: whether the loaded addon is actually doing its job right now

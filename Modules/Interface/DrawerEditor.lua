@@ -8,8 +8,9 @@
 --
 -- Depends on Drawers.lua (ns.Drawers) for parsing and limits; loads after it. Only MacroFrameText's
 -- contents and addon-owned frames are changed; MacroFrame is only hooked (HookScript), never
--- replaced, to avoid tainting Blizzard's macro UI. Blizzard_MacroUI is load-on-demand, so creation
--- waits for its ADDON_LOADED.
+-- replaced, to avoid tainting Blizzard's macro UI. It starts with the Drawers module (Drawers.SetEditor)
+-- and is gone while that is off. Blizzard_MacroUI is load-on-demand, so creation waits for its
+-- ADDON_LOADED.
 local _, ns = ...
 local Drawers = ns.Drawers
 assert(Drawers, "DrawerEditor.lua loads after Drawers.lua (ForeverGearbox.toc)")
@@ -57,13 +58,11 @@ local function join(header, entries, others)
 end
 
 -- Converts the cursor contents (GetCursorInfo) into a drawer line, or nil if unsupported.
--- Spell cursor payloads differ between clients: spellID is normally the 4th value, with a
--- fallback for clients that return the ID first. Mounts are stored as their summon spell.
+-- A spell's ID is the 4th value. Mounts are stored as their summon spell.
 local function lineFromCursor()
     local kind, a, b, c = GetCursorInfo()
-    if kind == "spell" then
-        local id = type(c) == "number" and c or (type(a) == "number" and b == nil and a) or nil
-        if id then return "/cast spell:" .. id end
+    if kind == "spell" and type(c) == "number" then
+        return "/cast spell:" .. c
     elseif kind == "item" and type(a) == "number" then
         return "/use item:" .. a
     elseif kind == "macro" and a then
@@ -167,11 +166,11 @@ local function layout(count)
     strip:SetHeight(PAD * 2 + buttons + 16)
 end
 
--- Shows the strip only for a visible drawer macro while Drawers is active; reloads slot icons.
+-- Shows the strip only for a visible drawer macro; reloads slot icons.
 local function refresh()
     if not strip then return end
     local body = text()
-    if not (Drawers.Active() and MacroFrame:IsShown() and MacroFrameText:IsShown() and Drawers.IsDrawer(body)) then
+    if not (MacroFrame:IsShown() and MacroFrameText:IsShown() and Drawers.IsDrawer(body)) then
         strip:Hide()
         return
     end
@@ -256,10 +255,8 @@ local function newSlot(i)
     slots[i] = slot
 end
 
--- Builds the strip, hint, drag ghost and slots once Blizzard_MacroUI exists, and hooks the macro
--- window so the strip follows selection and visibility changes.
+-- Builds the strip, hint, drag ghost and slots.
 local function create()
-    if strip or not (MacroFrame and MacroFrameText) then return end
     strip = CreateFrame("Frame", nil, MacroFrame)
     strip:SetPoint("TOPLEFT", MacroFrame, "BOTTOMLEFT", 0, -2)
     strip:SetPoint("TOPRIGHT", MacroFrame, "BOTTOMRIGHT", 0, -2)
@@ -292,26 +289,33 @@ local function create()
 
     for i = 1, Drawers.MAX_BUTTONS do newSlot(i) end
 
-    MacroFrameText:HookScript("OnTextChanged", refresh)
-    MacroFrameText:HookScript("OnShow", refresh)
-    MacroFrameText:HookScript("OnHide", refresh)
-    MacroFrame:HookScript("OnShow", refresh)
-    MacroFrame:HookScript("OnHide", function()
+end
+
+-- With the macro window there: the strip under it, following its selection and visibility.
+local function attach()
+    if not strip then create() end
+    module:HookScript(MacroFrameText, "OnTextChanged", refresh)
+    module:HookScript(MacroFrameText, "OnShow", refresh)
+    module:HookScript(MacroFrameText, "OnHide", refresh)
+    module:HookScript(MacroFrame, "OnShow", refresh)
+    module:HookScript(MacroFrame, "OnHide", function()
         if dragging then endDrag(dragging) end
     end)
     refresh()
 end
 
-ns.Test.DrawerEditor = { Refresh = refresh, Create = create }
+ns.Test.DrawerEditor = { Refresh = refresh }
 
--- Blizzard_MacroUI is load-on-demand: create on its ADDON_LOADED, or immediately if another addon
--- already loaded it.
-local loader = CreateFrame("Frame")
-loader:RegisterEvent("ADDON_LOADED")
-loader:SetScript("OnEvent", function(self, _, name)
-    if name == "Blizzard_MacroUI" or MacroFrame then
-        create()
-        if strip then self:UnregisterAllEvents() end
-    end
+Drawers.SetEditor(function()
+    if MacroFrame then return attach() end
+    module:On("ADDON_LOADED", function(_, name)
+        if name == "Blizzard_MacroUI" then attach() end
+    end)
 end)
-if MacroFrame then create() end
+
+ns.OnModuleStop(module, function()
+    if not strip then return end
+    dragging = nil -- a drag under way changes nothing
+    ghost:Hide()
+    strip:Hide()
+end)

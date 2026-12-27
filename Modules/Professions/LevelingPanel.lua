@@ -50,14 +50,14 @@ local FOOT, NO_FOOT = 38, 4 -- where the list ends: above the footer's buttons, 
 local FOOT_Y, FOOT_LEFT, FOOT_RIGHT = 8, 13, -8
 local TAB_ROOM = 40
 local SOFT, STOP_ICONS = Text.SOFT, Text.STOP_ICONS
-local GOLD, GREEN, WHITE, RED = Kit.Colors.gold, Kit.Colors.green, Kit.Colors.white, Kit.Colors.red
+local GOLD, GREEN, RED = Kit.Colors.gold, Kit.Colors.green, Kit.Colors.red
 local STAR = "|cffffd100*|r"
 -- The side tab: a closed book (a guide to follow), the player's pick. Was a map (INV_Misc_Map_01),
 -- whose red marks read as "crossed out", then a scroll (INV_Scroll_03), which didn't fit.
 local TAB_ICON = "Interface\\Icons\\INV_Misc_Book_09"
 local HEIGHT = { header = 28, step = 36, next = 40, material = 24, line = 20, ready = 20, craft = 30,
     stop = 36, thing = 22, note = 34, toggle = 26, compare = 22 }
-local coins, stepFigure = SkillUp.Coins, SkillUp.StepFigure
+local coins, stepFigure = Text.Coins, Text.StepFigure
 local modeLabel, qualityName, thingText = Text.ModeLabel, Text.QualityName, Text.ThingText
 local simpleTip, stepTip, materialTip, stopTip = Text.SimpleTip, Text.StepTip, Text.MaterialTip, Text.StopTip
 local skippedMenu, clickStep, clickItem, clickStop = Text.SkippedMenu, Text.ClickStep, Text.ClickItem, Text.ClickStop
@@ -87,21 +87,12 @@ local function header(add, key, label, figure, link)
     return not closed
 end
 
--- What a material of the step still takes, at the row's right: "have all" (green), "make 3" when
--- the plan makes it; nothing when it is bought, since the Shopping Trip below says where and for how
--- much (the material's tooltip says it too, for a folded trip).
-function SkillUp.MaterialFigure(need, have, row)
-    if have >= need then return L.SKILLUP_HAVE_ALL, GREEN end
-    if row and row.craft then return L.SKILLUP_MAKE_SHORT:format(row.craft.crafts), SOFT end
-    return "", WHITE
-end
-
 local function materialRow(add, reagent, step, byItem, indent)
     local itemID, perCraft = reagent[1], reagent[2]
     local need = perCraft * step.crafts
     local have = SkillUp.Have(itemID, reagent.alts)
     local row = byItem[itemID]
-    local right, color = SkillUp.MaterialFigure(need, have, row)
+    local right, color = Text.MaterialFigure(need, have, row)
     local sold = SkillUp.KnownSeller(itemID)
     add({ kind = "material", itemID = itemID, icon = C_Item.GetItemIconByID(itemID), indent = indent,
         text = qualityName(itemID) .. "  |cffbbab8f" .. L.SKILLUP_HAVE_NEED:format(math.min(have, need), need) .. "|r",
@@ -135,7 +126,7 @@ local function craftable(step)
 end
 
 local function nextSection(add, step, byItem)
-    add({ kind = "next", step = step, click = function(b) clickStep(step, b) end, tip = function(self) stepTip(self, step) end })
+    add({ kind = "next", step = step, click = function(b) clickStep(step, b, panel) end, tip = function(self) stepTip(self, step) end })
     if step.kind == "craft" or step.kind == "make" then
         for _, reagent in ipairs(step.recipe.reagents or {}) do materialRow(add, reagent, step, byItem, 40) end
         local can = math.min(craftable(step), step.crafts)
@@ -188,7 +179,7 @@ local function tripSection(add, route)
     -- Shopping List is in the footer, under the list.
 end
 
----The panel's rows for a route, in order (the checks read them).
+-- The panel's rows for a route, in order (the checks read them).
 function SkillUp.Rows(route)
     local rows = {}
     local function add(d)
@@ -213,10 +204,10 @@ function SkillUp.Rows(route)
     -- What the other plan would change; a click switches to it.
     -- One short line of plain text (a click would drop the kept plan and plan everything again; the
     -- menu above switches); its tooltip has the sentence, what a stop is, and where to switch.
-    local compare, same = SkillUp.CompareShort(route)
+    local compare, same = Text.CompareShort(route)
     if compare and not route.planning then
         local mode = route.other.mode
-        local long = SkillUp.CompareText(route)
+        local long = Text.CompareText(route)
         add({ kind = "compare", text = compare, plain = true,
             tip = function(self)
                 if GameTooltip:IsForbidden() then return end
@@ -240,7 +231,7 @@ function SkillUp.Rows(route)
     if #steps > 1 and header(add, "later", L.SKILLUP_LATER, later > 0 and L.SKILLUP_SUMMARY:format(later) or nil, skippedLink(skipped)) then
         for i = 2, #steps do
             local step = steps[i]
-            add({ kind = "step", step = step, click = function(b) clickStep(step, b) end, tip = function(self) stepTip(self, step) end })
+            add({ kind = "step", step = step, click = function(b) clickStep(step, b, panel) end, tip = function(self) stepTip(self, step) end })
         end
     end
     if result.stuck then
@@ -267,7 +258,7 @@ local function markRow(row)
     local node = row:GetElementData()
     local data = node and (node.GetData and node:GetData() or node.data)
     local info = data and data.recipeInfo
-    local on = module.enabled and SkillUp.Running() and module.db.listMark and info and routeIDs[info.recipeID]
+    local on = SkillUp.Running() and module.db.listMark and info and routeIDs[info.recipeID]
     if on and not stars[row] and row.Label then
         stars[row] = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         stars[row]:SetPoint("LEFT", row.Label, "RIGHT", 2, 0)
@@ -296,7 +287,7 @@ local function craftPageShown()
 end
 
 local function tabWanted()
-    return module.enabled and SkillUp.Running() and craftPageShown() and SkillUp.ListHasSkillUps()
+    return SkillUp.Running() and craftPageShown() and SkillUp.ListHasSkillUps()
 end
 
 -- Where the panel goes: right of the side tabs, else left of the window when the screen has no room.
@@ -337,47 +328,8 @@ end
 
 local function checkLabel()
     local check = SkillUp.Check
-    if check and check.Running() then return L.SKILLUP_CHECKING:format(math.min(check.done + 1, check.total), check.total) end
+    if check.Running() then return L.SKILLUP_CHECKING:format(math.min(check.done + 1, check.total), check.total) end
     return L.SKILLUP_CHECK
-end
-
--- What you spend up front (materials, training, recipes), as money like the list's ("192g"), "+"
--- after it while a material has no price.
-function SkillUp.SpendText(result)
-    local pay = (result.spend or 0) + (result.fees or 0)
-    return coins(pay) .. (result.unpriced and "+" or "")
-end
-
--- The header's figure, the one Cheapest is chosen by: what the route costs once what it makes is sold
--- to merchants ("24g", white like the list's money), or what it earns ("+82s", green). Where nothing
--- is sold back, or a material has no price, it is what you spend. Words only when there is no figure.
-function SkillUp.TotalText(result)
-    if not result then return "", WHITE end
-    local pay = (result.spend or 0) + (result.fees or 0)
-    if not result.unpriced and (result.back or 0) > 0 then
-        local total = result.total or 0
-        if total < 0 then return "+" .. coins(-total), GREEN end
-        if total == 0 then return L.SKILLUP_COSTS_NOTHING, GOLD end
-        return coins(total), WHITE
-    end
-    if pay <= 0 and result.unpriced then return L.SKILLUP_TOTAL_UNKNOWN, SOFT end
-    if pay <= 0 then return L.SKILLUP_COSTS_NOTHING, GOLD end
-    return SkillUp.SpendText(result), WHITE
-end
-
-local function hex(c)
-    return ("|cff%02x%02x%02x"):format(c[1] * 255, c[2] * 255, c[3] * 255)
-end
-
--- The header's money: what you pay up front ("Up front 196g", gold label) and, where something is
--- sold back, under it in smaller type what the route costs in the end ("In the end 24g", tan
--- label; the figure green when it earns). Each its own string: one string with a line break
--- shows only its first line. Otherwise the one figure, unlabelled: what you spend.
-function SkillUp.HeaderText(result)
-    local total, color = SkillUp.TotalText(result)
-    if not result or result.unpriced or (result.back or 0) <= 0 then return hex(color) .. total .. "|r", nil end
-    return ("%s%s|r %s"):format(hex(GOLD), L.SKILLUP_HEAD_SPEND, SkillUp.SpendText(result)),
-        ("%s%s|r %s%s|r"):format(hex(SOFT), L.SKILLUP_HEAD_NET, hex(color), total)
 end
 
 -- When the auction prices the route buys at were seen: the oldest, or nil when it buys nothing there.
@@ -386,19 +338,18 @@ local function pricesSeen(result)
     for _, row in ipairs(result and result.shopping or {}) do
         if not row.craft and (row.missing or 0) > 0 and (row.source == "auction" or row.source == "listings") then
             local seenAt
-            if row.source == "listings" and SkillUp.ListingCost then
-                seenAt = select(2, SkillUp.ListingCost(row.itemID, row.missing))
+            if row.source == "listings" then
+                seenAt = select(3, SkillUp.ListingCost(row.itemID, row.missing))
             end
-            if not Kit.IsNumber(seenAt) then seenAt = select(2, SkillUp.AuctionPrice(row.itemID)) end
+            if not Kit.IsNumber(seenAt) then seenAt = select(3, SkillUp.AuctionPrice(row.itemID)) end
             if Kit.IsNumber(seenAt) and (not oldest or seenAt < oldest) then oldest = seenAt end
         end
     end
     return oldest
 end
 
-
 -- What a list of rows shows, as text: two lists with the same key look the same.
-function SkillUp.RowsKey(rows)
+local function rowsKey(rows)
     local parts = {}
     for _, d in ipairs(rows) do
         local p = {}
@@ -409,11 +360,11 @@ function SkillUp.RowsKey(rows)
         table.sort(p)
         if d.link then p[#p + 1] = "link=" .. d.link.text end
         if d.step then
-            local title, sub = SkillUp.StepText(d.step)
+            local title, sub = Text.StepText(d.step)
             p[#p + 1] = title .. "|" .. sub .. "|" .. (stepFigure(d.step))
         end
         if d.stop then
-            p[#p + 1] = table.concat({ SkillUp.StopTitle(d.stop) or "", Text.StopWhere(d.stop) or "",
+            p[#p + 1] = table.concat({ Text.StopTitle(d.stop) or "", Text.StopWhere(d.stop) or "",
                 tostring(d.stop.cost), tostring(SkillUp.Following(d.stop)), tostring(SkillUp.StopDone(d.stop)) }, "|")
         end
         parts[#parts + 1] = table.concat(p, ",")
@@ -455,7 +406,7 @@ local function refresh()
         targetMenu:SetDefaultText(L.SKILLUP_TO:format(route.target) .. " · " .. modeLabel(module.db.mode))
     end
     if targetMenu.GenerateMenu then targetMenu:GenerateMenu() end
-    local head, net = SkillUp.HeaderText(result)
+    local head, net = Text.HeaderText(result)
     -- Two figures: up front above, in the end below and smaller; one: centred in the row.
     totalText:SetText(head)
     totalText:SetTextColor(1, 1, 1)
@@ -494,7 +445,7 @@ local function refresh()
     -- Re-plans come often (bags, prices) and mostly change nothing on screen: the list is only rebuilt
     -- when what it shows changed, and then keeps where it was scrolled to.
     local rows = SkillUp.Rows(route)
-    local key = SkillUp.RowsKey(rows)
+    local key = rowsKey(rows)
     if key == shownKey and shownRows and #shownRows == #rows then
         -- Looks the same: the rows on screen take the new route's data (their clicks act on the
         -- route now shown, not on the one before), without rebuilding a frame.
@@ -505,13 +456,8 @@ local function refresh()
         end
     else
         shownKey, shownRows = key, rows
-        if ScrollBoxConstants and ScrollBoxConstants.RetainScrollPosition and CreateDataProvider then
-            dataProvider = CreateDataProvider(rows)
-            scrollBox:SetDataProvider(dataProvider, ScrollBoxConstants.RetainScrollPosition)
-        else
-            dataProvider:Flush()
-            dataProvider:InsertTable(rows)
-        end
+        dataProvider = CreateDataProvider(rows)
+        scrollBox:SetDataProvider(dataProvider, ScrollBoxConstants.RetainScrollPosition)
     end
     local message
     if not route then
@@ -632,7 +578,7 @@ end
 
 function SkillUp.Attached() return attached end
 
----Builds the tab and the panel once Blizzard_Professions has loaded. Safe to call again.
+-- Builds the tab and the panel once Blizzard_Professions has loaded. Safe to call again.
 function SkillUp.Attach()
     local frame = _G.ProfessionsFrame
     local page = frame and frame.CraftingPage

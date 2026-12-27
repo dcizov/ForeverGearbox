@@ -218,7 +218,7 @@ end
 -- Item name in its quality color, or "Item #id" while uncached.
 local function coloredName(itemID)
     local name, _, quality = Stockpile.ItemInfo(itemID)
-    local color = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+    local color = quality and ITEM_QUALITY_COLORS[quality]
     return name and color and color.hex and (color.hex .. name .. "|r") or name or L.STOCKPILE_ITEM_N:format(itemID)
 end
 
@@ -496,14 +496,11 @@ local function create()
     addButton:SetText(L.STOCKPILE_ADD)
     addButton:SetScript("OnClick", add)
 
-    -- Shift-click item linking into the add box. ChatEdit_InsertLink is the classic entry point;
-    -- ChatFrameUtil.InsertLink is the newer one. Hooks are post-hooks and only fill the box while it
-    -- has focus, so normal chat linking is unaffected.
-    local function insertLink(link)
+    -- Shift-click item linking into the add box. A post-hook that only fills the box while it has
+    -- focus, so normal chat linking is unaffected.
+    module:Hook(ChatFrameUtil, "InsertLink", function(link)
         if link and addBox:HasFocus() then addBox:SetText(link) end
-    end
-    module:Hook("ChatEdit_InsertLink", insertLink)
-    if ChatFrameUtil then module:Hook(ChatFrameUtil, "InsertLink", insertLink) end
+    end)
 
     -- Item list: WowScrollBoxList + MinimalScrollBar inside the template's Inset.
     local inset = frame.Inset
@@ -578,7 +575,7 @@ local function create()
     -- the side tab already make theirs. The gamepad cursor comes on as for bags (ContainerFrame.lua).
     frame:HookScript("OnShow", function()
         if not docked then PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN) end
-        if CanAutoSetGamePadCursorControl and CanAutoSetGamePadCursorControl(true) then SetGamePadCursorControl(true) end
+        if CanAutoSetGamePadCursorControl(true) then SetGamePadCursorControl(true) end
     end)
     frame:HookScript("OnHide", function()
         if not docked then PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE) end

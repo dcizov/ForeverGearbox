@@ -4,7 +4,7 @@
 ## Title-deDE: ForeverGearbox
 ## Notes-deDE: Kleine Werkzeuge für WoW Forever: Pläne zum Berufe leveln, Nachkaufen beim Händler, eine Beuteanzeige, Buff-Erinnerungen und mehr. Gebt /fgb ein, um alle zu sehen.
 ## Version: 0.4.0
-## OptionalDeps: Plumber, MBB, QuiverCount, ForeverThreatPlate, SpeedyAutoLoot, RPGLootFeed, Crafteer, QuestieDB, Syndicator, Auctionator, BetterTracker
+## OptionalDeps: Plumber, MBB, QuiverCount, ForeverThreatPlate, SpeedyAutoLoot, RPGLootFeed, Crafteer, QuestieDB, Questie, Syndicator, Auctionator, BetterTracker
 ## SavedVariables: ForeverGearboxDB
 ## SavedVariablesPerCharacter: ForeverGearboxCharDB
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
@@ -30,6 +30,7 @@ Core\Version.lua
 Core\Integrations\Auctionator.lua
 Core\Integrations\MapPin.lua
 Core\Integrations\QuestieDB.lua
+Core\Integrations\Syndicator.lua
 
 # Data for Profession Leveling, made by tools/ from the game's tables
 Data\RecipeSources.lua
@@ -46,6 +47,7 @@ Data\DotDurations.lua
 Modules\Character\BuffReminder.lua
 Modules\Character\BuffReminderButtons.lua
 Modules\Character\Trinkets.lua
+Modules\Character\TrinketsBar.lua
 Modules\Character\SpellRanks.lua
 Modules\Character\QuestLevelWatch.lua
 Modules\Character\PetFood.lua

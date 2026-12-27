@@ -41,18 +41,17 @@ local TRACKED = {
 }
 local LONG = 600 -- seconds; anything shorter is the global cooldown or a short one, not these
 local LOGIN_WAIT = 5 -- seconds after login before the summary (cooldowns arrive late)
-local SOUND = "READY_CHECK"
 
 local me -- this character's entry in module.db.chars
 local alarm, scanSoon
 
-local function SAY(text) ns.Say(module, text) end
+local function say(text) ns.Say(module, text) end
 
 -- Seconds left on a tracked cooldown: 0 when ready, nil when this character can't use it or the
 -- game won't say.
 local function secondsLeft(entry)
     if entry.item then
-        if not (C_Item.GetItemCount and (C_Item.GetItemCount(entry.item) or 0) > 0 and C_Item.GetItemCooldown) then return nil end
+        if (C_Item.GetItemCount(entry.item) or 0) == 0 then return nil end
         local start, duration = C_Item.GetItemCooldown(entry.item)
         if not (Kit.IsNumber(start) and Kit.IsNumber(duration)) then return nil end
         if duration > LONG then return math.max(0, start + duration - GetTime()) end
@@ -130,8 +129,8 @@ function module:Ring()
     end)
     if #lines > 0 then
         Kit.WhenQuiet(module, function()
-            for _, line in ipairs(lines) do SAY(line) end
-            if module.db.sound and SOUNDKIT and SOUNDKIT[SOUND] then PlaySound(SOUNDKIT[SOUND]) end
+            for _, line in ipairs(lines) do say(line) end
+            if module.db.sound then PlaySound(SOUNDKIT.READY_CHECK) end
         end)
     end
     schedule()
@@ -168,7 +167,7 @@ local function summary()
     end)
     if #parts == 0 then return end
     sortLines(parts)
-    Kit.WhenQuiet(module, function() SAY(L.PROFCD_SUMMARY:format(table.concat(parts, ", "))) end)
+    Kit.WhenQuiet(module, function() say(L.PROFCD_SUMMARY:format(table.concat(parts, ", "))) end)
 end
 
 local function prepare()
@@ -209,8 +208,8 @@ local function list()
         end
     end)
     sortLines(lines)
-    if #lines == 0 then SAY(L.PROFCD_NONE) end
-    for _, line in ipairs(lines) do SAY(line) end
+    if #lines == 0 then say(L.PROFCD_NONE) end
+    for _, line in ipairs(lines) do say(line) end
 end
 
 module.actions = {

@@ -151,6 +151,7 @@ SkillUp.Attached = function() return true end
 SkillUp.ListPrice = none        -- itemID -> the client's list price, when a merchant met sells it
 SkillUp.NearestMerchant = none  -- itemID -> the nearest merchant met that sells it
 SkillUp.NearestAuction = none   -- the nearest auction house
+SkillUp.InMail = function() return 0 end -- (itemID, alts) -> how many wait in your own mail
 SkillUp.LearnShop = none        -- MERCHANT_SHOW: note where this merchant stands
 SkillUp.LearnTrainerSpot = none -- TRAINER_SHOW: note where this trainer stands
 SkillUp.StopFollowing = none
@@ -159,11 +160,23 @@ SkillUp.TripListen = none       -- (module) registers the trip's events
 local function no() return false end
 SkillUp.Check = { Answered = none, Running = no, Item = none, Listen = none, Stop = none }
 
+-- What the files tell each other as they work; nil until set.
+SkillUp.route = nil         -- { line, skill, most, target, result, saving, kept, planning }: LevelingJob
+                            -- sets it, the panel, texts and trip read it
+SkillUp.readFailed = nil    -- true: the last route job failed. LevelingJob sets it, the panel's empty text reads it
+SkillUp.readDone = nil      -- true: a route job ran to its end. The same two
+SkillUp.infoMissing = nil   -- { [itemID] = true } items whose sell price had not loaded: LevelingPrices adds
+                            -- them, LevelingJob plans again as they come in
+SkillUp.spellsMissing = nil -- true: a recipe's spell had not loaded. LevelingRecipes sets it, LevelingJob plans again
+SkillUp.namesMissing = nil  -- true: a name showed as a placeholder. LevelingText sets it, LevelingJob redraws
+SkillUp.sent = nil          -- { text, untilTime } after a shopping list went out: LevelingAuction sets it, the
+                            -- panel's button shows it
+
 function SkillUp.Fastest()
     return module.db.mode == "fastest"
 end
 
----Switches Cheapest / Fastest and plans again (the panel's switch).
+-- Switches Cheapest / Fastest and plans again (the panel's switch).
 function SkillUp.SetMode(mode)
     if mode ~= "cheapest" and mode ~= "fastest" then return end
     ns.SetOption(module, "mode", mode)
@@ -185,7 +198,7 @@ function SkillUp.Pass(fn, ...)
 end
 function SkillUp.EndPass() memo = nil end
 
----fn(a), read once per pass under (kind, key); outside a pass, read every time.
+-- fn(a), read once per pass under (kind, key); outside a pass, read every time.
 function SkillUp.Memoized(kind, key, fn, a)
     if not memo then return fn(a) end
     local saved = memo[kind][key]

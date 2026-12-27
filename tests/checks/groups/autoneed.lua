@@ -10,9 +10,9 @@ fire("CONFIRM_LOOT_ROLL", 4, 1); fire("CONFIRM_LOOT_ROLL", 2, 1)
 check(#CONFIRMED == 0, "auto need: the bind-on-pickup popup is left to the player")
 PlayerHasToy = function(id) return id == 1973 end
 LOOT[5] = 1973; fire("START_LOOT_ROLL", 5); check(#ROLLS == 3, "auto need: not a toy you already have")
-PlayerHasToy = nil
+PlayerHasToy = function() return false end
 local an = GB.modules.ExtrasAutoNeed
 LOOT[6] = 8492; GetActiveLootRollIDs = function() return { 6 } end
 disable(an); enable(an); runTimers()
 check(#ROLLS == 4 and ROLLS[4][1] == 6, "auto need: rolls on a roll already open when it starts")
-GetActiveLootRollIDs = nil
+GetActiveLootRollIDs = function() end
