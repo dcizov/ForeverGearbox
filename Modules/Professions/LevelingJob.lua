@@ -7,7 +7,6 @@ local SkillUp = ns.SkillUp
 assert(SkillUp and SkillUp.Recipes and SkillUp.Price and ns.LevelingPlan,
     "LevelingJob.lua loads after Leveling.lua, LevelingPrices.lua, LevelingRecipes.lua and LevelingPlan.lua (ForeverGearbox.toc)")
 
-local L = ns.L
 local Kit = ns.Kit
 local module = SkillUp.module
 local replaced = SkillUp.replaced

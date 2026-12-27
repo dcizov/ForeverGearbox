@@ -224,5 +224,24 @@ do
   BAGS[981], BANKED[981], BANKED[982], BANKED[983] = nil, nil, nil, nil
 end
 
+do -- a material's tooltip: how to get it, unless none is missing
+  local oldTip, lines = GameTooltip, {}
+  local function quiet() end
+  GameTooltip = { IsForbidden = function() return false end, SetOwner = quiet, SetItemByID = quiet, Show = quiet,
+    AddLine = function(_, text) lines[text] = true end, AddDoubleLine = function(_, text) lines[text] = true end }
+  local function says(row, text)
+    wipe(lines)
+    row.need, row.have = 3, 0
+    ns.LevelingText.MaterialTip(CreateFrame("Frame"), 985, row)
+    return lines[text] == true
+  end
+  local made = { crafts = 2, recipe = { name = "Bolt" } }
+  check(says({ missing = 3 }, L.SKILLUP_TIP_NO_PRICE) and says({ missing = 3, cost = 30, source = "auction" }, L.SKILLUP_SOURCE_AUCTION)
+    and says({ missing = 3, craft = made }, L.SKILLUP_TIP_MAKE:format(2, "Bolt")), "material tooltip: made, bought, or no price known")
+  check(not says({ missing = 0 }, L.SKILLUP_TIP_NO_PRICE) and not says({ missing = 0, cost = 0 }, L.SKILLUP_SOURCE_AUCTION)
+    and not says({ missing = 0, craft = made }, L.SKILLUP_TIP_MAKE:format(2, "Bolt")), "material tooltip: nothing on buying with none missing")
+  GameTooltip = oldTip
+end
+
 su.db.shops, su.db.trainerSpots = saved.shops, saved.trainers
 ns.Test.LevelingTrip.ForgetPlaces()

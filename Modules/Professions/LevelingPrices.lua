@@ -6,7 +6,6 @@ local _, ns = ...
 local SkillUp = ns.SkillUp
 assert(SkillUp, "LevelingPrices.lua loads after Leveling.lua (ForeverGearbox.toc)")
 
-local L = ns.L
 local Kit = ns.Kit
 local module = SkillUp.module
 local memoized = SkillUp.Memoized

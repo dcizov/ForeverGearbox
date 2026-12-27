@@ -10,6 +10,18 @@ local p = f._point
 check(p and p[1] == "CENTER" and p[2] == UIParent and p[3] == "CENTER" and p[4] == 50 and p[5] == -20,
   "mover: a frame is placed at its offset from the screen's center, in its own scale")
 
+do -- a plain box and the secure frame it stands for; in combat the secure one waits
+  local box, secure, db = CreateFrame("Frame"), CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate"), { x = 60, y = -30, scale = 150 }
+  EM.PlaceWithSecure(box, nil, db)
+  check(box._scale == 1.5 and box._point[4] == 40 and box._point[5] == -20, "mover: the box alone while its secure frame isn't made yet")
+  EM.PlaceWithSecure(box, secure, db)
+  check(secure._scale == 1.5 and secure._point[2] == UIParent and secure._point[4] == 40 and secure._point[5] == -20,
+    "mover: the secure frame at the same spot and scale, not anchored to the box")
+  COMBAT, db.x = true, 90; EM.PlaceWithSecure(box, secure, db)
+  local boxX, secureX = box._point[4], secure._point[4]
+  COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED")
+  check(boxX == 60 and secureX == 40 and secure._point[4] == 60, "mover: in combat the secure frame waits for its end")
+end
 local oldCenter = UIParent._center
 UIParent._center = { 500, 300 }
 f._center = { 620, 250 }

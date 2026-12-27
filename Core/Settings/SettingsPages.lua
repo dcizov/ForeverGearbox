@@ -537,11 +537,11 @@ local function greet()
         db.welcomed = true
         C_Timer.After(8, function() ns.Kit.WhenQuiet(nil, function() ns.Say(nil, L.WELCOME) end) end)
     elseif type(last) == "string" and ns.Version.Newer(version, last) then
-        local text = L.UPDATED
+        local message = L.UPDATED
         for _, module in ipairs(ns.Modules()) do
-            if Model.NewMark(module) then text = L.UPDATED_NEW end
+            if Model.NewMark(module) then message = L.UPDATED_NEW end
         end
-        C_Timer.After(8, function() ns.Kit.WhenQuiet(nil, function() ns.Say(nil, text:format(version)) end) end)
+        C_Timer.After(8, function() ns.Kit.WhenQuiet(nil, function() ns.Say(nil, message:format(version)) end) end)
     end
     db.lastVersion = version
 end
@@ -567,8 +567,8 @@ SLASH_FOREVERGEARBOX2 = "/gearbox"
 -- Everything has loaded once this last file runs: note what loading took.
 ns.Kit.NoteStartup("files", debugprofilestop() - ns.loadStarted)
 
-SlashCmdList.FOREVERGEARBOX = function(text)
-    local word = tostring(text or ""):lower():match("^%s*(%a+)")
+SlashCmdList.FOREVERGEARBOX = function(typed)
+    local word = tostring(typed or ""):lower():match("^%s*(%a+)")
     if word == "profile" or word == "perf" then return ns.Profile() end
     ns.OpenSettings()
 end

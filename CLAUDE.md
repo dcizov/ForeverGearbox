@@ -35,6 +35,14 @@ find Core Modules Locales tests -name '*.lua' -exec luajit -b {} /dev/null \;
 Syntax check of every Lua file.
 
 ```bash
+luacheck . -q
+```
+
+Unused variables and names the game doesn't have, in the addon's own files (settings: `.luacheckrc`; optional,
+needs luacheck installed). Only a summary line when all is well. A game function used for the first time
+goes into its `read_globals`, once checked against Forever.
+
+```bash
 luajit tests/run.lua --only leveling,mover
 ```
 

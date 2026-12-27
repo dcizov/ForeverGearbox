@@ -25,7 +25,7 @@
 --   Flyout.SetUsable(button, usable)   the unusable shading
 --   Flyout.DirectionFor(opener)       which way a flyout opens, by where the opener sits
 --   Flyout.Attach(flyout, opener, dir) places it on that side of the opener
---   Flyout.MarkOpener(button, dir, open) the open border on the button a flyout opens from
+--   Flyout.MarkOpener(button, open)    the open border on the button a flyout opens from
 --   Flyout.Border(parent, target)      the open border around a frame that is not ours
 local _, ns = ...
 
@@ -99,7 +99,7 @@ function Flyout.SetCount(strip, count)
             for _, t in pairs(d) do t:SetShown(show and true or false); t:ClearAllPoints() end
             if show then
                 -- The gap's centre, from the start of the line, and the buttons' span across it.
-                local point, x, y = Flyout.LinePoint(k, dir, size)
+                local _, x, y = Flyout.LinePoint(k, dir, size)
                 local along = (dir == "UP" or dir == "DOWN") and math.abs(y) or math.abs(x)
                 local centre = along + size + Flyout.GAP / 2
                 local a, b, c = d.a, d.b, d.c
@@ -129,7 +129,7 @@ end
 -- The button a flyout opens from shows, while it is open, the dark border action buttons get then
 -- (FlyoutBorderShadow, 4 px outside the button; ActionButtonTemplate has it as BorderShadow). No
 -- flyout arrow: ours open on a right-click or at the cursor, and an arrow reads as "click here".
-function Flyout.MarkOpener(button, direction, open)
+function Flyout.MarkOpener(button, open)
     local shadow, arrow = button.BorderShadow, button.Arrow
     if type(shadow) == "table" then shadow:SetShown(open and true or false) end
     if type(arrow) == "table" then arrow:Hide() end

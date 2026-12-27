@@ -747,7 +747,7 @@ module.OnEnable = function(self)
     onTarget()
 end
 
-module.OnOptionChanged = function(_, key)
+module.OnOptionChanged = function()
     for _, d in pairs(displays) do d.bar = nil end -- skull size: placed again
     update()
 end

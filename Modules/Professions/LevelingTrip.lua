@@ -208,12 +208,12 @@ local function openNpc()
     if id and Kit.IsText(name, true) then return id, name end
 end
 
-local atNpc, atKind -- the NPC whose window is open, and what kind ("merchant", "trainer", "auction")
+local atNpc -- the NPC whose window is open
 
 -- MERCHANT_SHOW: this merchant, where it stands and what it sells.
 function SkillUp.LearnShop()
     local id, name = openNpc()
-    atNpc, atKind = id, "merchant"
+    atNpc = id
     local mapID, x, y = here()
     if not (id and mapID) then return end
     local items = {}
@@ -227,7 +227,7 @@ end
 -- TRAINER_SHOW: a profession trainer, where it stands and the profession it teaches.
 function SkillUp.LearnTrainerSpot()
     local id, name = openNpc()
-    atNpc, atKind = id, "trainer"
+    atNpc = id
     local mapID, x, y = here()
     if not (id and mapID) then return end
     local profession
@@ -242,7 +242,7 @@ end
 
 local function learnAuctionSpot()
     local id, name = openNpc()
-    atNpc, atKind = id, "auction"
+    atNpc = id
     local mapID, x, y = here()
     if id and mapID then module.db.auctionSpots[id] = { name = name, mapID = mapID, x = x, y = y } end
 end
@@ -460,13 +460,11 @@ function SkillUp.Trip(route)
             local learn = step.recipe.learn or {}
             local thing = { recipe = step.recipe, cost = learn.cost, feeUnknown = learn.feeUnknown,
                 itemID = learn.item, want = learn.item and 1 or nil, step = step }
-            if learn.kind == "held" then
-                -- Already in the bags: no stop, it only has to be used.
-            elseif learn.kind == "merchant" then
+            if learn.kind == "merchant" then
                 merchantThings[#merchantThings + 1] = thing
             elseif learn.kind == "auction" then
                 auction[#auction + 1] = thing
-            else
+            elseif learn.kind ~= "held" then -- held: already in the bags, no stop, it only has to be used
                 thing.itemID, thing.want = nil, nil
                 trainer[#trainer + 1] = thing
             end
@@ -571,7 +569,7 @@ end
 -- A window closed: when it was the followed stop's place, and the stop's part is done, the pin moves on.
 local function closed(kind)
     local id = atNpc
-    atNpc, atKind = nil, nil
+    atNpc = nil
     local stop = following
     if not (stop and stop.place) then return end
     if stop.kind ~= kind or (stop.place.npcID and id and stop.place.npcID ~= id and kind ~= "trainer") then return end

@@ -22,7 +22,7 @@ local ROW_HIGHLIGHT = "Interface\\FriendsFrame\\UI-FriendsFrame-HighlightBar-Blu
 local GREY = ns.Kit.Colors.gray
 local ICON = "Interface\\Icons\\INV_Misc_Bag_10_Green"
 
-local window, list, provider, tabs, summary
+local window, list, provider, summary
 local view = "latest" -- "latest" or "items"
 
 local function qualityColor(quality)
@@ -189,7 +189,6 @@ local function build()
     window.Tabs[1]:SetPoint("CENTER", window, "BOTTOMLEFT", 50, -15)
     window.Tabs[2]:SetPoint("LEFT", window.Tabs[1], "RIGHT", -16, 0)
     PanelTemplates_SetNumTabs(window, #window.Tabs)
-    tabs = window.Tabs
 
     summary = window:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     summary:SetPoint("TOPLEFT", 70, -36)

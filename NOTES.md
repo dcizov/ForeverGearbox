@@ -24,6 +24,14 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-27: luacheck settings, its notes cleared, one way to place a secure bar
+- `.luacheckrc` (new) lists the game's names the addon reads, so `luacheck . -q` reports any other: a typo, or a
+  function not yet checked against Forever. The 22 notes it had are cleared (unused variables, reused names,
+  branches holding only a comment); nothing acts differently.
+- `Kit.EditMode.PlaceWithSecure(anchor, secure, db)` places a plain Edit Mode box and the secure frame it stands
+  for; Trinkets' bar and Buff Reminder's buttons each had their own copy.
+- Not verified in game: dragging and scaling those two in Edit Mode.
+
 ### 2026-12-27: Buff Reminder: a Warlock's stones
 - New setting Warlock Stones (`stones`, "In a Group or Instance" by default, as each stone costs a Soul Shard):
   with a shard, make a Healthstone when none is carried, and a Soulstone when none is carried or cooling down.

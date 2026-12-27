@@ -281,8 +281,8 @@ function ns.Profile()
     if #list == 0 then
         ns.Say(nil, L.PERF_TIMING_NONE:format(seconds))
     else
-        local worst = sum.worst
-        ns.Say(nil, L.PERF_TIMING_RESULT:format(seconds, worst and worst.ms or 0, worst and worst.key or "-", sum.slowFrames))
+        local slowest = sum.worst
+        ns.Say(nil, L.PERF_TIMING_RESULT:format(seconds, slowest and slowest.ms or 0, slowest and slowest.key or "-", sum.slowFrames))
     end
     for i = 1, math.min(PERF_SHOWN, #list) do
         local e = list[i]

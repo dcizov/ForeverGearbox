@@ -44,22 +44,10 @@ local refresh, openMenu, closeMenu, markSlots -- below
 
 -- The bar -----------------------------------------------------------------------------------------
 
--- Edit Mode moves `anchor`, a plain frame of the bar's size; the secure bar gets the same numbers
--- rather than an anchor to it: anchoring a secure frame to another makes that one protected, and
--- Edit Mode can't move protected frames. Out of combat only for the bar.
-local anchor
+local anchor -- the plain frame of the bar's size that Edit Mode moves
 
 local function placeBar()
-    if not anchor then return end
-    local scale, x, y = module.db.scale / 100, module.db.x, module.db.y
-    anchor:SetScale(scale)
-    Kit.EditMode.Place(anchor, x, y)
-    Kit.AfterCombat(function()
-        if not bar then return end
-        bar:SetScale(scale)
-        bar:ClearAllPoints()
-        bar:SetPoint("CENTER", UIParent, "CENTER", x / scale, y / scale)
-    end)
+    if anchor then Kit.EditMode.PlaceWithSecure(anchor, bar, module.db) end
 end
 
 -- While Edit Mode is open the bar follows its box as it is dragged: Edit Mode moves only the anchor
@@ -324,7 +312,7 @@ end
 markSlots = function()
     for _, slot in ipairs(SLOTS) do
         local button = buttons[slot]
-        if button then Flyout.MarkOpener(button, menu and menu.direction or "UP", menu ~= nil and menu:IsShown() and menu.slot == slot) end
+        if button then Flyout.MarkOpener(button, menu ~= nil and menu:IsShown() and menu.slot == slot) end
     end
 end
 

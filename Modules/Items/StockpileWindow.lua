@@ -739,9 +739,9 @@ ns.SetCompartment({
     click = function(button)
         if button == "RightButton" then openOptions() else toggleWindow() end
     end,
-    tooltip = function(tooltip)
-        tooltip:AddLine(L.STOCKPILE_TITLE)
-        ns.Hint(tooltip, L.STOCKPILE_COMPARTMENT_LEFT)
-        ns.Hint(tooltip, L.STOCKPILE_COMPARTMENT_RIGHT)
+    tooltip = function(tip)
+        tip:AddLine(L.STOCKPILE_TITLE)
+        ns.Hint(tip, L.STOCKPILE_COMPARTMENT_LEFT)
+        ns.Hint(tip, L.STOCKPILE_COMPARTMENT_RIGHT)
     end,
 })

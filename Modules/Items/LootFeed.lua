@@ -251,7 +251,7 @@ local function startsQuest(link)
     return false
 end
 
-local function onItem(_, text, who)
+local function onItem(_, text)
     if not module.db.items or not Kit.IsText(text) then return end
     local args = readItem(text)
     local link = args and args[1]

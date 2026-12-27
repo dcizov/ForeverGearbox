@@ -72,7 +72,7 @@ local function track()
 end
 
 -- Sets the game's pin, without the keeping. Whether it was set.
-local function place(mapID, x, y, name)
+local function place(mapID, x, y)
     writing = true
     local set = false
     if C_Map.CanSetUserWaypointOnMap(mapID) then
@@ -90,7 +90,7 @@ function MapPin.Set(mapID, x, y, name)
         return false
     end
     mapID, x, y = MapPin.ZoneSpot(mapID, x, y)
-    local set = place(mapID, x, y, name)
+    local set = place(mapID, x, y)
     kept = set and { mapID = mapID, x = x, y = y, name = name, putBack = 0 } or nil
     return set
 end
@@ -128,7 +128,7 @@ local function onPinChanged()
     C_Timer.After(PUT_BACK, function()
         if kept ~= wanted or hasPin() then return end
         wanted.putBack = wanted.putBack + 1
-        place(wanted.mapID, wanted.x, wanted.y, wanted.name)
+        place(wanted.mapID, wanted.x, wanted.y)
     end)
 end
 
@@ -149,7 +149,7 @@ local function onLoaded()
             retrack()
         elseif kept.putBack < 1 then
             kept.putBack = kept.putBack + 1
-            place(kept.mapID, kept.x, kept.y, kept.name)
+            place(kept.mapID, kept.x, kept.y)
         end
     end)
 end

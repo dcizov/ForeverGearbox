@@ -6,7 +6,6 @@ local _, ns = ...
 local SkillUp = ns.SkillUp
 assert(SkillUp, "LevelingRecipes.lua loads after Leveling.lua (ForeverGearbox.toc)")
 
-local L = ns.L
 local Kit = ns.Kit
 local module = SkillUp.module
 local memoized = SkillUp.Memoized
@@ -317,7 +316,9 @@ local function entryFor(id, info, levels, learn, skill)
         points = Kit.IsNumber(info.numSkillUps) and info.numSkillUps > 1 and info.numSkillUps or 1,
     }, LATER)
     if not (Kit.IsNumber(skill) and levels.gray <= skill) then
-        local _ = entry.reagents, entry.output, entry.sell -- read now: the route will
+        for _, field in ipairs({ "reagents", "output", "sell" }) do
+            local _ = entry[field] -- read now: the route will
+        end
     end
     return entry
 end

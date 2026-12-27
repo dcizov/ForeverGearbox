@@ -179,7 +179,8 @@ end
 -- Learning ---------------------------------------------------------------------------------------------
 
 local function critFactor()
-    local info, chance = ability.info, nil
+    local info = ability.info
+    local chance
     if info.melee then
         chance = GetCritChance()
     else

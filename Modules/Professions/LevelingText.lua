@@ -77,7 +77,7 @@ function Text.CompareText(route)
     local o = other and other.result
     if not (r and o) or r.unpriced or o.unpriced or r.reached ~= o.reached then return nil end
     local name = modeLabel(other.mode)
-    local parts = {}
+    local parts
     local dGold = math.floor((o.total or 0) - (r.total or 0) + 0.5)
     local gold = math.abs(dGold) >= 100 and (dGold < 0 and L.SKILLUP_GOLD_LESS or L.SKILLUP_GOLD_MORE):format(coins(math.abs(dGold))) or nil
     local crafts = change((o.crafts or 0) - (r.crafts or 0), L.SKILLUP_FEWER_CRAFTS, L.SKILLUP_MORE_CRAFTS)
@@ -315,16 +315,17 @@ local function materialTip(owner, itemID, row)
         if (row.bank or 0) > 0 then
             GameTooltip:AddLine(L.SKILLUP_IN_BANK:format(row.bank), GREEN[1], GREEN[2], GREEN[3])
         end
-        if row.missing == 0 then
-            -- Nothing to buy: the bank line above and the mail line below say where it waits.
-        elseif row.craft then
+        -- With none missing there is nothing to buy: the bank line above and the mail line below say
+        -- where it waits.
+        local buying = row.missing ~= 0
+        if buying and row.craft then
             GameTooltip:AddLine(L.SKILLUP_TIP_MAKE:format(row.craft.crafts, row.craft.recipe.name), 1, 1, 1, true)
-        elseif row.cost then
+        elseif buying and row.cost then
             local from = (row.source == "merchant" and L.SKILLUP_SOURCE_MERCHANT) or (row.source == "listings" and L.SKILLUP_SOURCE_LISTINGS)
                 or L.SKILLUP_SOURCE_AUCTION
             GameTooltip:AddDoubleLine(from, coins(row.cost), 1, 0.82, 0, 1, 1, 1)
             if row.short then GameTooltip:AddLine(L.SKILLUP_TIP_SHORT:format(row.short), 1, 0.5, 0.25, true) end
-        else
+        elseif buying then
             GameTooltip:AddLine(L.SKILLUP_TIP_NO_PRICE, Kit.Colors.gray[1], Kit.Colors.gray[2], Kit.Colors.gray[3], true)
         end
     end

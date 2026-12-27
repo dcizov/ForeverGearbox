@@ -154,9 +154,7 @@ local function pass()
     local untracked, tracked = 0, 0
     for _, questID in ipairs(candidates) do
         local out = outOfRange(questID, level)
-        if out == nil then
-            -- Level not known yet: look again at the next quest log update.
-        else
+        if out ~= nil then -- nil: level not known yet, looked at again at the next quest log update
             accepted[questID] = nil
             if out and questID ~= super and not readyToTurnIn(questID) and Q.RemoveQuestWatch(questID) then
                 paused[questID] = true
@@ -263,11 +261,11 @@ module.OnEnable = function(self)
     queue()
 end
 
-module.OnOptionChanged = function(self)
+module.OnOptionChanged = function()
     requestSweep()
 end
 
-module.OnDisable = function(self)
+module.OnDisable = function()
     cancel()
     replaced.Stop()
     last, waiting = nil, false

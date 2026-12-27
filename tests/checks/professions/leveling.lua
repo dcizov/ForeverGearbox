@@ -87,6 +87,18 @@ for _, stop in ipairs(trip.stops) do names[#names + 1] = stop.place and stop.pla
 check(table.concat(names, ",") == "Both,Teacher,Far", "trip: fewest merchants, nearest first, then the trainer, the far one last (" .. table.concat(names, ",") .. ")")
 check(#trip.stops[1].things == 2 and trip.stops[1].cost == 480 and #trip.unknown == 1, "trip: what to get at each stop, and what no one is known to sell")
 check(SkillUp.Trip(route) == trip, "trip: made once per route")
+do -- where a recipe is learned decides the stop; one already in the bags needs none
+  local function kinds(learn)
+    local t = SkillUp.Trip({ line = 197, skill = 1, target = 75, result = { shopping = {},
+      steps = { { kind = "learn", recipe = { id = 9, name = "Recipe B", learn = learn }, cost = 0 } } } })
+    local out = {}
+    for _, stop in ipairs(t.stops) do out[#out + 1] = stop.kind end
+    return table.concat(out, ",") .. "/" .. #t.unknown
+  end
+  check(kinds({ kind = "held", item = 1, cost = 0 }) == "/0", "trip: no stop for a recipe already in the bags")
+  check(kinds({ kind = "merchant", item = 1, cost = 5 }) == "merchant/0" and kinds({ kind = "auction", item = 1, cost = 5 }) == "auction/0"
+    and kinds({ kind = "trainer", cost = 5 }) == "trainer/0", "trip: a recipe's stop is where it is sold or taught")
+end
 
 -- Auction houses known before you open one (Data/AuctionHouses.lua): yours or neutral, the nearest.
 local saveHouses = ns.AuctionHouses

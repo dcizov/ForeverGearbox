@@ -180,22 +180,10 @@ local function setAction(button, row)
     button:SetAttribute("unit", row and row.unit or nil) -- a group member's buff: on them
 end
 
--- Positions the Edit Mode anchor and puts the secure holder at the same spot and scale (out of
--- combat, or once it ends), both as Kit.EditMode places frames: the center at x, y from the screen's center,
--- in UIParent units whatever the scale. The holder gets the same numbers rather than an anchor to
--- the anchor: anchoring a secure frame to another frame makes that frame protected, and Edit Mode
--- cannot move protected frames. The buttons line up on the holder's center, so the row stays
--- centered on the box however many show.
+-- The Edit Mode box and the secure holder at the same spot and scale. The buttons line up on the
+-- holder's center, so the row stays centered on the box however many show.
 local function placeAnchor()
-    local scale, x, y = module.db.scale / 100, module.db.x, module.db.y
-    anchor:SetScale(scale)
-    Kit.EditMode.Place(anchor, x, y)
-    Kit.AfterCombat(function()
-        if not holder then return end
-        holder:SetScale(scale)
-        holder:ClearAllPoints()
-        holder:SetPoint("CENTER", UIParent, "CENTER", x / scale, y / scale)
-    end)
+    Kit.EditMode.PlaceWithSecure(anchor, holder, module.db)
 end
 
 -- Where button i of n sits: in a row across the holder's (the box's) centre.

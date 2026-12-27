@@ -33,6 +33,8 @@
 --   Kit.EditMode.Unregister(frame)    takes the frame's box away (it can be registered again), for a
 --                                     frame only placed this way some of the time (Button Bag)
 --   Kit.EditMode.Place(frame, x, y)   centers the frame at that offset, whatever its scale
+--   Kit.EditMode.PlaceWithSecure(anchor, secure, db)   places a plain anchor and the secure frame it
+--                                     stands for (nil: not made yet) at db.x, db.y in db.scale percent
 --   Kit.EditMode.IsActive()           whether Edit Mode is open
 --   Kit.EditMode.Options(module)      the options its dialog lists (`editMode = true`), as model rows
 local _, ns = ...
@@ -56,6 +58,20 @@ function EditMode.Place(frame, x, y)
     local scale = frame:GetScale()
     frame:ClearAllPoints()
     frame:SetPoint("CENTER", UIParent, "CENTER", x / scale, y / scale)
+end
+
+-- Edit Mode can't move protected frames, so it moves `anchor`, a plain frame, and the secure frame
+-- gets the same numbers once out of combat. Not an anchor to the plain one: anchoring a secure
+-- frame to another makes that one protected too.
+function EditMode.PlaceWithSecure(anchor, secure, db)
+    local scale, x, y = db.scale / 100, db.x, db.y
+    anchor:SetScale(scale)
+    EditMode.Place(anchor, x, y)
+    if not secure then return end
+    Kit.AfterCombat(function()
+        secure:SetScale(scale)
+        EditMode.Place(secure, x, y)
+    end)
 end
 
 -- The frame's center as an offset from the screen's center, in UIParent units.
