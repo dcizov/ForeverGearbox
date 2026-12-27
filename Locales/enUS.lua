@@ -906,7 +906,7 @@ L.STOCKPILE_ROUTE_BUY_ALL_TIP = "Buy everything Profession Leveling needs from t
 
 -- Trinkets
 L.TRINKETS_TITLE = "Trinkets"
-L.TRINKETS_DESC = "Your two trinkets on a small bar: click to use one, right-click to swap in another. An optional rotation puts on a ready one while yours cools down."
+L.TRINKETS_DESC = "Your two trinkets on a small bar: click to use one, right-click to swap in another. An optional rotation puts on a ready one while yours cools down. Their keys are under Options > Keybindings > ForeverGearbox."
 L.TRINKETS_ROTATION = "Rotation"
 L.TRINKETS_ROTATION_DESC = "Once a worn trinket was used and its effect is over, put on the next ready one from that slot's list. Alt-click trinkets in the menu to list them, best first. One you put on yourself stays until you use it or another gets ready."
 L.TRINKETS_PRIORITY = "Return to Higher Priority"
@@ -935,6 +935,11 @@ L.TRINKETS_ASKS = "The game would ask before equipping this, so it is only put o
 L.TRINKETS_HOVER = "Open Menu on Hover"
 L.TRINKETS_HOVER_DESC = "Open the menu of trinkets when the mouse is over a slot, not only on a right click."
 L.TRINKETS_CHAT_DESC = "Say in chat when a trinket is queued, swapped by the rotation, or added to a list."
+L.TRINKETS_KEY = "Use Trinket %d"
+L.TRINKETS_READY = "Ready Alert"
+L.TRINKETS_READY_DESC = "Make a slot's button pulse when a trinket you used is ready again. Just putting one on doesn't count."
+L.TRINKETS_READY_SOUND = "Play a Sound"
+L.TRINKETS_READY_SOUND_DESC = "Play a soft ping with the alert. Turning this on plays it so you can hear it."
 L.TRINKETS_CLEAR = "Rotation Lists"
 L.TRINKETS_CLEAR_BUTTON = "Clear"
 L.TRINKETS_CLEAR_DESC = "Empty both slots' rotation lists for this character."

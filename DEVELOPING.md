@@ -13,6 +13,7 @@ and change log. This file explains how the code is built and how to work on it.
 | Path | What it holds |
 |------|---------------|
 | `ForeverGearbox.toc` | Load order: `Locales/`, `Core/` (with `Core/Integrations/`), `Modules/<category>/`, then `Core/Settings/` |
+| `Bindings.xml` | The keys players can set in the game's Keybindings (Trinkets). The client loads it by itself: it is not in the `.toc`; a change needs a restart |
 | `Locales/enUS.lua`, `deDE.lua` | Every visible text, by key, read as `ns.L.KEY`. English is complete; German overrides it |
 | `Core/Core.lua` | The shared namespace `ns`. Its header lists every field files share |
 | `Core/Kit.lua` | `ns.Kit`: value checks, error reporting (Call, Report), timers, Coalesce, Debounce, AfterCombat, option helpers, item tooltip lines |

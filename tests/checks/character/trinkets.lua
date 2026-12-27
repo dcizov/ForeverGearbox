@@ -704,6 +704,90 @@ do
   end
   C_Item.GetItemCooldown = cooldown
 end
+
+-- Keys: Bindings.xml names the buttons the module makes, and each has a name on the Keybindings page.
+do
+  local file = assert(io.open(HOME .. "Bindings.xml")); local xml = file:read("*a"); file:close()
+  local listed = 0
+  for name, category in xml:gmatch('<Binding name="([^"]+)"[^>]-category="([^"]+)"') do
+    listed = listed + 1
+    local button = _G[name:match("^CLICK (.+):LeftButton$")]
+    check(button and type(_G["BINDING_NAME_" .. name]) == "string" and _G[category] == "ForeverGearbox",
+      "trinkets: the key " .. name .. " has a button and a name")
+  end
+  local k13, k14 = Trinkets.KeyButtons[13], Trinkets.KeyButtons[14]
+  enable(tr)
+  check(listed == 2 and k13:GetAttribute("type1") == "item" and k13:GetAttribute("item") == "13" and k14:GetAttribute("item") == "14",
+    "trinkets: the two keys use the two slots")
+  check(k13:GetAttribute("useOnKeyDown") == nil and not k13._shown, "trinkets: on press or release as the player has it set, from a hidden button")
+  local hot = tr.Buttons[13].HotKey
+  fire("UPDATE_BINDINGS")
+  check(not hot._shown, "trinkets: no key set, none shown")
+  BINDINGS["CLICK ForeverGearboxTrinketKey1:LeftButton"] = "SHIFT-F"; fire("UPDATE_BINDINGS")
+  check(hot._shown and hot._text == "s-F" and not tr.Buttons[14].HotKey._shown, "trinkets: a slot's key shows on its button")
+  BINDINGS = {}; fire("UPDATE_BINDINGS")
+  check(not hot._shown, "trinkets: and goes when it is cleared")
+  disable(tr)
+  check(k13:GetAttribute("type1") == nil and k14:GetAttribute("type1") == nil, "trinkets: turned off, the keys do nothing")
+  COMBAT = true; enable(tr)
+  check(k13:GetAttribute("type1") == nil, "trinkets: nothing secure changes in combat")
+  COMBAT = false; gameEvent("PLAYER_REGEN_ENABLED")
+  check(k13:GetAttribute("type1") == "item", "trinkets: the keys work once it is over")
+end
+
+-- The ready alert: only for a trinket that was used, once it is ready in its slot.
+do
+  local cooldown, cool = C_Item.GetItemCooldown, {} -- item ID -> { start, duration }
+  C_Item.GetItemCooldown = function(id)
+    local c = cool[id]
+    if c and c[1] + c[2] > now then return c[1], c[2], true end
+    return 0, 0, true
+  end
+  local button, pulses = tr.Buttons[13], 0
+  button.SpellHighlightAnim.Play = function() pulses = pulses + 1 end
+  local glow = button.SpellHighlightTexture
+  local function setup()
+    disable(tr); wipe(tr.db.saved); MOUNTED = false; COMBAT = false; PAURAS = {}
+    tr.db.rotation, tr.db.list13, tr.db.list14, tr.db.ready, tr.db.readySound = false, {}, {}, true, false
+    WORN[13], WORN[14], TBAG, cool, pulses, SOUNDS = 1001, 1005, { 1002, 1003 }, {}, 0, {}
+    enable(tr); runUntil(now + 1)
+  end
+  local function use(id, seconds) cool[id] = { now, seconds }; fire("BAG_UPDATE_COOLDOWN"); runUntil(now + 1) end
+
+  setup(); use(1001, 120); runUntil(now + 110)
+  check(pulses == 0 and not glow._shown, "trinkets: no alert while it cools down")
+  COMBAT = true; runUntil(now + 10)
+  check(pulses == 1 and glow._shown and #SOUNDS == 0, "trinkets: a used trinket ready again pulses once, in combat too, without a sound")
+  runUntil(now + 3); COMBAT = false
+  check(not glow._shown, "trinkets: the pulse ends by itself")
+  runUntil(now + 60); fire("BAG_UPDATE_COOLDOWN"); runUntil(now + 1)
+  check(pulses == 1, "trinkets: and does not come again")
+
+  setup(); tr.db.readySound = true; use(1001, 120); runUntil(now + 125)
+  check(pulses == 1 and #SOUNDS == 1 and SOUNDS[1] == SOUNDKIT.MAP_PING, "trinkets: with the sound on, one ping")
+
+  setup()
+  C_Item.EquipItemByName(1002, 13); use(1002, 30); runUntil(now + 40)
+  check(pulses == 0, "trinkets: the 30 s after putting one on are no alert")
+
+  -- Used, swapped out, and back on for its last seconds: the 30 s equip cooldown is waited out.
+  setup(); use(1001, 120); C_Item.EquipItemByName(1003, 13); fire("PLAYER_EQUIPMENT_CHANGED"); runUntil(now + 95)
+  C_Item.EquipItemByName(1001, 13); use(1001, 30); runUntil(now + 26)
+  check(pulses == 0, "trinkets: a used one back on is not ready before its equip cooldown ends")
+  runUntil(now + 5)
+  check(pulses == 1, "trinkets: and alerts then")
+
+  setup(); use(1001, 120); C_Item.EquipItemByName(1003, 13); fire("PLAYER_EQUIPMENT_CHANGED"); runUntil(now + 200)
+  C_Item.EquipItemByName(1001, 13); use(1001, 30); runUntil(now + 40)
+  check(pulses == 0, "trinkets: one that got ready in the bags does not alert when put on")
+
+  setup(); use(1001, 120); ns.SetOption(tr, "ready", false); runUntil(now + 130)
+  check(pulses == 0, "trinkets: no alert with the option off")
+  setup(); use(1001, 120); runUntil(now + 120); disable(tr)
+  check(not glow._shown, "trinkets: turning the module off ends the pulse")
+  C_Item.GetItemCooldown = cooldown
+  tr.db.rotation, tr.db.readySound = true, false
+end
 disable(tr)
 
 GetInventoryItemID, C_Container.GetContainerNumSlots, C_Container.GetContainerItemID = oldWorn, oldSlots, oldID

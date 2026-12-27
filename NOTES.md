@@ -19,10 +19,26 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 | R10 | Stockpile buys exactly what is missing at merchants within a spending limit; Ammo Count refills through it                                                           | Modules/Items/Stockpile\*.lua, AmmoCount.lua                       |
 | R11 | Instant Loot takes only what fits and leaves group-roll items; Loot Feed shows loot, money, currency, reputation, experience and skill-ups with a session history    | Modules/Items/FastLoot.lua, Modules/Items/LootFeed\*.lua           |
 | R12 | Our frames are placed in Edit Mode; positions saved in our own data                                                                                                  | Core/Mover.lua                                                     |
-| R13 | Trinkets: use from a bar, swap from a menu (queued while the game refuses), a per-slot priority rotation out of combat                                               | Modules/Character/Trinkets.lua                                     |
+| R13 | Trinkets: use from a bar, swap from a menu (queued while the game refuses), a per-slot priority rotation out of combat, a key per slot, an alert when a used one is ready | Modules/Character/Trinkets.lua                                     |
 | R14 | Best Spell Rank: a newly learned higher rank replaces lower ranks on the action bars, out of combat; ranks kept on purpose stay                                      | Modules/Character/SpellRanks.lua                                   |
 
 ## Change log
+
+### 2026-12-27: Trinkets: a key per slot, and an alert when a used trinket is ready
+- Keys: `Bindings.xml` (new; the client loads it by itself, a restart is needed once) lists "Use Trinket 1"
+  and "Use Trinket 2" in a ForeverGearbox section of the game's Keybindings. Each clicks a hidden secure
+  button of its own, not the bar's: the bar's buttons act on the mouse's release only, while a key follows
+  the player's "cast on key down" setting (SecureActionButton_OnClick decides). The key shows on the
+  bar's button as on the action bars. With the module off the keys do nothing (after combat).
+- Ready Alert (`ready`, on by default) and its sound (`readySound`, off; MAP_PING): the button pulses three
+  times with the action button template's own highlight when a trinket that was used is ready again in its
+  slot. Used = seen worn with a cooldown over 30 s, so the 30 s of putting one on never count. One that
+  got ready in the bags gives no alert; one put back on for its last 30 s does. A shared cooldown over 30 s
+  would count as a use of the other trinket too.
+- Overlap: the game's Cooldown Manager can alert for worn trinkets too, but only for those the player
+  adds there, on its own icons.
+- Not verified in game: the section and names on the Keybindings page, a key press in combat, how the
+  pulse looks, whether the ping is heard well.
 
 ### 2026-12-26: DoT Kill Prediction's stripes solid, with an outline
 

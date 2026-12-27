@@ -892,7 +892,7 @@ L.STOCKPILE_ROUTE_BUY_ALL_TIP = "Alles, was Berufe leveln von diesem Händler br
 
 -- Trinkets
 L.TRINKETS_TITLE = "Schmuckstücke"
-L.TRINKETS_DESC = "Eure zwei Schmuckstücke auf einer kleinen Leiste: Klicken benutzt eines, Rechtsklick tauscht es. Eine Rotation legt auf Wunsch ein bereites an, während Eures abklingt."
+L.TRINKETS_DESC = "Eure zwei Schmuckstücke auf einer kleinen Leiste: Klicken benutzt eines, Rechtsklick tauscht es. Eine Rotation legt auf Wunsch ein bereites an, während Eures abklingt. Ihre Tasten legt Ihr in der Tastaturbelegung des Spiels unter ForeverGearbox fest."
 L.TRINKETS_ROTATION = "Rotation"
 L.TRINKETS_ROTATION_DESC = "Wurde ein getragenes Schmuckstück benutzt und ist seine Wirkung vorbei, das nächste bereite der Liste anlegen. Alt-Klick im Menü setzt Schmuckstücke auf die Liste, das beste zuerst. Ein selbst angelegtes bleibt, bis Ihr es benutzt oder ein anderes bereit wird."
 L.TRINKETS_PRIORITY = "Zu höherem Vorrang zurückwechseln"
@@ -921,6 +921,11 @@ L.TRINKETS_ASKS = "Vor dem Anlegen würde das Spiel nachfragen, daher wird es nu
 L.TRINKETS_HOVER = "Menü beim Darüberfahren öffnen"
 L.TRINKETS_HOVER_DESC = "Das Menü der Schmuckstücke öffnen, sobald die Maus über einem Platz ist, nicht nur per Rechtsklick."
 L.TRINKETS_CHAT_DESC = "Im Chat melden, wenn ein Schmuckstück vorgemerkt, von der Rotation getauscht oder auf eine Liste gesetzt wird."
+L.TRINKETS_KEY = "Schmuckstück %d benutzen"
+L.TRINKETS_READY = "Bereit-Hinweis"
+L.TRINKETS_READY_DESC = "Die Taste eines Platzes pulsieren lassen, wenn ein benutztes Schmuckstück wieder bereit ist. Bloßes Anlegen zählt nicht."
+L.TRINKETS_READY_SOUND = "Ton abspielen"
+L.TRINKETS_READY_SOUND_DESC = "Zum Hinweis einen leisen Ton abspielen. Beim Einschalten hört Ihr ihn zur Probe."
 L.TRINKETS_CLEAR = "Rotationslisten"
 L.TRINKETS_CLEAR_BUTTON = "Leeren"
 L.TRINKETS_CLEAR_DESC = "Die Rotationslisten beider Plätze für diesen Charakter leeren."

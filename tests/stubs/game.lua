@@ -261,7 +261,8 @@ FRAMES = {}
 function GetPhysicalScreenSize() return 2560, 1440 end
 function CreateFrame(kind, name, parent, template) local f = mock(name); f._parent = parent; FRAMES[#FRAMES+1] = f; if template == "ButtonFrameTemplate" then f.Inset = mock() end
   f._template = template
-  if type(template) == "string" and template:find("ActionButtonTemplate") then f.icon, f.cooldown, f.Count = mock(), mock(), mock() end
+  if type(template) == "string" and template:find("ActionButtonTemplate") then f.icon, f.cooldown, f.Count = mock(), mock(), mock()
+    f.HotKey, f.SpellHighlightTexture, f.SpellHighlightAnim = mock(), mock(), mock(); f.SpellHighlightTexture._shown = false end
   if template == "LargeSideTabButtonTemplate" then -- Forever's side tab: its icon, checked look, click handler
     f.Icon = mock(); f.SetChecked = function(s, v) s._checked = v end
     f.SetCustomOnMouseUpHandler = function(s, fn) s._mouseUp = fn end
@@ -439,6 +440,10 @@ function UnitXP() return XPNOW.xp end
 function UnitXPMax() return XPNOW.max end
 function UnitLevel() return XPNOW.level end
 function PlaySound(id) SOUNDS[#SOUNDS+1] = id end
+BINDINGS = {} -- "CLICK Name:LeftButton" -> key
+function GetBindingKey(action) return BINDINGS[action] end
+function GetBindingText(key, short) return short and key:gsub("SHIFT%-", "s-") or key end
+function IsBindingForGamePad(key) return key:find("^PAD") ~= nil end
 LOOT_ITEM_SELF = "You receive loot: %s."
 LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."
 LOOT_ITEM_PUSHED_SELF = "You receive item: %s."
@@ -731,7 +736,7 @@ function GetPlayerInfoByGUID(guid) local l = PLAYERINFO[guid]; if l then return 
 function IsInRaid() return false end
 function GetNumSubgroupMembers() return 0 end
 function GetNumGroupMembers() return 0 end
-SOUNDKIT = { ALARM_CLOCK_WARNING_3 = 12889, RAID_WARNING = 8959, IG_CHARACTER_INFO_OPEN = 839, IG_CHARACTER_INFO_CLOSE = 840, TELL_MESSAGE = 3081, GM_CHAT_WARNING = 15273, READY_CHECK = 8960 }
+SOUNDKIT = { ALARM_CLOCK_WARNING_3 = 12889, RAID_WARNING = 8959, IG_CHARACTER_INFO_OPEN = 839, IG_CHARACTER_INFO_CLOSE = 840, TELL_MESSAGE = 3081, GM_CHAT_WARNING = 15273, READY_CHECK = 8960, MAP_PING = 3175 }
 DRUNK_MESSAGE_SELF1 = "You feel sober again."
 DRUNK_MESSAGE_OTHER1 = "%s seems to be sobering up."
 DUEL_WINNER_KNOCKOUT = "%1$s has defeated %2$s in a duel"

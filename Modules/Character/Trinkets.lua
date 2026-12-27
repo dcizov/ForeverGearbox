@@ -53,6 +53,15 @@
 -- on the cursor, or under the Night Watchman's Torch buff: changing gear puts the torch out. The
 -- player's own picks still go on then.
 --
+-- Keys: Bindings.xml lists one per slot in the game's Keybindings. Each clicks a hidden secure button of
+-- its own, which uses the slot on the press or the release as the player's action bars do (the bar's buttons
+-- act on the mouse's release only). The key shows on the bar's button. Off, those buttons do nothing.
+--
+-- Ready alert (option `ready`, with `readySound`): the bar's button pulses when a trinket that was used is
+-- ready again in its slot. Used = seen worn with a cooldown longer than the 30 s one equipping starts, so
+-- merely putting one on is no alert. One the rotation puts back for its last 30 s still counts; one that got
+-- ready in the bags does not. The game's Cooldown Manager can alert for worn trinkets too, on its own icons.
+--
 -- The bar is placed in Edit Mode (Kit.EditMode moves a plain anchor; the secure bar follows out of
 -- combat). Secure buttons: made, shown, hidden and moved only out of combat. The menu is plain
 -- buttons, so it opens in combat too.
@@ -62,8 +71,9 @@
 -- PLAYER_REGEN_DISABLED, PLAYER_MOUNT_DISPLAY_CHANGED, ZONE_CHANGED_NEW_AREA, PLAYER_ENTERING_WORLD, PLAYER_ALIVE,
 -- PLAYER_UNGHOST, coalesced to 0.2 s; EQUIP_BIND_CONFIRM and its TRADEABLE and REFUNDABLE kin; a timer for when the next trinket gets ready, and a look again
 -- after 1 s while something out of combat is in the way; GLOBAL_MOUSE_DOWN and Escape
--- (CloseSpecialWindows, hooked) close the menu.
--- Settings: rotation, priorityMode, rotationDelay, useDelay, hover, mount, mountPvP, dawn, dawnSlot, chat,
+-- (CloseSpecialWindows, hooked) close the menu; UPDATE_BINDINGS for the keys shown on the bar.
+-- Settings: rotation, priorityMode, rotationDelay, useDelay, hover, mount, mountPvP, dawn, dawnSlot, ready,
+-- readySound, chat,
 -- x, y, scale; per character: list13, list14, priorities13, priorities14, mount13, mount14, saved.
 local _, ns = ...
 local L = ns.L
@@ -81,6 +91,8 @@ local module = ns.Register("GearboxTrinkets", L.TRINKETS_DESC, {
     mountPvP = true,
     dawn = "dungeons", -- "off", "dungeons" or "plaguelands" (the dungeons and both Plaguelands)
     dawnSlot = 14,
+    ready = true,
+    readySound = false,
     chat = true,
     list13 = {}, -- item IDs, in priority order (per character)
     list14 = {},
@@ -116,6 +128,9 @@ module.options = {
         { 13, L.TRINKETS_SLOT:format(1) }, { 14, L.TRINKETS_SLOT:format(2) },
     }, shown = function(db) return db.dawn ~= "off" end },
     { key = "hover", name = L.TRINKETS_HOVER, description = L.TRINKETS_HOVER_DESC, editMode = true },
+    { key = "ready", name = L.TRINKETS_READY, description = L.TRINKETS_READY_DESC, added = "0.5.0" },
+        { key = "readySound", name = L.TRINKETS_READY_SOUND, description = L.TRINKETS_READY_SOUND_DESC, added = "0.5.0",
+            requires = "ready" },
     Kit.Options.Chat(L.TRINKETS_CHAT_DESC),
 }
 
@@ -144,6 +159,14 @@ local PLAGUELANDS = { [1422] = true, [1423] = true } -- Western, Eastern (uiMapI
 local TORCH_AURA = 1309410
 
 local bar, buttons = nil, {} -- slot -> secure button
+local keyButtons = {} -- slot -> the hidden secure button its key clicks
+local KEY_BUTTON = { [13] = "ForeverGearboxTrinketKey1", [14] = "ForeverGearboxTrinketKey2" } -- as in Bindings.xml
+
+-- What the game's Keybindings page calls the section and the two keys: it reads these globals.
+_G.BINDING_HEADER_FOREVERGEARBOX = "ForeverGearbox"
+for i, slot in ipairs(SLOTS) do
+    _G["BINDING_NAME_CLICK " .. KEY_BUTTON[slot] .. ":LeftButton"] = L.TRINKETS_KEY:format(i)
+end
 local menu, entries = nil, {}
 local queued = {} -- slot -> item ID chosen while it couldn't go on yet
 
@@ -804,8 +827,69 @@ local function rotate()
     if nextCheck then checkAgain(math.max(1, nextCheck + 0.1)) end
 end
 
+-- The ready alert ---------------------------------------------------------------------------------
+
+local PULSE_FOR = 2.1 -- seconds: three of the template's 0.7 s pulses
+local used = {} -- item ID -> { ends = when its cooldown is over, worn = it was worn before that }
+local readyCheck = Kit.Timer(module) -- when the next used trinket is due
+local pulseEnd = { [13] = Kit.Timer(module), [14] = Kit.Timer(module) }
+
+local function stopPulse(slot)
+    pulseEnd[slot]:Cancel()
+    local button = buttons[slot]
+    if not button then return end
+    button.SpellHighlightAnim:Stop()
+    button.SpellHighlightTexture:Hide()
+end
+
+local function alertReady(slot)
+    local button = buttons[slot]
+    if not button then return end
+    button.SpellHighlightTexture:Show()
+    button.SpellHighlightAnim:Play()
+    pulseEnd[slot]:Start(PULSE_FOR, function() stopPulse(slot) end)
+    if module.db.readySound then PlaySound(SOUNDKIT.MAP_PING) end
+end
+
+-- Notes the worn trinkets that were used, and alerts for each that is ready again. Works in combat.
+local function watchReady()
+    if not module.db.ready then return end
+    local now, nextLook = GetTime(), nil
+    local seen = {}
+    for _, slot in ipairs(SLOTS) do
+        local id = worn(slot)
+        if id then
+            seen[id] = true
+            local start, left = possibleUse(id), remaining(id)
+            if start and left and hasUse(id) then
+                used[id] = used[id] or {}
+                used[id].ends = now + left
+            end
+            local use = used[id]
+            if use then
+                if now < use.ends then use.worn = true end
+                if not use.worn then
+                    used[id] = nil -- it got ready in the bags
+                elseif left == 0 and now >= use.ends then
+                    used[id] = nil
+                    alertReady(slot)
+                else
+                    -- Its cooldown, or the 30 s one of putting it back on; unreadable: again in a second.
+                    local wait = left and math.max(left, use.ends - now) or 1
+                    nextLook = math.min(nextLook or wait, wait)
+                end
+            end
+        end
+    end
+    for id, use in pairs(used) do
+        if not seen[id] then use.worn = nil end
+    end
+    if nextLook then readyCheck:Start(nextLook + 0.05, watchReady) else readyCheck:Cancel() end
+end
+
 tick = function()
     rotate()
+    watchReady()
     refresh()
 end
 
@@ -894,6 +978,43 @@ local function setCooldown(cooldown, id)
         cooldown:SetCooldown(start, duration)
     else
         cooldown:Clear()
+    end
+end
+
+-- The keys of both slots, on the bar's buttons, sized and placed as ActionButton.lua's UpdateHotkeys does.
+local function drawKeys()
+    for _, slot in ipairs(SLOTS) do
+        local button = buttons[slot]
+        if button then
+            local key = GetBindingKey("CLICK " .. KEY_BUTTON[slot] .. ":LeftButton")
+            local hotkey = button.HotKey
+            hotkey:SetText(key and GetBindingText(key, 1) or "")
+            hotkey:ClearAllPoints()
+            if key and IsBindingForGamePad(key) then
+                hotkey:SetSize(SIZE, 16)
+                hotkey:SetPoint("TOPRIGHT", button, "TOPRIGHT", 0, 0)
+            else
+                hotkey:SetSize(SIZE - 8, 10)
+                hotkey:SetPoint("TOPRIGHT", button, "TOPRIGHT", -4, -5)
+            end
+            hotkey:SetShown(key ~= nil)
+        end
+    end
+end
+
+-- Makes the buttons the keys click, or turns them off. Out of combat only.
+local function setKeyButtons(on)
+    for _, slot in ipairs(SLOTS) do
+        local button = keyButtons[slot]
+        if on and not button then
+            button = CreateFrame("Button", KEY_BUTTON[slot], UIParent, "SecureActionButtonTemplate")
+            button:Hide()
+            -- Both: the template acts on the one the player's ActionButtonUseKeyDown setting asks for.
+            button:RegisterForClicks("AnyDown", "AnyUp")
+            button:SetAttribute("item", tostring(slot))
+            keyButtons[slot] = button
+        end
+        if button then button:SetAttribute("type1", on and "item" or nil) end
     end
 end
 
@@ -1167,6 +1288,7 @@ ns.Test.Trinkets = {
     AsWorn = function() wipe(picked); wipe(lastWorn) end,
     OpenMenu = function(slot) if buttons[slot] then openMenu(buttons[slot], true) end end,
     Entries = entries,
+    KeyButtons = keyButtons,
 }
 module.Buttons = buttons
 
@@ -1175,6 +1297,8 @@ module.OnEnable = function(self)
     Kit.AfterCombat(function()
         if not module.enabled then return end
         if not bar then createBar() end
+        setKeyButtons(true)
+        drawKeys()
         place()
         bar:Show()
         Kit.EditMode.Register(module, anchor, L.TRINKETS_TITLE, place, onEditMode)
@@ -1192,6 +1316,7 @@ module.OnEnable = function(self)
     for _, event in ipairs({ "EQUIP_BIND_CONFIRM", "EQUIP_BIND_TRADEABLE_CONFIRM", "EQUIP_BIND_REFUNDABLE_CONFIRM" }) do
         if Kit.HasEvent(event) then self:On(event, onQuestion) end
     end
+    self:On("UPDATE_BINDINGS", drawKeys)
     self:On("PLAYER_REGEN_DISABLED", function()
         combatEndedAt = nil
         delayCheck:Cancel()
@@ -1230,16 +1355,25 @@ module.OnDisable = function()
     wipe(asked)
     wipe(returning)
     wipe(missingSince)
+    wipe(used)
+    for _, slot in ipairs(SLOTS) do stopPulse(slot) end
     recheckAt = nil
     combatEndedAt = nil
     closeMenu()
     Kit.AfterCombat(function()
-        if bar and not module.enabled then bar:Hide() end
+        if module.enabled then return end
+        if bar then bar:Hide() end
+        setKeyButtons(false)
     end)
 end
 
 module.OnOptionChanged = function(_, key)
     if key == "hover" then closeMenu() end
+    if key == "ready" then
+        wipe(used)
+        for _, slot in ipairs(SLOTS) do stopPulse(slot) end
+    end
+    if key == "readySound" and module.db.readySound then PlaySound(SOUNDKIT.MAP_PING) end
     if key == "rotation" or key == "priorityMode" then wipe(picked) end
-    if key ~= "hover" and key ~= "chat" then tickSoon() end
+    if key ~= "hover" and key ~= "chat" and key ~= "readySound" then tickSoon() end
 end

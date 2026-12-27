@@ -159,6 +159,9 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   With a rotation list, put on a listed trinket that is not the best ready one: it stays (the slot's tooltip
   says it is your pick) until you use it or a better one gets ready. A trinket the rotation puts on stays on.
   Holding the Night Watchman's Torch: nothing swaps by itself. The bar has no box behind it.
+  Keys (after a full restart): Options > Keybindings has a ForeverGearbox section with Use Trinket 1 and 2; a set key
+  shows on the bar's button and uses that trinket, also in combat, once per press, with "cast on key down" on and off.
+  Use a trinket and keep it on: its button pulses when it is ready again (with Play a Sound on, one ping). Putting one on: no pulse.
 - [ ] **C18 Best Spell Rank.** Turn it on, then learn a new rank at a trainer: the buttons with the
   old rank get the new one and chat says so. Put the old rank back on a bar, `/reload`: it stays.
 
