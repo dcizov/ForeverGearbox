@@ -329,8 +329,18 @@ module.OnEnable = function(self)
         refreshSoon()
     end)
     if Needs.HasPet() then
-        self:OnUnit("UNIT_PET", { "player" }, refreshSoon)
-        self:OnUnit("UNIT_HEALTH", { "pet" }, Needs.OnPetHealth)
+        self:OnUnit("UNIT_PET", { "player" }, function()
+            Needs.OnPet()
+            refreshSoon()
+        end)
+        local function onPet()
+            if Needs.OnPet() then refreshSoon() end
+        end
+        self:OnUnit("UNIT_HEALTH", { "pet" }, onPet)
+        self:OnUnit("UNIT_FLAGS", { "pet" }, onPet)
+        self:On("UI_ERROR_MESSAGE", function(...)
+            if Needs.OnPetError(...) then refreshSoon() end
+        end)
     end
     if Needs.GivesGroupBuffs() then
         -- Group members' auras, while their buffs are looked at.
@@ -340,7 +350,11 @@ module.OnEnable = function(self)
     end
     self:On("BAG_UPDATE_DELAYED", Needs.ForgetFood)
     self:On("PLAYER_LEVEL_UP", Needs.ForgetFood)
-    for _, event in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED",
+    -- A taxi takes control from the player and gives it back on landing.
+    self:OnUnit("UNIT_ENTERED_VEHICLE", { "player" }, refreshSoon)
+    self:OnUnit("UNIT_EXITED_VEHICLE", { "player" }, refreshSoon)
+    for _, event in ipairs({ "PLAYER_DEAD", "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED",
+        "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED",
         "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE", "SPELLS_CHANGED",
         "PLAYER_MOUNT_DISPLAY_CHANGED", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_TARGET_CHANGED",
         "PLAYER_UPDATE_RESTING" }) do

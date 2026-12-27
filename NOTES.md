@@ -40,6 +40,22 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 - Not verified in game: the section and names on the Keybindings page, a key press in combat, how the
   pulse looks, whether the ping is heard well.
 
+### 2026-12-27: Buff Reminder: a dead pet gets Revive Pet, and other wrong reminders
+
+- Seen in game: Call Pet was offered for a dead pet; the click did nothing. A death was known only if UnitIsDead
+  said so while the body was there, and a /reload forgot it.
+- The death is saved per character (`petDead`), and looked at on UNIT_PET, UNIT_HEALTH and UNIT_FLAGS at once,
+  also in combat. A pet dying out of combat shows right away. An unreadable answer no longer counts as alive.
+- Died unseen: the game's refusal corrects the button (UI_ERROR_MESSAGE; GlobalStrings of build 1.60.1.71542):
+  PETTAME_DEAD -> Revive Pet, PETTAME_NOTDEAD -> Call Pet, PETTAME_NOPETAVAILABLE -> nothing until a pet is seen.
+- Warlock: demons other than the Imp cost a Soul Shard (SpellReagents), so without one the Imp is offered; nothing
+  while a Demonic Sacrifice buff is on; Incubus (713) is remembered as a last demon.
+- Auras that fail to read no longer count as missing, yours or a group member's.
+- Reminders go at taxi takeoff, on entering a vehicle and on death, and come back after.
+- Seen in game: the sleeping bag's icon said 2m with 47 s left on Well-Rested. Once an icon showed, nothing looked
+  again as its minutes ran down (weapon and class buffs too). Now it is redrawn when the number changes.
+- Not verified in game: that Call Pet's refusal arrives with that text, and the rest above.
+
 ### 2026-12-26: DoT Kill Prediction's stripes solid, with an outline
 
 - Asked for: easier to spot. Stripes are solid white now, and a thin white outline goes round the part, thicker

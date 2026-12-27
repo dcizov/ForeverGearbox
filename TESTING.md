@@ -130,8 +130,10 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   Per class: Mage Intellect and armor, Priest Fortitude/Inner Fire, Druid Mark/Clarity, Warlock
   armor, Shaman Lightning Shield, Paladin Blessing, Hunter Trueshot: missing, and again under 3 min
   with "3m" and a clock sweep; a click casts the best rank. Hunter: pet dismissed shows Call Pet;
-  pet dead shows "Revive" (Revive Pet), also once the body is gone. Warlock: no demon shows the
-  last one summoned. Priest/Mage/Druid in a party: a member without your buff, in range, gets an
+  pet dead shows "Revive" (Revive Pet), also once the body is gone and after a
+  /reload; if Call Pet is ever refused because it's dead, the button turns into Revive Pet. Warlock: no
+  demon shows the last one summoned, the Imp without a Soul Shard, nothing after Demonic Sacrifice.
+  Taxi: no reminders in flight. Priest/Mage/Druid in a party: a member without your buff, in range, gets an
   icon ("2" when two lack it) that casts on them; out of range or dead ones don't count. A ready
   check shows everything missing, pulsing, also Dungeons-only and right-clicked ones; gone when
   it ends.

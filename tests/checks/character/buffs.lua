@@ -199,6 +199,59 @@ do
     "pet: seen dead, then gone: Revive Pet")
   pet = true; look(); pet = false; look(); rows = brRows()
   check(#rows == 1 and rows[1]._attr.spell == "Call Pet", "pet: once back alive, Call Pet again")
+  -- Died out of combat with nothing else going on: the health event alone brings the row.
+  pet = true; look(); dead = true; fire("UNIT_HEALTH", "pet"); soon(); rows = brRows()
+  check(#rows == 1 and rows[1]._attr.spell == "Revive Pet", "pet: dying out of combat shows Revive Pet at once")
+  -- Seen dead on its event in combat, the body gone before the fight ends.
+  dead = false; look(); check(br.db.petDead == false, "pet: alive again")
+  local lockdown = InCombatLockdown
+  InCombatLockdown = function() return true end
+  dead = true; fire("UNIT_FLAGS", "pet"); pet, dead = false, false; fire("UNIT_PET", "player"); soon()
+  InCombatLockdown = lockdown; look(); rows = brRows()
+  check(#rows == 1 and rows[1]._attr.spell == "Revive Pet", "pet: died in combat, body gone: Revive Pet")
+  check(ForeverGearboxCharDB.modules.ExtrasBuffReminder.petDead == true, "pet: its death is saved per character, for a /reload")
+  -- An answer that can't be read changes nothing.
+  local isDead = UnitIsDead
+  pet = true; UnitIsDead = function() error("hidden") end; look()
+  check(#brRows() == 0 and br.db.petDead == true, "pet: can't tell whether it's dead: no reminder, and nothing forgotten")
+  UnitIsDead = isDead; pet, dead = false, false
+  -- Died unseen: Call Pet is refused, and the game's words say what to offer.
+  PETTAME_DEAD, PETTAME_NOTDEAD = "Your pet is dead. Use Revive Pet", "Your pet is not dead"
+  PETTAME_NOPETAVAILABLE = "You do not have a pet to summon"
+  br.db.petDead = false; look(); rows = brRows()
+  check(rows[1]._attr.spell == "Call Pet", "pet: not known dead: Call Pet")
+  fire("UI_ERROR_MESSAGE", 1, "Not enough mana"); soon()
+  check(brRows()[1]._attr.spell == "Call Pet", "pet: another error changes nothing")
+  fire("UI_ERROR_MESSAGE", 1, PETTAME_DEAD); soon(); rows = brRows()
+  check(#rows == 1 and rows[1]._attr.spell == "Revive Pet", "pet: Call Pet refused, it is dead: Revive Pet")
+  fire("UI_ERROR_MESSAGE", 1, PETTAME_NOTDEAD); soon()
+  check(brRows()[1]._attr.spell == "Call Pet", "pet: Revive Pet refused, it isn't dead: Call Pet")
+  fire("UI_ERROR_MESSAGE", 1, PETTAME_NOPETAVAILABLE); soon()
+  check(#brRows() == 0, "pet: none to call: no reminder")
+  pet = true; look(); pet = false; look()
+  check(#brRows() == 1, "pet: one tamed since: Call Pet again")
+
+  -- A Warlock's demon: one the bags have a Soul Shard for, none after Demonic Sacrifice.
+  UnitClass = function(u) if u == nil or u == "player" then return "Warlock", "WARLOCK" end return saved.UnitClass(u) end
+  disable(br); enable(br); br.db.class = "never"
+  local lastDemon, playerAura, shards = br.db.lastDemon, C_UnitAuras.GetPlayerAuraBySpellID, BAGS[6265]
+  SPELLNAMES[688], SPELLNAMES[697] = "Summon Imp", "Summon Voidwalker"; KNOWN[688], KNOWN[697] = true, true
+  br.db.lastDemon = 697; BAGS[6265] = 1; look()
+  check(brRows()[1]._attr.spell == "Summon Voidwalker", "demon: the last one, with a Soul Shard")
+  BAGS[6265] = nil; look()
+  check(brRows()[1]._attr.spell == "Summon Imp", "demon: no Soul Shard: the Imp, which needs none")
+  C_UnitAuras.GetPlayerAuraBySpellID = function(id) if id == 18789 then return {} end end; look()
+  check(#brRows() == 0, "demon: sacrificed for its buff: no reminder")
+  C_UnitAuras.GetPlayerAuraBySpellID, br.db.lastDemon, BAGS[6265] = playerAura, lastDemon, shards
+  KNOWN[688], KNOWN[697] = nil, nil
+  UnitClass = saved.UnitClass; disable(br); enable(br); br.db.class = "always"
+
+  -- On a taxi nothing can be clicked: gone at takeoff, back on landing.
+  local taxi = UnitOnTaxi
+  look(); check(#brRows() == 1, "taxi: a reminder before takeoff")
+  UnitOnTaxi = function() return true end; fire("PLAYER_CONTROL_LOST"); soon()
+  check(#brRows() == 0, "taxi: gone at takeoff")
+  UnitOnTaxi = taxi; fire("PLAYER_CONTROL_GAINED"); soon(); check(#brRows() == 1, "taxi: back on landing")
   br.db.pet = "never"; look()
   UnitExists, UnitIsDead = saved.UnitExists, saved.UnitIsDead
 
@@ -223,6 +276,12 @@ do
   auras.party1[1] = { name = "Power Word: Fortitude", sourceUnit = "party2" }
   auras.party3[1] = { name = "Power Word: Fortitude", sourceUnit = "player" }
   look(); check(#brRows() == 0, "group buffs: everyone has it, nothing")
+  do -- a member whose auras can't be read isn't said to lack anything
+    local get = C_UnitAuras.GetAuraDataByIndex
+    C_UnitAuras.GetAuraDataByIndex = function(u, i) if auras[u] then error("no access") end return get(u, i) end
+    look(); check(#brRows() == 0, "group buffs: auras that can't be read: no reminder")
+    C_UnitAuras.GetAuraDataByIndex = get
+  end
   br.db.group = "never"; look(); check(#brRows() == 0, "group buffs: can be left out")
 
   -- A ready check: everything missing shows and pulses, dismissed and Dungeons-only ones too.
@@ -281,9 +340,18 @@ do
   check(keys() == "sleep" and rows[1].row.item == 211527 and rows[1].row.hint == ns.L.BUFFREM_SLEEP_HINT,
     "sleeping bag: no Well-Rested, the bag ready: a click unrolls it, the tooltip says to rest inside")
   local start = now
-  AURAS[2] = { name = "Well-Rested", sourceUnit = "player", expirationTime = now + 3600, duration = 7200 }; brRefresh(); rows = brRows()
-  check(keys() == "sleep" and rows[1].row.left == 3 and now >= start + 3600 - 3 * 60 - 1,
+  AURAS[2] = { name = "Well-Rested", sourceUnit = "player", expirationTime = now + 3600, duration = 7200 }
+  fire("UNIT_AURA", "player"); runUntil(start + 3600 - 3 * 60 - 1); local early = keys()
+  runUntil(start + 3600 - 3 * 60 + 1); rows = brRows()
+  check(early == "" and keys() == "sleep" and rows[1].row.left == 3,
     "sleeping bag: Well-Rested with an hour left is fine until Running Out before its end, then it shows with its minutes")
+  -- Its minutes count down by themselves: no event says that another one is over.
+  local ends, wrong = AURAS[2].expirationTime, nil
+  for _, left in ipairs({ 130, 119, 70, 59, 47 }) do
+    runUntil(ends - left); rows = brRows()
+    if rows[1].row.left ~= math.ceil(left / 60) then wrong = wrong or (left .. " s left shows " .. tostring(rows[1].row.left) .. "m") end
+  end
+  check(not wrong, "sleeping bag: its minutes keep counting down (" .. tostring(wrong) .. ")")
   bagCD = { GetTime() - 60, 3600, true }; brRefresh()
   check(keys() == "", "sleeping bag: not while the bag is cooling down")
   bagCD = { 0, 0, true }; INSTANCE = { true, "party", 36 }; br.db.food = "never"; brRefresh()

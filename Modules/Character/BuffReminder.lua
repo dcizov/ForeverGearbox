@@ -7,7 +7,8 @@
 --     Fortitude, Inner Fire and Divine Spirit, a Druid's Mark and Omen of Clarity, a Warlock's
 --     armor, a Shaman's Lightning Shield; missing, or (`timed` ones) under the "soon" minutes, with
 --     the time left as a clock sweep on the icon;
---   * a Hunter's or Warlock's pet: Call Pet, Revive Pet (once it was seen dead), a demon;
+--   * a Hunter's or Warlock's pet: Call Pet, Revive Pet (once it was seen dead, or the game said so
+--     when it was called), a demon;
 --   * buffs you can give your group (GROUP: Fortitude, Divine Spirit, Arcane Intellect, Mark of the
 --     Wild) on party members (raid: your subgroup) who lack them, alive and in range: one icon per
 --     buff, cast on the first of them, how many lack it in its corner;
@@ -40,7 +41,8 @@
 -- as ns.BuffReminder; BuffReminderButtons.lua draws the secure buttons, places them (Edit Mode) and
 -- turns the module on and off.
 -- Events: UNIT_AURA (player; group members while group buffs apply), UNIT_INVENTORY_CHANGED,
--- UNIT_SPELLCAST_SUCCEEDED (player), UNIT_PET, UNIT_HEALTH (pet), READY_CHECK(_FINISHED), combat start/end,
+-- UNIT_SPELLCAST_SUCCEEDED (player), UNIT_PET, UNIT_HEALTH and UNIT_FLAGS (pet), UI_ERROR_MESSAGE (what
+-- the game says of the pet), READY_CHECK(_FINISHED), combat start/end, death, taxi and vehicle,
 -- equipment/bag/zone/group/spell/mount/target/resting changes.
 local _, ns = ...
 local L = ns.L
@@ -72,7 +74,9 @@ local module = ns.Register("ExtrasBuffReminder", L.BUFFREM_DESC, {
     lastArmor = 0,
     lastBlessing = 0,
     lastDemon = 0,
+    petDead = false,    -- the pet is dead, as last known: nothing says so once its body is gone
 })
+module.perCharacter = { petDead = true }
 
 module.title = L.BUFFREM_TITLE
 module.category = "character"
@@ -212,7 +216,10 @@ local GROUP_EVERY = 5 -- seconds between looks while group buffs apply: range ch
 
 -- Pets: Call Pet and Revive Pet; a Warlock's demons (rank-1 IDs), Imp first.
 local CALL_PET, REVIVE_PET = 883, 982
-local DEMONS = { 688, 697, 712, 691 } -- Imp, Voidwalker, Succubus, Felhunter
+local IMP, SOUL_SHARD = 688, 6265
+local DEMONS = { IMP, 697, 712, 713, 691 } -- Imp, Voidwalker, Succubus, Incubus, Felhunter; all but the Imp cost a shard
+-- What Demonic Sacrifice leaves on the Warlock, who then does without a demon on purpose.
+local SACRIFICED = { 18789, 18790, 18791, 18792 }
 
 -- Hunter aspects by rank-1 ID. Cheetah and Pack daze when hit; Hawk and Monkey are the combat
 -- aspects suggested instead. ASPECTS also includes Beast and Wild for detecting "any aspect".
@@ -246,7 +253,7 @@ local SOON_EVERY = 15 -- minimum seconds between re-checks while a buff counts d
 local playerClass
 local dismissed = {}  -- row key -> GetTime() when the row may show again
 local aspectOn       -- player's own aspect (rank-1 ID) as last read out of combat, or nil
-local petDead = false -- the pet was seen dead and hasn't come back alive yet (Revive Pet, not Call Pet)
+local noPet = false  -- the game said there is no pet to call; until one is seen
 local readyUntil = 0  -- GetTime() a ready check ends by: everything shows meanwhile, pulsing
 
 local function spellName(id)
@@ -269,7 +276,8 @@ end
 -- A unit's helpful auras keyed by localized name: name -> { mine = cast by the player, expires =
 -- GetTime() it ends (0: never), duration }. A secret (unreadable) or missing sourceUnit counts as
 -- the player's own; unreadable times as lasting. Auras with unreadable names are skipped, so the
--- table is empty when auras cannot be read.
+-- table is empty when auras cannot be read. Second value: whether every aura could be read; when
+-- not, one that isn't in the table may still be on.
 -- Whether the client lets addons read auras right now. Where it doesn't (C_Secrets.ShouldAurasBeSecret),
 -- GetAuraDataByIndex raises an error from addon code ("RequiresUnitAuraAccess", FailureMode Error,
 -- UnitAuraDocumentation) and names this addon as the taint: logged 2026-12-17 from a refresh timer.
@@ -285,10 +293,13 @@ end
 local function buffs(unit)
     unit = unit or "player"
     local found = {}
-    if not aurasReadable() then return found end
+    if not aurasReadable() then return found, false end
+    local complete = true
     for i = 1, 255 do
         local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL")
-        if not ok or not aura then break end
+        if not ok then return found, false end
+        if not aura then break end
+        if not Kit.IsText(aura.name) then complete = false end
         if Kit.IsText(aura.name) then
             local source = aura.sourceUnit
             local mine = not Kit.IsReadable(source) or source == nil or source == "player"
@@ -305,7 +316,7 @@ local function buffs(unit)
             found[aura.name] = entry
         end
     end
-    return found
+    return found, complete
 end
 
 -- The aura in `have` that satisfies a buff: one of `spells` (yours only when `mine`), else one of
@@ -331,8 +342,10 @@ local function timeLeft(entry)
     if entry and entry.expires and entry.expires > 0 then return entry.expires - GetTime() end
 end
 
--- A row for something running out: its minutes left (at least 1) in the corner and the title.
+-- A row for something running out: its minutes left (at least 1) in the corner and the title, and
+-- the seconds until that number changes (`turns`; no event tells).
 local function withTimeLeft(row, seconds)
+    row.turns = seconds > 0 and seconds % 60 + 0.1 or nil
     row.left = math.max(1, math.ceil(seconds / 60))
     row.title = L.BUFFREM_LEFT:format(row.title, row.left)
     return row
@@ -541,36 +554,76 @@ end
 
 -- Pets ---------------------------------------------------------------------------------------------
 
+-- What the game says when a pet spell is refused (GlobalStrings) and what that tells about the pet.
+-- It is the only word on a pet that died unseen: before a /reload or login, or out of sight.
+local REFUSALS = {
+    PETTAME_DEAD = "dead", -- "Your pet is dead. Use Revive Pet"
+    ERR_PET_SPELL_DEAD = "dead",
+    SPELL_FAILED_CUSTOM_ERROR_63 = "dead",
+    PETTAME_NOTDEAD = "alive",
+    PETTAME_NOPETAVAILABLE = "none", -- "You do not have a pet to summon"
+}
+
+-- Whether a pet is out and alive. Also keeps what is known of it (petDead, noPet), which only a
+-- clear answer changes.
 local function petAlive()
     local ok, exists = pcall(UnitExists, "pet")
     if not (ok and Kit.IsReadable(exists) and exists) then return false end
+    noPet = false
     local okDead, dead = pcall(UnitIsDead, "pet")
-    if okDead and Kit.IsReadable(dead) and dead then
-        petDead = true
-        return false
-    end
-    petDead = false
-    return true
+    if not okDead or not Kit.IsReadable(dead) then return true end -- can't tell: no reminder
+    dead = dead and true or false
+    if module.db.petDead ~= dead then module.db.petDead = dead end
+    return not dead
 end
 
--- UNIT_HEALTH (pet): a pet that dies is remembered, so its row offers Revive Pet even once the body
--- is gone.
-local function onPetHealth()
-    local ok, dead = pcall(UnitIsDead, "pet")
-    if ok and Kit.IsReadable(dead) and dead then petDead = true end
+-- Pet events: looked at right away, also in combat, since the body may be gone by the next look.
+-- Whether the pet died or came back to life.
+local function onPet()
+    local before = module.db.petDead
+    petAlive()
+    return module.db.petDead ~= before
+end
+
+-- UI_ERROR_MESSAGE (errorType, message): whether it told something new about a Hunter's pet.
+local function onPetError(_, _, message)
+    if playerClass ~= "HUNTER" or not Kit.IsText(message, true) then return false end
+    for name, state in pairs(REFUSALS) do
+        if message == _G[name] then
+            local dead, none = state == "dead", state == "none"
+            if module.db.petDead == dead and noPet == none then return false end
+            module.db.petDead, noPet = dead, none
+            return true
+        end
+    end
+    return false
+end
+
+-- The demon to summon: the last one, else the first known; without a Soul Shard only the Imp.
+local function demon()
+    if (C_Item.GetItemCount(SOUL_SHARD) or 0) > 0 then return firstKnown(DEMONS, module.db.lastDemon) end
+    return firstKnown({ IMP })
+end
+
+local function sacrificed()
+    for _, id in ipairs(SACRIFICED) do
+        if hasAura(id) then return true end
+    end
+    return false
 end
 
 local function petRow(list)
     if petAlive() then return end
     local spell
-    if playerClass == "HUNTER" then
-        spell = petDead and IsPlayerSpell(REVIVE_PET) and REVIVE_PET or (not petDead and IsPlayerSpell(CALL_PET) and CALL_PET)
-    elseif playerClass == "WARLOCK" then
-        spell = firstKnown(DEMONS, module.db.lastDemon)
+    local revive = playerClass == "HUNTER" and module.db.petDead
+    if playerClass == "WARLOCK" then
+        spell = not sacrificed() and demon()
+    elseif not noPet then
+        spell = firstKnown({ revive and REVIVE_PET or CALL_PET })
     end
     if not spell then return end
     list[#list + 1] = { key = "pet", spell = spell, icon = C_Spell.GetSpellTexture(spell),
-        title = spellName(spell), label = playerClass == "HUNTER" and petDead and L.BUFFREM_REVIVE or L.BUFFREM_PET_SHORT,
+        title = spellName(spell), label = revive and L.BUFFREM_REVIVE or L.BUFFREM_PET_SHORT,
         text = spellName(spell) }
 end
 
@@ -615,16 +668,16 @@ local function groupRows(list)
     local units = groupUnits()
     if #units == 0 then return end
     local soon = module.db.soon * 60
-    local seen = {}
+    local seen, known = {}, {}
     for _, buff in ipairs(GROUP[playerClass] or {}) do
         local name = IsPlayerSpell(buff.spell) and spellName(buff.spell)
         if name then
             local first, count = nil, 0
             for _, unit in ipairs(units) do
-                seen[unit] = seen[unit] or buffs(unit)
+                if not seen[unit] then seen[unit], known[unit] = buffs(unit) end
                 local on = holding(seen[unit], { buff.spell }, buff.stronger, false)
                 local left = timeLeft(on)
-                if (not on or (left and left <= soon)) and canTake(unit, buff, name) then
+                if ((not on and known[unit]) or (left and left <= soon)) and canTake(unit, buff, name) then
                     count = count + 1
                     first = first or unit
                 end
@@ -705,9 +758,9 @@ local function wanted()
     local list = {}
     -- Auras hidden from addons: nothing can be told missing, so nothing is shown.
     if not aurasReadable() then return list, math.huge end
-    local have = buffs()
+    local have, complete = buffs()
     if playerClass == "HUNTER" then aspectOn = currentAspect(have) end -- for the warning, even mounted
-    if away() then return list, math.huge end
+    if away() or not complete then return list, math.huge end
     local nextLook = math.huge
     -- Buffs running down are looked at no more often than SOON_EVERY (their minutes change slowly);
     -- group range and a ready check's end keep their own, shorter times.
@@ -729,7 +782,10 @@ local function wanted()
     if ready then nextLook = math.min(nextLook, readyUntil - now + 0.1) end -- the pulse ends with it
     for _, row in ipairs(list) do
         local until_ = dismissed[row.key]
-        if ready or not until_ or until_ <= now then shown[#shown + 1] = row end
+        if ready or not until_ or until_ <= now then
+            shown[#shown + 1] = row
+            if row.turns then nextLook = math.min(nextLook, row.turns) end
+        end
     end
     return shown, nextLook
 end
@@ -780,7 +836,8 @@ Needs.Wanted = wanted
 Needs.HasPet = hasPet
 Needs.OnCast = onCast
 Needs.OnCombat = onCombat
-Needs.OnPetHealth = onPetHealth
+Needs.OnPet = onPet
+Needs.OnPetError = onPetError
 Needs.ForgetFood = forgetFood
 
 ---Reads the player's class and the spells to remember; once per enable.
