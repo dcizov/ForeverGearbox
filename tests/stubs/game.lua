@@ -474,6 +474,7 @@ function UnitOnTaxi() return ON_TAXI end
 function UnitInVehicle() return false end
 function IsMounted() return MOUNTED end
 function IsInGroup() return INGROUP end
+function GetPetActionInfo() end -- an empty pet bar
 AURAS = {}
 C_UnitAuras = { GetAuraDataByIndex = function(_, i) return AURAS[i] end, GetBuffDataByIndex = function() end }
 function GetNumTotemSlots() return 0 end

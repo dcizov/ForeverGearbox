@@ -9,6 +9,8 @@
 --     the time left as a clock sweep on the icon;
 --   * a Hunter's or Warlock's pet: Call Pet, Revive Pet (once it was seen dead, or the game said so
 --     when it was called), a demon;
+--   * a Hunter's pet with Growl on autocast in a dungeon group (it pulls mobs off the tank): a click
+--     turns it off; outside again, a reminder to turn it back on;
 --   * buffs you can give your group (GROUP: Fortitude, Divine Spirit, Arcane Intellect, Mark of the
 --     Wild) on party members (raid: your subgroup) who lack them, alive and in range: one icon per
 --     buff, cast on the first of them, how many lack it in its corner;
@@ -42,7 +44,7 @@
 -- turns the module on and off.
 -- Events: UNIT_AURA (player; group members while group buffs apply), UNIT_INVENTORY_CHANGED,
 -- UNIT_SPELLCAST_SUCCEEDED (player), UNIT_PET, UNIT_HEALTH and UNIT_FLAGS (pet), UI_ERROR_MESSAGE (what
--- the game says of the pet), READY_CHECK(_FINISHED), combat start/end, death, taxi and vehicle,
+-- the game says of the pet), PET_BAR_UPDATE (Growl's autocast), READY_CHECK(_FINISHED), combat start/end, death, taxi and vehicle,
 -- equipment/bag/zone/group/spell/mount/target/resting changes.
 local _, ns = ...
 local L = ns.L
@@ -59,6 +61,7 @@ local module = ns.Register("ExtrasBuffReminder", L.BUFFREM_DESC, {
     pet = "always",     -- a Hunter's or Warlock's missing or dead pet
     group = "group",    -- buffs you can give party members who lack them
     fury = false,       -- remind about Righteous Fury (tanking Paladins only)
+    growl = true,       -- Hunter: the pet's Growl on autocast in a dungeon group, and still off after it
     aspects = true,     -- Hunter: Cheetah/Pack before a pull, Pack in a dungeon, alert as a fight starts
     dismiss = 10,       -- minutes a right-click dismissal lasts
     x = 0,
@@ -75,8 +78,9 @@ local module = ns.Register("ExtrasBuffReminder", L.BUFFREM_DESC, {
     lastBlessing = 0,
     lastDemon = 0,
     petDead = false,    -- the pet is dead, as last known: nothing says so once its body is gone
+    growlBack = false,  -- Growl was on in a dungeon group: it belongs back on outside
 })
-module.perCharacter = { petDead = true }
+module.perCharacter = { petDead = true, growlBack = true }
 
 module.title = L.BUFFREM_TITLE
 module.category = "character"
@@ -117,6 +121,7 @@ module.options = {
     { key = "sleepingBag", name = L.BUFFREM_SLEEP, description = L.BUFFREM_SLEEP_DESC, shown = function() return leveling() end },
     { key = "class", name = L.BUFFREM_CLASS, description = L.BUFFREM_CLASS_DESC, choices = WHERE },
     { key = "pet", name = L.BUFFREM_PET, description = L.BUFFREM_PET_DESC, choices = WHERE, shown = hasPet },
+    { key = "growl", name = L.BUFFREM_GROWL, description = L.BUFFREM_GROWL_DESC, shown = isHunter },
     { key = "group", name = L.BUFFREM_GROUP, description = L.BUFFREM_GROUP_DESC, choices = WHERE, shown = givesBuffs },
     { key = "fury", name = L.BUFFREM_FURY, description = L.BUFFREM_FURY_DESC, shown = isPaladin },
     { key = "aspects", name = L.BUFFREM_ASPECTS, description = L.BUFFREM_ASPECTS_DESC, shown = isHunter },
@@ -216,6 +221,8 @@ local GROUP_EVERY = 5 -- seconds between looks while group buffs apply: range ch
 
 -- Pets: Call Pet and Revive Pet; a Warlock's demons (rank-1 IDs), Imp first.
 local CALL_PET, REVIVE_PET = 883, 982
+local GROWL = 2649 -- rank 1; every rank has its name
+local PET_BAR = NUM_PET_ACTION_SLOTS or 10
 local IMP, SOUL_SHARD = 688, 6265
 local DEMONS = { IMP, 697, 712, 713, 691 } -- Imp, Voidwalker, Succubus, Incubus, Felhunter; all but the Imp cost a shard
 -- What Demonic Sacrifice leaves on the Warlock, who then does without a demon on purpose.
@@ -627,6 +634,45 @@ local function petRow(list)
         text = spellName(spell) }
 end
 
+-- Whether the pet casts Growl by itself; nil when it has none or the game doesn't say.
+-- C_Spell.GetSpellAutoCast answers nothing for a spell it doesn't find, so the pet bar is asked too.
+local function growlOn(name)
+    local ok, allowed, on = pcall(C_Spell.GetSpellAutoCast, name)
+    if ok and Kit.IsReadable(allowed) and Kit.IsReadable(on) and allowed then return on == true end
+    for i = 1, PET_BAR do
+        local _, _, isToken, _, can, auto, spellID = GetPetActionInfo(i)
+        if Kit.IsReadable(isToken) and not isToken and Kit.IsNumber(spellID) and spellName(spellID) == name
+            and Kit.IsReadable(can) and Kit.IsReadable(auto) and can then
+            return auto == true
+        end
+    end
+end
+
+-- In a dungeon or raid with a group: Growl on autocast, off with a click. Outside again: back on
+-- with a click, if it was on in there. A player who always keeps it off is never told anything.
+local function growlRow(list)
+    local name = spellName(GROWL)
+    if not name or not petAlive() then return end
+    local on = growlOn(name)
+    if on == nil then return end
+    local inside, kind = IsInInstance() -- not where(): a ready check outside is no dungeon
+    local dungeon = inside and (kind == "party" or kind == "raid") and IsInGroup()
+    local back = module.db.growlBack
+    if on and dungeon and not back then module.db.growlBack = true end
+    if on and not inside and back then module.db.growlBack = false end
+    local row = { key = "growl", spell = GROWL, icon = C_Spell.GetSpellTexture(GROWL), label = name, text = name }
+    if on and dungeon then
+        row.title, row.click, row.warn = L.BUFFREM_DUNGEON_ROW:format(name), L.BUFFREM_GROWL_OFF, true
+        row.macro = "/petautocastoff " .. name
+    elseif not on and not inside and back then
+        row.title, row.click = L.BUFFREM_GROWL_STILL_OFF:format(name), L.BUFFREM_GROWL_ON
+        row.macro = "/petautocaston " .. name
+    else
+        return
+    end
+    list[#list + 1] = row
+end
+
 -- Group buffs --------------------------------------------------------------------------------------
 
 -- Who else is in your group: party1-4, or in a raid those of your subgroup.
@@ -773,6 +819,7 @@ local function wanted()
     if where(module.db.class) then nextLook = math.min(nextLook, math.max(SOON_EVERY, classRows(list, have))) end
     if playerClass == "HUNTER" then aspectRows(list) end
     if hasPet() and where(module.db.pet) then petRow(list) end
+    if playerClass == "HUNTER" and module.db.growl then growlRow(list) end
     if GROUP[playerClass] and where(module.db.group) and IsInGroup() then
         groupRows(list)
         nextLook = math.min(nextLook, GROUP_EVERY)

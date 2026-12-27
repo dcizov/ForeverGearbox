@@ -231,6 +231,42 @@ do
   pet = true; look(); pet = false; look()
   check(#brRows() == 1, "pet: one tamed since: Call Pet again")
 
+  -- Growl on autocast: off with a click in a dungeon group, back on with one outside.
+  local savedGrowl = { inst = INSTANCE, auto = C_Spell.GetSpellAutoCast, bar = GetPetActionInfo, pet = br.db.pet }
+  br.db.pet = "never"; pet, dead = true, false
+  SPELLNAMES[2649], SPELLNAMES[14916] = "Growl", "Growl"
+  local growl = false
+  C_Spell.GetSpellAutoCast = function(name) if name == "Growl" and growl ~= nil then return true, growl end end
+  GetPetActionInfo = function() end
+  local function flip(on) growl = on; fire("PET_BAR_UPDATE"); soon() end
+  INSTANCE, INGROUP = { false, "none", 0 }, false
+  flip(false); check(#brRows() == 0, "growl: off outside, never on in a dungeon: nothing")
+  flip(true); check(#brRows() == 0, "growl: on outside is right")
+  INGROUP = true; fire("READY_CHECK", "Leader", 30); soon()
+  local shown = false
+  for _, r in ipairs(brRows()) do shown = shown or r.row.key == "growl" end
+  check(not shown and br.db.growlBack == false, "growl: a ready check outside is no dungeon")
+  fire("READY_CHECK_FINISHED"); soon(); INGROUP = false
+  INSTANCE = { true, "party", 36 }; look(); check(#brRows() == 0, "growl: alone in a dungeon the pet may tank")
+  INGROUP = true; look(); rows = brRows()
+  check(#rows == 1 and rows[1].row.key == "growl" and rows[1]._attr.type == "macro"
+    and rows[1]._attr.macrotext == "/petautocastoff Growl",
+    "growl: on in a dungeon group: a click turns it off")
+  flip(false); check(#brRows() == 0, "growl: off in the dungeon: gone")
+  INSTANCE, INGROUP = { false, "none", 0 }, false; look(); rows = brRows()
+  check(#rows == 1 and rows[1]._attr.macrotext == "/petautocaston Growl", "growl: outside again: a click turns it back on")
+  pet = false; look(); check(#brRows() == 0, "growl: no pet out, nothing")
+  pet = true; flip(true); flip(false)
+  check(#brRows() == 0, "growl: turned back on, then off by hand outside: nothing")
+  growl = nil; INSTANCE, INGROUP = { true, "raid", 409 }, true; look()
+  check(#brRows() == 0, "growl: the game doesn't say: nothing")
+  GetPetActionInfo = function(i) if i == 4 then return "Growl", 1, false, false, true, true, 14916 end end
+  look(); check(#brRows() == 1, "growl: read from the pet bar, any rank")
+  br.db.growl = false; look(); check(#brRows() == 0, "growl: can be turned off")
+  br.db.growl, br.db.growlBack, br.db.pet = true, false, savedGrowl.pet
+  INSTANCE, INGROUP, pet = savedGrowl.inst, saved.ingroup, false
+  C_Spell.GetSpellAutoCast, GetPetActionInfo = savedGrowl.auto, savedGrowl.bar
+
   -- A Warlock's demon: one the bags have a Soul Shard for, none after Demonic Sacrifice.
   UnitClass = function(u) if u == nil or u == "player" then return "Warlock", "WARLOCK" end return saved.UnitClass(u) end
   disable(br); enable(br); br.db.class = "never"

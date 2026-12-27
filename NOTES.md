@@ -24,6 +24,16 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-27: Buff Reminder: Growl in dungeon groups
+
+- Asked for. Hunter, setting Growl in Dungeons (on): with a group in a dungeon or raid and the pet's Growl on
+  autocast, an icon with a red border; a click runs `/petautocastoff Growl`. Outside any instance again, an icon to
+  turn it back on (`/petautocaston`), only if it was seen on in there (`growlBack`, per character).
+- Autocast is read with C_Spell.GetSpellAutoCast, else from the pet bar (GetPetActionInfo). Checked again on
+  PET_BAR_UPDATE. Not shown in combat (no Buff Reminder icon is) nor alone in a dungeon.
+- Blizzard's pet bar shows autocast but never says it's wrong; no other addon in use reminds of it.
+- Not verified in game: that both slash commands work from the button and that the icon goes after the click.
+
 ### 2026-12-27: Trinkets: a key per slot, and an alert when a used trinket is ready
 - Keys: `Bindings.xml` (new; the client loads it by itself, a restart is needed once) lists "Use Trinket 1"
   and "Use Trinket 2" in a ForeverGearbox section of the game's Keybindings. Each clicks a hidden secure

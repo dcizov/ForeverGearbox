@@ -142,7 +142,7 @@ local function onEnter(self)
     -- What it's for, above what it puts on: "Main Hand: 2 min left", "Aspect of the Cheetah is on".
     if row.item or row.spell then GameTooltip:AddLine(row.title or "", 1, 0.82, 0, true) end
     if row.hint then GameTooltip:AddLine(row.hint, 1, 1, 1, true) end
-    if row.item or row.spell then ns.Hint(GameTooltip, L.BUFFREM_CLICK) end
+    if row.item or row.spell then ns.Hint(GameTooltip, row.click or L.BUFFREM_CLICK) end
     ns.Hint(GameTooltip, L.BUFFREM_DISMISS_HINT:format(module.db.dismiss))
     GameTooltip:Show()
 end
@@ -186,10 +186,13 @@ local function rowAt(i)
 end
 
 -- Sets the secure action for a row (out of combat only): an item applied to its weapon slot via
--- "target-slot", or a spell cast by name (highest known rank). Nil row clears the action.
+-- "target-slot", a macro line (`macro`: Growl's autocast), or a spell cast by name (highest known
+-- rank). Nil row clears the action.
 local function setAction(button, row)
     local item, spell = row and row.item, row and row.spell
-    button:SetAttribute("type", (item and "item") or (spell and "spell") or nil)
+    local macro = row and row.macro
+    button:SetAttribute("type", (item and "item") or (macro and "macro") or (spell and "spell") or nil)
+    button:SetAttribute("macrotext", macro or nil)
     button:SetAttribute("item", item and ("item:" .. item) or nil)
     button:SetAttribute("target-slot", item and row.slot or nil)
     button:SetAttribute("spell", spell and spellName(spell) or nil)
@@ -338,6 +341,7 @@ module.OnEnable = function(self)
         end
         self:OnUnit("UNIT_HEALTH", { "pet" }, onPet)
         self:OnUnit("UNIT_FLAGS", { "pet" }, onPet)
+        self:On("PET_BAR_UPDATE", refreshSoon) -- also when a pet spell's autocast is switched
         self:On("UI_ERROR_MESSAGE", function(...)
             if Needs.OnPetError(...) then refreshSoon() end
         end)
