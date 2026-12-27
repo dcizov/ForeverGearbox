@@ -167,12 +167,12 @@ local function rowAt(i)
 end
 
 -- Sets the secure action for a row (out of combat only): an item applied to its weapon slot via
--- "target-slot", a macro line (`macro`: Growl's autocast), or a spell cast by name (highest known
+-- "target-slot", a macro line (`macro`: Growl's autocast, a Soulstone's target), or a spell cast by name (highest known
 -- rank). Nil row clears the action.
 local function setAction(button, row)
     local item, spell = row and row.item, row and row.spell
     local macro = row and row.macro
-    button:SetAttribute("type", (item and "item") or (macro and "macro") or (spell and "spell") or nil)
+    button:SetAttribute("type", (macro and "macro") or (item and "item") or (spell and "spell") or nil)
     button:SetAttribute("macrotext", macro or nil)
     button:SetAttribute("item", item and ("item:" .. item) or nil)
     button:SetAttribute("target-slot", item and row.slot or nil)

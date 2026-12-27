@@ -9,6 +9,9 @@
 --     the time left as a clock sweep on the icon;
 --   * a Hunter's or Warlock's pet: Call Pet, Revive Pet (once it was seen dead, or the game said so
 --     when it was called), a demon;
+--   * a Warlock's stones (`stones`), while there is a Soul Shard: a Healthstone to carry, a Soulstone
+--     to make and to put on someone, a Spellstone or Firestone for the weapon (one in the bags goes
+--     on the main hand like an oil, whatever `stones` says);
 --   * Camp Benefits (an hour of stats from a camp): with a campfire kit and a camp object in the bags,
 --     both ready, a click places the fire, then the object, then sits down by it;
 --   * a Hunter's pet with Growl on autocast in a dungeon group (it pulls mobs off the tank): a click
@@ -35,12 +38,12 @@
 -- readable by addons in combat on this client anyway, so all evaluation happens out of combat.
 -- The aspect used for the combat-start warning is therefore the last one read before the fight.
 --
--- Settings (module.db): enabled, weapons/food/class/pet/group (where to show: "never", "instance",
+-- Settings (module.db): enabled, weapons/food/class/pet/stones/group (where to show: "never", "instance",
 -- "group", "always"), xpFood/sleepingBag (while leveling, below the level cap: Well Fed must be
 -- Nutritious food's, outdoors too; Well-Rested from the Cozy Sleeping Bag), soon, fury, aspects,
 -- dismiss, x/y/scale
 -- (Edit Mode position), and lastMain/lastOff/lastAura/lastAspect/lastImbue/lastArmor/lastBlessing/
--- lastDemon (last choice, offered first next time).
+-- lastDemon/lastStone (last choice, offered first next time).
 -- Files: this one decides what is missing (settings, the game's state, the rows to show) and shares it
 -- as ns.BuffReminder; BuffReminderButtons.lua draws the secure buttons, places them (Edit Mode) and
 -- turns the module on and off.
@@ -62,6 +65,7 @@ local module = ns.Register("ExtrasBuffReminder", L.BUFFREM_DESC, {
     camp = true,        -- Camp Benefits, with what a camp takes in the bags
     class = "always",
     pet = "always",     -- a Hunter's or Warlock's missing or dead pet
+    stones = "group",   -- a Warlock's Healthstone, Soulstone and weapon stone
     group = "group",    -- buffs you can give party members who lack them
     fury = false,       -- remind about Righteous Fury (tanking Paladins only)
     growl = true,       -- Hunter: the pet's Growl on autocast in a dungeon group, and still off after it
@@ -80,6 +84,7 @@ local module = ns.Register("ExtrasBuffReminder", L.BUFFREM_DESC, {
     lastArmor = 0,
     lastBlessing = 0,
     lastDemon = 0,
+    lastStone = 0,      -- the Warlock's weapon stone, as the rank-1 spell that makes it
     petDead = false,    -- the pet is dead, as last known: nothing says so once its body is gone
     growlBack = false,  -- Growl was on in a dungeon group: it belongs back on outside
 })
@@ -100,6 +105,10 @@ local function hasPet()
     local class = select(2, UnitClass("player"))
     return class == "HUNTER" or class == "WARLOCK"
 end
+local function isWarlock()
+    return select(2, UnitClass("player")) == "WARLOCK"
+end
+
 local function givesBuffs()
     local class = select(2, UnitClass("player"))
     return class == "PRIEST" or class == "MAGE" or class == "DRUID"
@@ -123,6 +132,7 @@ module.options = {
     { key = "camp", name = L.BUFFREM_CAMP, description = L.BUFFREM_CAMP_DESC },
     { key = "class", name = L.BUFFREM_CLASS, description = L.BUFFREM_CLASS_DESC, choices = WHERE },
     { key = "pet", name = L.BUFFREM_PET, description = L.BUFFREM_PET_DESC, choices = WHERE, shown = hasPet },
+    { key = "stones", name = L.BUFFREM_STONES, description = L.BUFFREM_STONES_DESC, choices = WHERE, shown = isWarlock },
     { key = "growl", name = L.BUFFREM_GROWL, description = L.BUFFREM_GROWL_DESC, shown = isHunter },
     { key = "group", name = L.BUFFREM_GROUP, description = L.BUFFREM_GROUP_DESC, choices = WHERE, shown = givesBuffs },
     { key = "fury", name = L.BUFFREM_FURY, description = L.BUFFREM_FURY_DESC, shown = isPaladin },
@@ -143,7 +153,7 @@ local RANGED = { [KIND.Bows] = true, [KIND.Guns] = true, [KIND.Thrown] = true, [
     [KIND.Wand] = true, [KIND.Fishingpole] = true }
 
 -- Temporary weapon enchant items by item ID (Classic IDs), mapped to the melee weapon kind they
--- accept: "sharp", "blunt" or "any".
+-- accept: "sharp", "blunt" or "any"; "main" only ever goes on the main hand.
 local ITEMS = {
     -- Sharpening stones
     [2862] = "sharp", [2863] = "sharp", [2871] = "sharp", [7964] = "sharp", [12404] = "sharp",
@@ -158,6 +168,10 @@ local ITEMS = {
     [2892] = "any", [2893] = "any", [8984] = "any", [8985] = "any", [20844] = "any",
     [3775] = "any", [3776] = "any", [5237] = "any", [6951] = "any", [9186] = "any",
     [10918] = "any", [10920] = "any", [10921] = "any", [10922] = "any",
+    -- Warlock: Spellstones and Firestones, a weapon imbue for 2 hours on Forever (as a Shaman's, the
+    -- spell effect 360, which puts it on the main hand by itself)
+    [5522] = "main", [13602] = "main", [13603] = "main",
+    [1254] = "main", [13699] = "main", [13700] = "main", [13701] = "main",
 }
 
 -- Shaman weapon imbues (rank-1 IDs) in preference order, used when no lastImbue is remembered.
@@ -224,6 +238,15 @@ local CALL_PET, REVIVE_PET = 883, 982
 local GROWL = 2649 -- rank 1; every rank has its name
 local IMP, SOUL_SHARD = 688, 6265
 local DEMONS = { IMP, 697, 712, 713, 691 } -- Imp, Voidwalker, Succubus, Incubus, Felhunter; all but the Imp cost a shard
+-- Warlock stones (Forever client tables, build 1.60.1.71619): each costs a Soul Shard to make, and you
+-- carry one of a kind. The spells that make them, highest rank first (all ranks share a name).
+local MAKE_HEALTHSTONE = { 11730, 11729, 5699, 6202, 6201 }
+local MAKE_SOULSTONE = { 20757, 20756, 20755, 20752, 693 }
+local MAKE_SPELLSTONE, MAKE_FIRESTONE = { 17728, 17727, 2362 }, { 17953, 17952, 17951, 6366 }
+-- The stones themselves. Healthstones: each rank plain and with either rank of Improved Healthstone.
+local HEALTHSTONES = { 5512, 19004, 19005, 5511, 19006, 19007, 5509, 19008, 19009, 5510, 19010, 19011,
+    9421, 19012, 19013 }
+local SOULSTONES = { 16896, 16895, 16893, 16892, 5232 } -- highest first; one 30 min cooldown for all
 -- What Demonic Sacrifice leaves on the Warlock, who then does without a demon on purpose.
 local SACRIFICED = { 18789, 18790, 18791, 18792 }
 
@@ -414,7 +437,10 @@ local ITEM_IDS = {}
 for id in pairs(ITEMS) do ITEM_IDS[#ITEM_IDS + 1] = id end
 local function itemFor(slot, kind)
     local last = module.db[slot == MAINHAND and "lastMain" or "lastOff"]
-    return bestCarried(ITEM_IDS, function(id) return ITEMS[id] == "any" or ITEMS[id] == kind end, last)
+    return bestCarried(ITEM_IDS, function(id)
+        local goes = ITEMS[id]
+        return goes == "any" or goes == kind or (goes == "main" and slot == MAINHAND)
+    end, last)
 end
 
 -- First known spell: `last` if the player still knows it, otherwise the first known in `list`.
@@ -423,6 +449,16 @@ local function firstKnown(list, last)
     for _, id in ipairs(list) do
         if IsPlayerSpell(id) then return id end
     end
+end
+
+local function hasShard() return C_Item.GetItemCount(SOUL_SHARD) > 0 end
+
+-- The spell for a new weapon stone: the kind made last, else a Spellstone, else a Firestone. Nil
+-- without a Soul Shard, or where the stones setting says no.
+local function weaponStone()
+    if playerClass ~= "WARLOCK" or not where(module.db.stones) or not hasShard() then return nil end
+    local fire = module.db.lastStone == MAKE_FIRESTONE[#MAKE_FIRESTONE]
+    return firstKnown(fire and MAKE_FIRESTONE or MAKE_SPELLSTONE) or firstKnown(fire and MAKE_SPELLSTONE or MAKE_FIRESTONE)
 end
 
 -- Weapon buff state for the slot: whether it needs one (missing, or within the "soon" threshold),
@@ -443,7 +479,7 @@ local function weaponNeed(slot)
 end
 
 -- The row for one weapon slot whose buff is missing (left nil) or running out (seconds left):
--- a Shaman's imbue on the main hand, else a carried item. Nil when there is nothing to put on:
+-- a Shaman's imbue on the main hand, else a carried item, else a Warlock's new weapon stone. Nil when there is nothing to put on:
 -- only actionable rows show.
 local function weaponRow(slot, kind, left)
     local title = slot == MAINHAND and L.BUFFREM_MAINHAND or L.BUFFREM_OFFHAND
@@ -455,6 +491,12 @@ local function weaponRow(slot, kind, left)
         return row
     end
     local item = itemFor(slot, kind)
+    local make = not item and slot == MAINHAND and weaponStone()
+    if make then
+        row.spell, row.icon, row.text = make, C_Spell.GetSpellTexture(make), spellName(make)
+        row.hint, row.click = L.BUFFREM_STONE_WEAPON, L.BUFFREM_STONE_MAKE_CLICK
+        return row
+    end
     if not item then return nil end
     row.item, row.icon = item, C_Item.GetItemIconByID(item)
     row.text = C_Item.GetItemNameByID(item) or L.BUFFREM_ITEM
@@ -693,7 +735,7 @@ end
 
 -- The demon to summon: the last one, else the first known; without a Soul Shard only the Imp.
 local function demon()
-    if C_Item.GetItemCount(SOUL_SHARD) > 0 then return firstKnown(DEMONS, module.db.lastDemon) end
+    if hasShard() then return firstKnown(DEMONS, module.db.lastDemon) end
     return firstKnown({ IMP })
 end
 
@@ -717,6 +759,39 @@ local function petRow(list)
     list[#list + 1] = { key = "pet", spell = spell, icon = C_Spell.GetSpellTexture(spell),
         title = spellName(spell), label = revive and L.BUFFREM_REVIVE or L.BUFFREM_PET_SHORT,
         text = spellName(spell) }
+end
+
+-- Warlock stones --------------------------------------------------------------------------------------
+
+-- A Healthstone (anyone's) and a Soulstone to make when none is carried, and a carried Soulstone to
+-- put on someone while its cooldown is over: your target if that is someone in your group, else you.
+-- The cooldown is as long as the stored soul, so one that is ready has nobody. Returns seconds until
+-- it is, as no event tells.
+local function stoneRows(list)
+    local function make(key, spells)
+        local spell = hasShard() and firstKnown(spells)
+        if not spell then return end
+        list[#list + 1] = { key = key, spell = spell, icon = C_Spell.GetSpellTexture(spell), title = spellName(spell),
+            label = L.BUFFREM_STONES, text = spellName(spell), click = L.BUFFREM_STONE_MAKE_CLICK }
+    end
+    local function carried(ids)
+        for _, id in ipairs(ids) do
+            if C_Item.GetItemCount(id) > 0 then return id end
+        end
+    end
+    if not carried(HEALTHSTONES) then make("healthstone", MAKE_HEALTHSTONE) end
+    local stone, wait = carried(SOULSTONES), 0
+    for _, id in ipairs(SOULSTONES) do wait = math.max(wait, cooldownLeft(id)) end
+    if wait > 0 then return wait end
+    if not stone then
+        make("soulstone", MAKE_SOULSTONE)
+        return math.huge
+    end
+    local name = C_Item.GetItemNameByID(stone) or L.BUFFREM_ITEM
+    list[#list + 1] = { key = "soulstone", item = stone, icon = C_Item.GetItemIconByID(stone), title = L.BUFFREM_SOULSTONE_READY,
+        label = L.BUFFREM_STONES, text = name, hint = L.BUFFREM_SOULSTONE_HINT, click = L.BUFFREM_SOULSTONE_CLICK,
+        macro = "/use [@target,raid,nodead][@player] item:" .. stone }
+    return math.huge
 end
 
 -- Whether the pet casts Growl by itself; nil when it has none or the game doesn't say.
@@ -904,6 +979,9 @@ local function wanted()
     if where(module.db.class) then nextLook = math.min(nextLook, math.max(SOON_EVERY, classRows(list, have))) end
     if playerClass == "HUNTER" then aspectRows(list) end
     if hasPet() and where(module.db.pet) then petRow(list) end
+    if playerClass == "WARLOCK" and where(module.db.stones) then
+        nextLook = math.min(nextLook, math.max(SOON_EVERY, stoneRows(list)))
+    end
     if playerClass == "HUNTER" and module.db.growl then growlRow(list) end
     if GROUP[playerClass] and where(module.db.group) and IsInGroup() then
         groupRows(list)
@@ -940,6 +1018,11 @@ local function rememberCasts()
     for _, id in ipairs(DEMONS) do
         local name = spellName(id)
         if name then remember[name] = { setting = "lastDemon", id = id } end
+    end
+    for _, spells in ipairs({ MAKE_SPELLSTONE, MAKE_FIRESTONE }) do
+        local first = spells[#spells]
+        local name = spellName(first)
+        if name then remember[name] = { setting = "lastStone", id = first } end
     end
 end
 

@@ -24,6 +24,19 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-27: Buff Reminder: a Warlock's stones
+- New setting Warlock Stones (`stones`, "In a Group or Instance" by default, as each stone costs a Soul Shard):
+  with a shard, make a Healthstone when none is carried, and a Soulstone when none is carried or cooling down.
+- A carried Soulstone that is ready: a click uses it on the group member you target, else on you
+  (`/use [@target,raid,nodead][@player] item:ID`). Its cooldown (30 min) is as long as the stored soul, so a
+  ready one means nobody has yours. Another Warlock's Soulstone on the target isn't looked at.
+- Weapon stones: on Forever, Spellstone and Firestone imbue the weapon for 2 hours (client tables, build
+  1.60.1.71619: SpellItemEnchantment 1803-1825, 8059-8061, spell effect 360 like a Shaman's imbues). One in
+  the bags is offered by Weapon Oils and Poisons; making one goes by both settings, the kind made last first.
+- No enabled addon does this.
+- Not verified in game: that the stone's imbue shows in GetWeaponEnchantInfo (else the icon would stay),
+  that the Soulstone's cooldown is answered while none is carried, and the macro's target.
+
 ### 2026-12-27: Interrupt Alert: Short Buzz can be heard
 - It named `IG_PLAYER_INVITE_DECLINE`, which Forever's SOUNDKIT doesn't have, so it was silent. It now plays
   the game's error sound (`sound/interface/error.ogg`), sound kit 47355; that kit and its file are in

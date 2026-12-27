@@ -144,6 +144,9 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   it ends.
   A pull with Cheetah or Pack on shows red error text with a short alarm, not a raid warning. A
   hunter has one Aspect Reminders switch (no separate Pull/Dungeon/Warn/Travel options).
+- [ ] **C15b Warlock Stones.** On a Warlock in a group with a Soul Shard: icons to make a Healthstone and a
+  Soulstone, gone once carried. A ready Soulstone's icon uses it on a targeted group member, else on you, and is
+  away for its 30 minutes. A bare weapon: make a Spellstone or Firestone, click again to apply it, then no icon.
 - [ ] **C15b Leveling reminders** (below level 60). With Nutritious food in your bags and not
   Well Fed, outdoors: the food icon shows; a click eats it. Well Fed from plain food (no
   experience bonus): it shows too; from Nutritious food: nothing. With the Cozy Sleeping Bag and no

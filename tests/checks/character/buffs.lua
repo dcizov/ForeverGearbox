@@ -485,6 +485,71 @@ do
   br.db.weapons, br.db.class, br.db.food, br.db.xpFood = saved.weapons, saved.class, saved.food, saved.xp
   brRefresh()
 end
+-- A Warlock's stones: made while there is a Soul Shard; a Soulstone that is ready goes on someone.
+do
+  local saved = { class = UnitClass, cd = C_Item.GetItemCooldown, weapons = br.db.weapons, buffs = br.db.class, food = br.db.food,
+    xp = br.db.xpFood, camp = br.db.camp, main = br.db.lastMain, inst = INSTANCE, buff = WEAPONBUFF[16], group = INGROUP }
+  local bags = {}; for _, id in ipairs({ 2862, 2871, 3239, 20744 }) do bags[id], BAGS[id] = BAGS[id], nil end
+  local cd
+  C_Item.GetItemCooldown = function(id) if cd and id == 5232 and now < cd[1] + cd[2] then return cd[1], cd[2], true end return 0, 0, true end
+  UnitClass = function(u) if u == nil or u == "player" then return "Warlock", "WARLOCK" end return saved.class(u) end
+  local NAMES = { [6201] = "Create Healthstone", [6202] = "Create Healthstone", [693] = "Create Soulstone",
+    [2362] = "Create Spellstone", [6366] = "Create Firestone" }
+  for id, name in pairs(NAMES) do SPELLNAMES[id], KNOWN[id] = name, true end
+  br.db.weapons, br.db.class, br.db.food, br.db.xpFood, br.db.camp = "never", "never", "never", false, false
+  INSTANCE, INGROUP, AURAS, WEAPONBUFF[16] = { false, "none", 0 }, true, {}, nil
+  disable(br); enable(br)
+  local function look()
+    fire("BAG_UPDATE_DELAYED")
+    local stop = now + 0.3
+    for _ = 1, 100 do
+      table.sort(timers, function(a, b) return a.t < b.t end)
+      local x = timers[1]
+      if not x or x.t > stop then break end
+      table.remove(timers, 1); now = math.max(now, x.t); if not x.cancelled then x.fn() end
+    end
+    local r, k = brRows(), {}
+    for i, b in ipairs(r) do k[i] = b.row.key end
+    return table.concat(k, ","), r
+  end
+  check(option(br, "stones") ~= nil and option(br, "stones").shown() and br.db.stones == "group", "stones: a setting for Warlocks, in a group by default")
+  check(look() == "", "stones: no Soul Shard, nothing")
+  BAGS[6265] = 2
+  local keys, r = look()
+  check(keys == "healthstone,soulstone" and r[1]._attr.type == "spell" and r[1]._attr.spell == "Create Healthstone"
+    and r[1].row.spell == 6202 and r[2]._attr.spell == "Create Soulstone", "stones: a shard, neither stone carried: make both, the best rank known")
+  INGROUP = false; check(look() == "", "stones: not alone by default")
+  br.db.stones = "always"; check(look() == "healthstone,soulstone", "stones: alone too when set to Always"); br.db.stones = "group"; INGROUP = true
+  BAGS[19007] = 1; check(look() == "soulstone", "stones: any Healthstone counts, a better one from a talent too")
+  BAGS[5232], BAGS[6265] = 1, nil; keys, r = look()
+  check(keys == "soulstone" and r[1]._attr.type == "macro" and r[1]._attr.macrotext == "/use [@target,raid,nodead][@player] item:5232"
+    and r[1].row.item == 5232, "stones: a ready Soulstone goes on the group member you target, else on you")
+  cd = { now, 1800 }; check(look() == "", "stones: not while the Soulstone cools down")
+  local start = now; runUntil(start + 1795); local early = #brRows(); runUntil(start + 1801)
+  check(early == 0 and #brRows() == 1, "stones: back once the cooldown is over, with no event")
+  BAGS[5232], BAGS[6265] = nil, 1; cd = { now, 1800 }
+  check(look() == "", "stones: used, and no new one is asked for while it cools down"); cd = { now, 1800 }
+  -- The weapon stone.
+  br.db.weapons = "always"; keys, r = look()
+  check(keys == "weapon16" and r[1]._attr.spell == "Create Spellstone" and r[1].row.hint == ns.L.BUFFREM_STONE_WEAPON,
+    "stones: a bare weapon: make a Spellstone")
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 6366); keys, r = look()
+  check(r[1]._attr.spell == "Create Firestone", "stones: the kind made last comes first")
+  br.db.stones = "never"; check(look() == "", "stones: Never makes none for the weapon either")
+  BAGS[1254] = 1; keys, r = look()
+  check(keys == "weapon16" and r[1]._attr.type == "item" and r[1]._attr.item == "item:1254" and r[1]._attr["target-slot"] == 16,
+    "stones: one carried goes on the main hand")
+  WEAPONS[17] = 2491; keys = look(); WEAPONS[17] = nil
+  check(keys == "weapon16", "stones: and never on the off hand")
+  WEAPONBUFF[16] = 90 * 60 * 1000; check(look() == "", "stones: nothing once it is on"); WEAPONBUFF[16] = saved.buff
+  for id in pairs(NAMES) do KNOWN[id] = nil end
+  BAGS[1254], BAGS[19007], BAGS[6265] = nil, nil, nil
+  for id, n in pairs(bags) do BAGS[id] = n end
+  UnitClass, C_Item.GetItemCooldown, INSTANCE, INGROUP = saved.class, saved.cd, saved.inst, saved.group
+  br.db.weapons, br.db.class, br.db.food, br.db.xpFood, br.db.camp = saved.weapons, saved.buffs, saved.food, saved.xp, saved.camp
+  br.db.stones, br.db.lastStone, br.db.lastMain = "group", 0, saved.main
+  disable(br); enable(br); brRefresh()
+end
 -- Auras hidden from addons (C_Secrets.ShouldAurasBeSecret): not read at all, nothing shown.
 do
   local read, getAura, secrets = 0, C_UnitAuras.GetAuraDataByIndex, C_Secrets
