@@ -24,6 +24,19 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-28: Drawer Macros: ready-made drawers for every class
+- The Drawer Macros settings list the class's own ready-made drawers (`Modules/Interface/DrawerPresets.lua`): stances
+  and shouts, auras, blessings, aspects, traps, poisons (two), buffs, totems by element, weapon imbues,
+  portals (your side's), demons, stones, forms. Pick Up makes the character macro and puts it on the
+  cursor; with the macro there already it only picks it up. Refused with nothing of it known or carried, or without
+  room for a macro.
+- All of the list's spells go into the macro; Hide What You Can't Use hides the unlearned ones, so a spell
+  learned later shows up by itself.
+- Every drawer: a spell given by its rank 1 now also counts as known by its name in the spellbook, in case the
+  client drops rank 1 for a higher rank.
+- Spells and items checked against the client tables (build 1.60.1). Not verified in game: the macro staying on the
+  cursor while the settings window is open, poisons used from a drawer, any class but Hunter.
+
 ### 2026-12-27: luacheck settings, its notes cleared, one way to place a secure bar
 - `.luacheckrc` (new) lists the game's names the addon reads, so `luacheck . -q` reports any other: a typo, or a
   function not yet checked against Forever. The 22 notes it had are cleared (unused variables, reused names,

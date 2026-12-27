@@ -20,7 +20,8 @@
 -- Plumber reads only #plumber:drawer macros. While drawers are left to Plumber (Leave This to
 -- Plumber, its notice) this module still runs #drawer macros, which Plumber ignores, and takes its
 -- /click out of #plumber:drawer ones. No Blizzard frames are modified here; DrawerEditor.lua adds the editing strip
--- under the macro window and reuses the helpers exported via ns.Drawers at the bottom.
+-- under the macro window, DrawerPresets.lua the ready-made drawers of each class; both use the helpers
+-- exported via ns.Drawers at the bottom.
 --
 -- Settings (module.db): enabled, closeAfterClick, hideUnusable. A drawer is one line of
 -- action-bar-sized buttons in the action bars' frame (Core/Flyout.lua), above the cursor.
@@ -112,17 +113,29 @@ local function parseLine(line)
     return { kind = "text", label = name or line, icon = icon, type = "macro", value = line }
 end
 
+-- Whether the player knows a spell, by its ID or, for a rank 1 whose higher rank took its place, by its
+-- name in the spellbook. Reads the spellbook once: get a new one per build.
+local function knownSpells()
+    local book
+    return function(id)
+        if C_SpellBook.IsSpellKnown(id) or IsPlayerSpell(id) then return true end
+        book = book or Kit.SpellbookRanks()
+        local name = C_Spell.GetSpellName(id)
+        return name ~= nil and book[name] ~= nil
+    end
+end
+
 -- Actions of a drawer body in order, capped at MAX_BUTTONS. With hideUnusable, unknown spells,
 -- items not in the bags and missing macros are dropped.
--- Each item asked for is noted in `carried` (item ID -> in the bags now).
-local function readDrawer(body, carried)
+-- Each item asked for is noted in `carried` (item ID -> in the bags now); `known` is from knownSpells.
+local function readDrawer(body, carried, known)
     local actions = {}
     for line in body:gmatch("#(/[^\n]+)") do
         local action = parseLine(line)
         local keep = true
         if module.db.hideUnusable then
             if action.kind == "spell" then
-                keep = C_SpellBook.IsSpellKnown(action.id) or IsPlayerSpell(action.id)
+                keep = known(action.id)
             elseif action.kind == "item" then
                 keep = C_Item.GetItemCount(action.id) > 0
                 carried[action.id] = keep
@@ -381,7 +394,7 @@ local function build()
     end
     wipe(carried)
     root:SetAttribute("closeAfterClick", module.db.closeAfterClick or nil)
-    local macros = drawerMacros()
+    local macros, known = drawerMacros(), knownSpells()
     for n = drawersCreated + 1, #macros do createDrawer(n) end
     drawersCreated = math.max(drawersCreated, #macros)
     for n = 1, drawersCreated do
@@ -390,7 +403,7 @@ local function build()
         for i = 1, drawersCreated do handler:SetFrameRef("box" .. i, boxes[i]) end
         local macro = macros[n]
         if macro then
-            fill(n, readDrawer(macro.body, carried))
+            fill(n, readDrawer(macro.body, carried, known))
             handler:SetAttribute("_onclick", OPEN)
             local body = withClick(macro.body, n)
             if body ~= macro.body then
@@ -476,13 +489,17 @@ module.OnOptionChanged = function()
     rebuildAfterCombat()
 end
 
--- Shared with DrawerEditor.lua so the editor parses and validates exactly like the runtime.
+-- Shared with DrawerEditor.lua and DrawerPresets.lua, so both parse and validate exactly like the runtime.
 ns.Drawers = {
     module = module,
     SetEditor = function(start) startEditor = start end,
     IsDrawer = isDrawer,
     ParseLine = parseLine,
     WithClick = withClick,
+    Macros = drawerMacros,
+    KnownSpells = knownSpells,
+    Build = build, -- out of combat only
+    FIRST_CHARACTER_MACRO = (MAX_ACCOUNT_MACROS or 120) + 1,
     HANDLER = HANDLER,
     MAX_BODY = MAX_BODY,
     MAX_BUTTONS = MAX_BUTTONS,

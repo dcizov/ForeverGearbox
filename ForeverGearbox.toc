@@ -70,6 +70,7 @@ Modules\Groups\InstanceLimit.lua
 Modules\Interface\Drawers.xml
 Modules\Interface\Drawers.lua
 Modules\Interface\DrawerEditor.lua
+Modules\Interface\DrawerPresets.lua
 Modules\Interface\CastBar.lua
 Modules\Interface\ErrorText.lua
 Modules\Interface\Performance.lua

@@ -47,7 +47,7 @@
 --                             (Modules/Character/Trinkets.lua, TrinketsBar.lua)
 --   ns.LootHistory            what Loot Feed saw you gain this login: records, money, xp, Add, Watch,
 --                             Toggle; LootHistory.lua hands in the /loot window with SetToggle
---   ns.Drawers                Drawers' bars and buttons, for the drawer editor (Modules/Interface/Drawers.lua)
+--   ns.Drawers                Drawers' bars and buttons, for the drawer editor and the ready-made drawers (Modules/Interface/Drawers.lua)
 --   ns.OtherAddons            the addons Gearbox works with, for the settings' Other
 --                             Addons page (Core/Settings/OtherAddons.lua)
 --   ns.Chat                   chat windows and whisper windows as they open (Core/Chat.lua)
@@ -74,7 +74,7 @@
 --                             SettingsPages, MapPinWatcher, Mover (also Select, Dialog, Glow),
 --                             LevelingRecipes (LearnSkill), LevelingText (ItemName, StepMenu),
 --                             LevelingTrip (ForgetPlaces), and a module's locals by its name
---                             (AmmoCount, ChatInput, DotKill, DrawerEditor, ExecuteIcon, GatherSkill, LootFeed,
+--                             (AmmoCount, ChatInput, DotKill, DrawerEditor, DrawerPresets, ExecuteIcon, GatherSkill, LootFeed,
 --                             LootHistory, LootMethod, ManaCost, MinimapButton, ProfCooldowns,
 --                             SpellRanks, ThreatPlates, Trinkets, Troubleshoot, Version)
 --

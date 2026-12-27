@@ -155,6 +155,9 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
 - [ ] **C16 Drawer Macros.** A `#drawer` macro opens its flyout at the cursor: one line of
   action-bar-sized buttons in the same frame as your action bars, dividers between the buttons,
   framed on every side (nothing cut off at either end).
+- [ ] **C16b Ready-made drawers.** Drawer Macros settings: Pick Up at Ready-Made: Aspects (your class's
+  drawers) puts a new character macro on the cursor. Drop it on an action bar, use it: only spells you
+  know. Pick Up again: no second macro. Rogue: a poison from the drawer, then a click on the weapon.
 - [ ] **C17 Trinkets.** Turn it on (Character page). A bar with your two trinkets: a click uses
   one (also in combat), the cooldown sweeps. Right-click a slot: a menu of your bag trinkets and the
   other slot's, as one upward column of action-bar-sized buttons in the action bars' frame (framed on

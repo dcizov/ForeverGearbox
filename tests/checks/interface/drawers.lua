@@ -1,6 +1,7 @@
 -- Drawer Macros: macros converted, the secure open snippet, combat, layout, turning it off.
 
 -- Values the checks below keep between steps (locals, so other check files never see them).
+local L = ns.L
 local D, F, box1, box2, dr, editorSlots, edits, h1, made, n2, root, run, shown
 
 dr = GB.modules.ExtrasDrawers
@@ -199,4 +200,88 @@ do
   check(SAVED == saved and UIErrorsFrame.errors[#UIErrorsFrame.errors] == ns.L.DRAWERS_EDITOR_IN_COMBAT, "editor: refuses in combat, in red error text")
   drag(); check(SAVED == saved + 1, "editor: out of combat the same drag is saved")
   GetCursorInfo = cursorWas
+end
+-- The ready-made drawers of each class.
+do
+  local P, Dr = ns.Test.DrawerPresets, ns.Drawers
+  local macrosWas, knownWas, bagsWas, sideWas = MACROS, KNOWN, BAGS, UnitFactionGroup
+  local count, classes, bad, names = 0, 0, {}, {}
+  for class, list in pairs(P.Presets) do
+    classes = classes + 1
+    for _, preset in ipairs(list) do
+      for _, side in ipairs({ "Alliance", "Horde" }) do
+        UnitFactionGroup = function() return side end
+        local lines = P.Contents(preset)
+        local body = Dr.WithClick("#drawer\n#" .. table.concat(lines, "\n#"), 99)
+        local seen = {}
+        for _, line in ipairs(lines) do
+          if seen[line] then bad[#bad + 1] = class .. " twice " .. line end
+          seen[line] = true
+        end
+        if #lines == 0 or #lines > Dr.MAX_BUTTONS or #body > Dr.MAX_BODY then bad[#bad + 1] = class .. " " .. preset.name .. " " .. #body end
+      end
+      if #preset.name > 16 or names[class .. preset.name] then bad[#bad + 1] = "name " .. preset.name end
+      names[class .. preset.name] = true
+      count = count + 1
+    end
+  end
+  check(classes == 9 and #bad == 0, "ready-made drawers: all nine classes, each fits a macro and its name (" .. count .. "; " .. table.concat(bad, ", ") .. ")")
+  UnitFactionGroup = function() return "Alliance" end
+  local ally = table.concat(P.Contents(P.Presets.MAGE[1]), " ")
+  UnitFactionGroup = function() return "Horde" end
+  local horde = table.concat(P.Contents(P.Presets.MAGE[1]), " ")
+  check(ally:find("spell:3561") and not ally:find("spell:3567") and horde:find("spell:3567") and not horde:find("spell:3561")
+    and ally:find("spell:1297659") and horde:find("spell:1297659"), "ready-made drawers: a Mage's portals are their side's")
+  UnitFactionGroup = sideWas
+
+  check(#dr.actions == 2 and dr.actions[1].name:find(L.DRAWERS_SET_ASPECTS) and dr.actions[2].name:find(L.DRAWERS_SET_TRAPS),
+    "ready-made drawers: the page lists your class's only")
+  local function total() local n = 0; for _ in pairs(MACROS) do n = n + 1 end; return n end
+  local function refused() return UIErrorsFrame.errors[#UIErrorsFrame.errors] end
+  MACROS = { [1] = { L.DRAWERS_SET_ASPECTS, 1, "#drawer\n#/cast spell:5118" }, [121] = { L.DRAWERS_SET_TRAPS, 1, "/cast Freezing Trap" } }
+  KNOWN = {}
+  enable(dr); runTimers()
+  dr.actions[1].fn()
+  check(total() == 2 and refused() == L.DRAWERS_SET_NO_SPELLS:format(L.DRAWERS_SET_ASPECTS), "ready-made drawers: none while you know nothing of it")
+  KNOWN = { [5118] = true, [13163] = true }
+  PICKED = nil; dr.actions[1].fn()
+  local at = PICKED
+  check(at == 122 and MACROS[at][1] == L.DRAWERS_SET_ASPECTS and MACROS[at][3]:find("^#drawer\n#/cast spell:13165\n") and MACROS[at][3]:find("/click FGBDrawer%d+$"),
+    "ready-made drawers: a click makes a character macro that already works, on the cursor")
+  local function shownSpells()
+    local n, out = tonumber(MACROS[at][3]:match("FGBDrawer(%d+)$")), {}
+    for _, b in ipairs(_G["FGBDrawer" .. n]._refs.box.buttons) do if b._attr.type then out[#out + 1] = b.action.id end end
+    return table.concat(out, ",")
+  end
+  check(shownSpells() == "13163,5118", "ready-made drawers: only the spells you know (" .. shownSpells() .. ")")
+  PICKED = nil; dr.actions[1].fn()
+  check(PICKED == at and total() == 3, "ready-made drawers: a second click only picks it up")
+  dr.actions[2].fn()
+  check(total() == 3, "ready-made drawers: your own macro of that name is no drawer, and nothing is made without a spell")
+  -- A spell learned later; and one whose rank 1 is gone from the spellbook for a higher rank.
+  KNOWN[13159] = true; fire("SPELLS_CHANGED"); runTimers()
+  check(shownSpells() == "13163,5118,13159", "ready-made drawers: a spell learned later shows up (" .. shownSpells() .. ")")
+  local bookWas, nameWas = BOOK, SPELLNAMES[13165]
+  SPELLNAMES[13165] = "Aspect of the Hawk"; BOOK = { { id = 14319, name = "Aspect of the Hawk", sub = "Rank 3" } }
+  fire("SPELLS_CHANGED"); runTimers()
+  check(shownSpells() == "13165,13163,5118,13159", "ready-made drawers: a higher rank counts as knowing the spell (" .. shownSpells() .. ")")
+  BOOK, SPELLNAMES[13165] = bookWas, nameWas
+  -- Poisons are items: made only with one in the bags.
+  BAGS = {}; P.Take(P.Presets.ROGUE[1])
+  check(total() == 3 and refused() == L.DRAWERS_SET_NO_ITEMS:format(L.DRAWERS_SET_POISONS), "ready-made drawers: no poisons carried, no macro")
+  BAGS[2892] = 4; P.Take(P.Presets.ROGUE[1])
+  check(total() == 4 and MACROS[PICKED][3]:find("#/use item:2892"), "ready-made drawers: poisons, once you carry one")
+  -- No room, in combat, module off: nothing made.
+  local before = MACROS
+  MACROS = {}; for i = 121, 150 do MACROS[i] = { "m" .. i, 1, "/dance" } end
+  PICKED = nil; dr.actions[1].fn()
+  check(total() == 30 and PICKED == nil and refused() == L.DRAWERS_SET_FULL, "ready-made drawers: says when there is no room")
+  MACROS = {}
+  COMBAT = true; dr.actions[1].fn(); COMBAT = false
+  check(total() == 0 and PICKED == nil, "ready-made drawers: nothing in combat")
+  MACROS = before
+  disable(dr); dr.actions[1].fn()
+  check(PICKED == nil and not MACROS[at][3]:find("/click"), "ready-made drawers: nothing while Drawer Macros is off")
+  MACROS, KNOWN, BAGS = macrosWas, knownWas, bagsWas
+  enable(dr); runTimers()
 end

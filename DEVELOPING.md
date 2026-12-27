@@ -57,7 +57,7 @@ Module names (saved-data keys) and their files:
 | `GearboxLootMethod` | `Modules/Groups/LootMethod.lua` |
 | `ExtrasButtonBag` | `Modules/Interface/ButtonBag.lua` |
 | `ExtrasCastBar` | `Modules/Interface/CastBar.lua` |
-| `ExtrasDrawers` | `Modules/Interface/Drawers.lua` |
+| `ExtrasDrawers` | `Modules/Interface/Drawers.lua`, `DrawerEditor.lua`, `DrawerPresets.lua` |
 | `ExtrasErrorText` | `Modules/Interface/ErrorText.lua` |
 | `GearboxMinimapButton` | `Modules/Interface/MinimapButton.lua` |
 | `ExtrasPerformance` | `Modules/Interface/Performance.lua` |

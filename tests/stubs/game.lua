@@ -133,6 +133,15 @@ function GetMacroInfo(x) if type(x) == "string" then for _, m in pairs(MACROS) d
   local m = MACROS[x]; if m then return m[1], m[2], m[3] end end
 function GetMacroIndexByName(n) for i, m in pairs(MACROS) do if m[1] == n then return i end end return 0 end
 EDITS = 0
+-- A new macro goes to the first free index of its half; PICKED is the one on the cursor.
+function CreateMacro(name, icon, body, perCharacter)
+  assert(not COMBAT, "CreateMacro in combat")
+  local i = perCharacter and 121 or 1
+  while MACROS[i] do i = i + 1 end
+  MACROS[i] = { name, icon, body }
+  return i
+end
+function PickupMacro(i) PICKED = i end
 function EditMacro(i, name, icon, body) assert(not COMBAT, "EditMacro in combat"); EDITS = EDITS + 1; local old = MACROS[i] or {}; MACROS[i] = { name or old[1], icon or old[2], body or old[3] }; return i end
 COMBAT = false
 -- The game says PLAYER_REGEN_DISABLED just before the lockdown starts: its handlers may still change
@@ -971,6 +980,7 @@ C_AddOnProfiler = {
 
 -- Names every Forever client has, which modules call without asking whether they exist. Values as in
 -- the client's generated documentation; each answers "nothing there" unless a check says otherwise.
+Constants.MacroConsts = { MAX_ACCOUNT_MACROS = 120, MAX_CHARACTER_MACROS = 30 }
 Constants.QuestWatchConsts = { MAX_QUEST_WATCHES = 25 }
 Constants.LegacyConsts = { LEGACY_TREE_PROFESSIONS_ID = 1187 }
 Enum.ItemClass = { Weapon = 2, Projectile = 6, Recipe = 9, Miscellaneous = 15 }
