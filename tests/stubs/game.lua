@@ -381,7 +381,7 @@ VENDOR = { { id = 3030, price = 50, stack = 200, max = 1000 }, { id = 159, price
 function GetMerchantNumItems() return #VENDOR end
 function GetMerchantItemID(i) return VENDOR[i] and VENDOR[i].id end
 function GetMerchantItemLink(i) return "item:" .. VENDOR[i].id end
-C_MerchantFrame = { GetItemInfo = function(i) local v = VENDOR[i]; return { price = v.price, stackCount = v.stack, numAvailable = -1, isPurchasable = true } end }
+C_MerchantFrame = { GetItemInfo = function(i) local v = VENDOR[i]; return { price = v.price, stackCount = v.stack, numAvailable = v.left or -1, hasExtendedCost = v.currency or false, isPurchasable = true } end }
 function GetMerchantItemMaxStack(i) return VENDOR[i].max end
 BUYS = {}
 function BuyMerchantItem(i, n)
@@ -423,7 +423,7 @@ oldSpellName = C_Spell.GetSpellName
 C_Spell.GetSpellName = function(id) return SPELLNAMES[id] or (oldSpellName and oldSpellName(id)) end
 C_Spell.GetSpellPowerCost = function(id) if MANACOST[id] then return { { type = 0, cost = MANACOST[id], costPerSec = 0 } } end return {} end
 GameFontNormal = mock()
-NUM_BAG_SLOTS = 4
+NUM_BAG_SLOTS, NUM_TOTAL_EQUIPPED_BAG_SLOTS = 4, 5 -- the fifth is the reagent bag
 BAG0 = { 4540, 3030, 117, 4540 }
 -- Replaces the C_Container above, so GetItemCooldown is gone from here on.
 C_Container = { GetContainerNumSlots = function(b) return b == 0 and #BAG0 or 0 end, GetContainerItemID = function(b, s) return b == 0 and BAG0[s] or nil end,
@@ -443,7 +443,7 @@ C_Item.GetItemCount = function(id, ...) return oldCount(id, ...) end
 -- Forever: ReagentsFromBankAllowed() is false, so crafting counts the bags only.
 ItemUtil = { GetCraftingReagentCount = function(id) return C_Item.GetItemCount(id, false, false, false, false) end }
 BAGS[2589] = 7
-C_TradeSkillUI = { GetRecipeSchematic = function(spell) if spell == 3275 then return { recipeID = 1, outputItemID = 1251,
+C_TradeSkillUI = { GetRecipeInfo = function() return nil end, GetRecipeSchematic = function(spell) if spell == 3275 then return { recipeID = 1, outputItemID = 1251,
   reagentSlotSchematics = { { required = true, quantityRequired = 2, reagents = { { itemID = 2589 } } } } } end end }
 C_CurrencyInfo = { GetCurrencyInfo = function() end, GetCurrencyLink = function() return nil end }
 -- Soft target.
@@ -546,6 +546,10 @@ LOOT_ITEM_PUSHED_SELF_MULTIPLE = "You receive item: %sx%d."
 LOOT_ITEM = "%s receives loot: %s."
 LOOT_ITEM_MULTIPLE = "%s receives loot: %sx%d."
 YOU_LOOT_MONEY = "You loot %s"
+LOOT_MONEY_SPLIT = "Your share of the loot is %s."
+LOOT_MONEY_SPLIT_MOD = "Your share of the loot is %s (+%s)"
+CURRENCY_GAINED = "You receive currency: %s"
+CURRENCY_GAINED_MULTIPLE = "You receive currency: %sx%d"
 FACTION_STANDING_INCREASED = "Your %s reputation has increased by %d."
 FACTION_STANDING_DECREASED = "Your %s reputation has decreased by %d."
 FACTION_STANDING_INCREASED_ACH_BONUS = "Your %s reputation has increased by %d. (+%.1f bonus)"
@@ -556,6 +560,9 @@ ITEM_QUALITY0_DESC, ITEM_QUALITY1_DESC, ITEM_QUALITY2_DESC = "Poor", "Common", "
 QUALITY = { [2589] = 1, [2934] = 0, [6948] = 1, [4306] = 1, [12345] = 2 }
 C_Item.GetItemQualityByID = function(x) local id = tonumber(tostring(x):match("item:(%d+)")) or x; return QUALITY[id] end
 function CreateColor(r, g, b, a) return { r, g, b, a } end
+-- Which kind of NPC window is open: INTERACTING = Enum.PlayerInteractionType.<kind>.
+Enum.PlayerInteractionType = { Banker = 8, GuildBanker = 10, CharacterBanker = 67, AccountBanker = 68 }
+C_PlayerInteractionManager = { IsInteractingWithNpcOfType = function(kind) return INTERACTING == kind end }
 C_CurrencyInfo.GetCurrencyInfo = function(id) if id == 1901 then return { name = "Honor", iconFileID = 99, quality = 1, quantity = 150 } end end
 
 ColorManager = { GetAtlasDataForLootBorderItemQuality = function(q) return "loottoast-itemborder-" .. q end }
@@ -566,11 +573,16 @@ function RegisterStateDriver(f, state, rule)
   if InCombatLockdown() then return blocked("RegisterStateDriver", f) end
   DRIVERS[#DRIVERS + 1] = { f = f, state = state, rule = rule } end
 function UnitIsDeadOrGhost() return false end
+C_RecentAllies = { IsSystemEnabled = function() return false end } -- no recent allies
+function UnitIsGhost() return false end
+function UnitHasIncomingResurrection() return false end
+function IsStealthed() return false end
 ON_TAXI = false
 function UnitOnTaxi() return ON_TAXI end
 function UnitInVehicle() return false end
 function IsMounted() return MOUNTED end
 function IsInGroup() return INGROUP end
+function UnitIsGroupLeader() return false end
 function GetPetActionInfo() end -- an empty pet bar
 function IsResting() return false end
 function UnitPowerMax() return 0 end
@@ -884,6 +896,9 @@ C_Map = {
 C_MountJournal = { GetMountFromItem = function() return nil end, GetMountInfoByID = function() return nil end }
 C_TooltipInfo.GetHyperlink = function() return nil end
 C_Spell.IsSpellDataCached = function() return true end
+C_Spell.IsSpellPassive = function() return false end
+C_Spell.IsSpellHarmful = function() return false end
+C_Spell.IsSpellHelpful = function() return false end
 C_Item.IsItemDataCachedByID = function() return true end
 C_SuperTrack = C_SuperTrack or {}
 C_SuperTrack.GetSuperTrackedQuestID = function() return SUPERTRACK end
@@ -985,12 +1000,12 @@ Constants.QuestWatchConsts = { MAX_QUEST_WATCHES = 25 }
 Constants.LegacyConsts = { LEGACY_TREE_PROFESSIONS_ID = 1187 }
 Enum.ItemClass = { Weapon = 2, Projectile = 6, Recipe = 9, Miscellaneous = 15 }
 Enum.ItemWeaponSubclass = { Axe1H = 0, Axe2H = 1, Bows = 2, Guns = 3, Mace1H = 4, Mace2H = 5, Polearm = 6,
-  Sword1H = 7, Sword2H = 8, Warglaive = 9, Staff = 10, Dagger = 15, Thrown = 16, Crossbow = 18, Wand = 19, Fishingpole = 20 }
+  Sword1H = 7, Sword2H = 8, Warglaive = 9, Staff = 10, Unarmed = 13, Dagger = 15, Thrown = 16, Crossbow = 18, Wand = 19, Fishingpole = 20 }
 NUM_PET_ACTION_SLOTS = 10
 function IsXPUserDisabled() return false end
 C_Secrets = { ShouldAurasBeSecret = function() return false end }
 Enum.ItemMiscellaneousSubclass = { CompanionPet = 2, Mount = 5 }
-Enum.BagIndex = { Keyring = -1, Backpack = 0 }
+Enum.BagIndex = { Keyring = -1, Backpack = 0, ReagentBag = 5 }
 Enum.LootSlotType = { None = 0, Item = 1, Money = 2 }
 Enum.LootMethod = { Freeforall = 0, Roundrobin = 1, Masterlooter = 2, Group = 3, Needbeforegreed = 4, Personal = 5 }
 Enum.UIMapType = { Zone = 3 }
@@ -1038,6 +1053,7 @@ InboxTooMuchMail = mock("InboxTooMuchMail")
 function GetInboxItemLink() return nil end
 function IsTradeskillTrainer() return false end
 function GetNumTrainerServices() return 0 end
+function GetTrainerServiceNumAbilityReq() return 0 end
 function GetTrainerServiceStepIndex() return nil end
 function GetTrainerServiceSkillLine() return nil end
 function CanAutoSetGamePadCursorControl() return false end

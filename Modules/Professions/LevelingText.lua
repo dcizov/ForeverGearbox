@@ -336,6 +336,13 @@ local function materialTip(owner, itemID, row)
         GameTooltip:AddDoubleLine(i == 1 and L.SKILLUP_TIP_MERCHANTS or " ", m.name .. "  |cffbbab8f" .. where .. "|r",
             1, 0.82, 0, 1, 1, 1)
     end
+    -- A small stock someone had: worth a look on the way, not counted on.
+    for i, few in ipairs(SkillUp.SmallStock(itemID)) do
+        if i > 2 then break end
+        if i == 1 then GameTooltip:AddLine(L.SKILLUP_TIP_STOCK, 1, 0.82, 0) end
+        GameTooltip:AddDoubleLine(few.place.name .. "  |cffbbab8f" .. (few.place.zone or "?") .. "|r",
+            L.SKILLUP_TIP_STOCK_LEFT:format(few.left) .. " · " .. coins(few.price), 1, 1, 1, 1, 1, 1)
+    end
     local elsewhere = SkillUp.Elsewhere(itemID)
     if elsewhere then
         if elsewhere.mail > 0 then GameTooltip:AddLine(L.SKILLUP_IN_MAIL:format(elsewhere.mail), GREEN[1], GREEN[2], GREEN[3]) end

@@ -84,6 +84,88 @@ check(WORN[14] == 1003, "trinkets: put on a moment after the cursor is let go")
 GetCursorInfo = oldCur
 Trinkets.Choose(14, 1005)
 
+-- The queue: a second click takes one back, one trinket is queued for one slot only, and a pick made while
+-- another swap is on its way waits for it instead of being refused.
+do
+  local worn, bag, equip, locked = WORN, TBAG, C_Item.EquipItemByName, C_Item.IsLocked
+  runUntil(now + 3)
+  WORN, TBAG, EQUIPS = { [13] = 1001, [14] = 1005 }, { 1002, 1003, 1004 }, {}
+  COMBAT = true; Trinkets.Choose(14, 1003); Trinkets.OpenMenu(14)
+  local hints, hint = {}, ns.Hint
+  ns.Hint = function(_, text) hints[#hints + 1] = text end
+  for _, e in ipairs(E) do if e._shown and (e.itemID == 1003 or e.itemID == 1002) then e._scripts.OnEnter(e); hints[e.itemID] = hints[#hints - 1] end end
+  ns.Hint = hint
+  check(hints[1003] == ns.L.TRINKETS_HINT_QUEUED and hints[1002] == ns.L.TRINKETS_HINT_ENTRY, "trinkets: the menu says so on the queued one only")
+  Trinkets.Choose(14, 1003)
+  check(not Trinkets.Buttons[14]._checked, "trinkets: clicking the queued one again takes it back")
+  COMBAT = false; Trinkets.Rotate(); check(#EQUIPS == 0, "trinkets: and it stays off after combat")
+  COMBAT = true; Trinkets.Choose(14, 1003); Trinkets.Choose(14, 1002)
+  Trinkets.Choose(13, 1002); check(Trinkets.Buttons[13]._checked and not Trinkets.Buttons[14]._checked, "trinkets: queued for the other slot instead, not for both")
+  COMBAT = false; Trinkets.Rotate()
+  check(#EQUIPS == 1 and WORN[13] == 1002 and WORN[14] == 1005, "trinkets: so it goes on once")
+
+  -- Swaps land 0.4 s after the call; until then both slots they touch are locked and refuse another.
+  runUntil(now + 3)
+  local busySlots, refused = {}, 0
+  C_Item.IsLocked = function(loc) return busySlots[loc.equipmentSlot] == true end
+  C_Item.EquipItemByName = function(id, slot)
+    local other = slot == 13 and 14 or 13
+    local from = WORN[other] == id
+    if busySlots[slot] or from and busySlots[other] then refused = refused + 1 return end
+    busySlots[slot] = true
+    if from then busySlots[other] = true end
+    C_Timer.After(0.4, function() busySlots[slot] = nil; if from then busySlots[other] = nil end; equip(id, slot) end)
+  end
+  WORN, TBAG = { [13] = 1001, [14] = 1005 }, { 1002, 1003, 1004 }
+  COMBAT = true; Trinkets.Choose(13, 1005); Trinkets.Choose(14, 1003); COMBAT = false; Trinkets.Rotate()
+  runUntil(now + 5)
+  check(WORN[13] == 1005 and WORN[14] == 1003 and refused == 0, "trinkets: both queued picks go on when one comes from the other slot")
+  Trinkets.Choose(13, 1002); Trinkets.Choose(13, 1004); runUntil(now + 5)
+  check(WORN[13] == 1004 and refused == 0, "trinkets: a second click while the first swap lands counts")
+  Trinkets.Choose(13, 1003); Trinkets.Choose(14, 1002); runUntil(now + 5)
+  check(WORN[13] == 1003 and WORN[14] == 1002 and refused == 0, "trinkets: as does one for the other slot, whose trinket just left")
+  WORN, TBAG = { [13] = 1001, [14] = 1005 }, { 1002, 1003, 1004 }; Trinkets.AsWorn()
+  Trinkets.Choose(13, 1002); Trinkets.Choose(14, 1001); runUntil(now + 5)
+  check(WORN[13] == 1002 and WORN[14] == 1001 and refused == 0, "trinkets: one just leaving the other slot goes on once it is off")
+  -- The rotation leaves a slot alone whose pick still waits.
+  WORN, TBAG = { [13] = 1001, [14] = 1004 }, { 1002, 1003 }; Trinkets.AsWorn()
+  tr.db.rotation, tr.db.list14 = true, { 1003 }; CD[1004] = 200; EQUIPS = {}
+  Trinkets.Choose(13, 1002); Trinkets.Choose(14, 1001); Trinkets.Rotate(); runUntil(now + 5)
+  check(WORN[14] == 1001 and #EQUIPS == 2, "trinkets: the rotation doesn't get in before a waiting pick (" .. #EQUIPS .. " swaps)")
+  tr.db.rotation, tr.db.list14, CD[1004] = false, {}, nil
+  -- The game's lock may show late: what was asked for is enough to wait.
+  C_Item.IsLocked = function() return false end
+  WORN, TBAG = { [13] = 1001, [14] = 1005 }, { 1002, 1003, 1004 }; Trinkets.AsWorn()
+  Trinkets.Choose(13, 1005); Trinkets.Choose(14, 1003); runUntil(now + 5)
+  check(WORN[13] == 1005 and WORN[14] == 1003 and refused == 0, "trinkets: also while the lock doesn't show")
+  -- Queued for one slot during a cast, then put straight on in the other.
+  WORN, TBAG = { [13] = 1001, [14] = 1005 }, { 1002, 1003, 1004 }; Trinkets.AsWorn()
+  CASTING = { "Frostbolt" }; Trinkets.Choose(13, 1002); CASTING = nil; Trinkets.Choose(14, 1002); runUntil(now + 5)
+  check(WORN[13] == 1001 and WORN[14] == 1002, "trinkets: put on in one slot, it no longer waits for the other")
+  C_Item.EquipItemByName, C_Item.IsLocked, WORN, TBAG = equip, locked, worn, bag
+  runUntil(now + 3)
+end
+
+-- A worn trinket the game hasn't loaded yet (just logged in) isn't taken for one without a Use.
+do
+  local worn, bag, cached = WORN, TBAG, C_Item.IsItemDataCachedByID
+  local loaded = false
+  C_Item.IsItemDataCachedByID = function(id) return id ~= 1002 or loaded end
+  USE[1002] = nil
+  for _, mode in ipairs({ false, true }) do
+    loaded = false; tr.db.rotation, tr.db.priorityMode = true, mode
+    WORN, TBAG, EQUIPS = { [13] = 1002, [14] = 1005 }, { 1001 }, {}
+    tr.db.list13, tr.db.priorities13 = { 1001, 1002 }, { [1002] = 2 }; Trinkets.AsWorn()
+    Trinkets.Rotate(); check(#EQUIPS == 0, "trinkets: not swapped before the game has loaded it" .. (mode and " (priorities)" or ""))
+    loaded = true; runUntil(now + 1.5)
+    check(WORN[13] == 1001, "trinkets: looked at again a moment later" .. (mode and " (priorities)" or ""))
+    runUntil(now + 3)
+  end
+  USE[1002] = 502
+  tr.db.rotation, tr.db.priorityMode, tr.db.list13, tr.db.priorities13 = false, false, {}, {}
+  C_Item.IsItemDataCachedByID, WORN, TBAG = cached, worn, bag; Trinkets.AsWorn()
+end
+
 -- Rotation.
 tr.db.rotation = true
 tr.db.list13 = { 1001, 1002, 1003 }
@@ -717,7 +799,7 @@ do
   end
   local k13, k14 = Trinkets.KeyButtons[13], Trinkets.KeyButtons[14]
   enable(tr)
-  check(listed == 2 and k13:GetAttribute("type1") == "item" and k13:GetAttribute("item") == "13" and k14:GetAttribute("item") == "14",
+  check(listed == 3 and k13:GetAttribute("type1") == "item" and k13:GetAttribute("item") == "13" and k14:GetAttribute("item") == "14",
     "trinkets: the two keys use the two slots")
   check(k13:GetAttribute("useOnKeyDown") == nil and not k13._shown, "trinkets: on press or release as the player has it set, from a hidden button")
   local hot = Trinkets.Buttons[13].HotKey

@@ -76,16 +76,21 @@ local module = ns.Register("ExtrasSkillUp", L.SKILLUP_DESC, {
     keptRoutes = {},      -- skill line -> { target, ids = { recipeID, ... } }
     vendor = {},          -- itemID -> copper a merchant asked for one
     listings = {},        -- itemID -> { seenAt, { unitPrice, quantity }, ... } cheapest first, own excluded
-    trained = {},         -- recipe name -> { cost, required skill } as a trainer offered it
+    trained = {},         -- recipe name -> { cost, required skill, specialization's spell? } as a trainer offered it
     recipePlans = {},     -- recipe name -> { price, required skill, plan item } seen at a merchant
     routeNeed = {},       -- skill line -> { steps = { { from, to, items = { [itemID] = count } } }, alts }: what each profession's last route uses of what it buys
-    shops = {},           -- npcID -> { name, mapID, x, y, items = { [itemID] = true } } merchants met
+    shops = {},           -- npcID -> { name, mapID, x, y, items = { [itemID] = true } } merchants met;
+                          -- (few = { [itemID] = { left, price } }: small stocks);
+                          -- these three also { sides = { Alliance = true } }: whose characters met it
     itemNames = {},       -- itemID -> { name, quality } the panel showed, so a name the client has not
                           -- loaded yet shows at once; namesLocale says the client language they are in
     namesLocale = "",
     trainerSpots = {},    -- npcID -> { name, mapID, x, y, profession } trainers met
     auctionSpots = {},    -- npcID -> { name, mapID, x, y } auctioneers met
 })
+
+-- What belongs to one character's skill; the rest (places met, prices, skipped recipes) serves all.
+module.perCharacter = { targets = true, keptRoutes = true, routeNeed = true }
 
 module.title = L.SKILLUP_TITLE
 module.category = "professions"

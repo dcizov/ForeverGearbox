@@ -43,7 +43,7 @@ local module = ns.Register("ExtrasLootLog", L.LOOTFEED_DESC, {
     growUp = true,
     tooltips = false,
     hideChat = true,
-    historyWindow = {}, -- where the /loot window was dragged: { point, relPoint, x, y } (LootHistory.lua)
+    historyWindow = {}, -- where the history window was dragged: { point, relPoint, x, y } (LootHistory.lua)
     x = 330,
     y = 0,
     scale = 100,
@@ -52,17 +52,40 @@ local module = ns.Register("ExtrasLootLog", L.LOOTFEED_DESC, {
 module.title = L.LOOTFEED_TITLE
 module.category = "items"
 
--- Session history (this login only, not saved): what the player gained, for /loot
--- (LootHistory.lua). Each record: { time, kind, id, link, name, icon, quality, count }; money and
--- experience also add to the totals. Listeners get (record) after each one.
-local History = { records = {}, money = 0, xp = 0, listeners = {} }
+-- Session history (this login only, not saved): what the player gained, for /loothistory
+-- (LootHistory.lua). Each record: { time, kind, id, link, name, icon, quality, count }. Only the last
+-- MAX_RECORDS are kept, so the sums stand apart: money, xp, itemCount, and byItem (key -> one entry
+-- with the count of all of that item; the key is History.ItemKey, the feed's rows use it too). Listeners get
+-- (record) after each one.
+local History = { records = {}, byItem = {}, itemCount = 0, money = 0, xp = 0, listeners = {} }
 ns.LootHistory = History
 local MAX_RECORDS = 500
+-- One item ID can come with different suffixes ("of the Bear", "of the Owl"): the name tells them apart.
+function History.ItemKey(id, name)
+    return "item:" .. id .. ":" .. name
+end
+local function addItem(record)
+    local key = History.ItemKey(record.id, record.name)
+    local sum = History.byItem[key]
+    if not sum then
+        sum = { kind = "item", id = record.id, link = record.link, name = record.name, icon = record.icon,
+            quality = record.quality, count = 0 }
+        History.byItem[key] = sum
+    end
+    sum.count = sum.count + record.count
+    History.itemCount = History.itemCount + record.count
+end
+function History.Clear()
+    wipe(History.records)
+    wipe(History.byItem)
+    History.itemCount, History.money, History.xp = 0, 0, 0
+end
 function History.Add(record)
     record.time = time()
     local list = History.records
     list[#list + 1] = record
     if #list > MAX_RECORDS then table.remove(list, 1) end
+    if record.kind == "item" then addItem(record) end
     if record.kind == "money" then History.money = History.money + record.count end
     if record.kind == "xp" then History.xp = History.xp + record.count end
     for _, fn in ipairs(History.listeners) do Kit.Call(fn, record) end
@@ -70,7 +93,7 @@ end
 function History.Watch(fn)
     History.listeners[#History.listeners + 1] = fn
 end
--- The /loot window's toggle, which LootHistory.lua hands over once its window code has loaded.
+-- The history window's toggle, which LootHistory.lua hands over once its window code has loaded.
 -- Callers ask CanToggle and call Toggle; neither looks into this table for a field another file set.
 local openWindow
 function History.SetToggle(fn) openWindow = fn end
@@ -191,7 +214,10 @@ local readItem = reader({ "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_SELF", "LOOT_ITE
     "LOOT_ITEM_PUSHED_SELF", "LOOT_ITEM_CREATED_SELF_MULTIPLE", "LOOT_ITEM_CREATED_SELF",
     "LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE", "LOOT_ITEM_BONUS_ROLL_SELF" })
 -- Self money lines (CHAT_MSG_MONEY), only to take them out of chat.
-local readMoney = reader({ "YOU_LOOT_MONEY", "LOOT_MONEY_SPLIT" })
+local readMoney = reader({ "YOU_LOOT_MONEY", "YOU_LOOT_MONEY_MOD", "YOU_LOOT_MONEY_GUILD",
+    "LOOT_MONEY_SPLIT", "LOOT_MONEY_SPLIT_MOD", "LOOT_MONEY_SPLIT_GUILD" })
+-- Currency gained (CHAT_MSG_CURRENCY), only to take it out of chat; a loss is no gain and stays there.
+local readCurrency = reader({ "CURRENCY_GAINED_MULTIPLE", "CURRENCY_GAINED_MULTIPLE_BONUS", "CURRENCY_GAINED" })
 
 -- Bonus variants (achievement, Recruit-a-Friend) differ only in trailing text; args 1 and 2 are
 -- still faction name and amount.
@@ -241,6 +267,18 @@ local function qualityFromLink(link)
     end
 end
 
+-- An item's quality, or nil when neither the client nor the link tells.
+local function qualityOf(link)
+    local quality = C_Item.GetItemQualityByID(link)
+    if not Kit.IsNumber(quality) then quality = qualityFromLink(link) end -- not cached yet
+    return Kit.IsNumber(quality) and quality or nil
+end
+
+-- Whether the feed shows an item of this quality (an unknown one is shown).
+local function goodEnough(quality)
+    return not quality or quality >= lowestQuality()
+end
+
 -- Whether the item's tooltip says it starts a quest (ITEM_STARTS_QUEST), from the tooltip data.
 local function startsQuest(link)
     local data = C_TooltipInfo.GetHyperlink(link)
@@ -252,31 +290,39 @@ local function startsQuest(link)
 end
 
 local function onItem(_, text)
-    if not module.db.items or not Kit.IsText(text) then return end
+    if not Kit.IsText(text) then return end
     local args = readItem(text)
     local link = args and args[1]
     if not link then return end -- someone else's loot: it stays in chat
     local id = tonumber(link:match("item:(%d+)"))
     if not id then return end
-    local quality = C_Item.GetItemQualityByID(link)
-    if not Kit.IsNumber(quality) then quality = qualityFromLink(link) end -- not cached yet
-    if not Kit.IsNumber(quality) then quality = nil end
-    History.Add({ kind = "item", id = id, link = link, name = link:match("%[(.-)%]") or link,
-        icon = C_Item.GetItemIconByID(id), quality = quality, count = tonumber(args[2]) or 1 })
-    if quality and quality < lowestQuality() then return end
+    local quality, name = qualityOf(link), link:match("%[(.-)%]") or link
+    local icon, count = C_Item.GetItemIconByID(id), tonumber(args[2]) or 1
+    History.Add({ kind = "item", id = id, link = link, name = name, icon = icon, quality = quality, count = count })
+    if not module.db.items or not goodEnough(quality) then return end
     local color = quality and Rows.QualityColor(quality) or Rows.WHITE
     local db = module.db
-    feed.Add({ kind = "item", key = "item:" .. id, id = id, link = link, count = tonumber(args[2]) or 1,
-        quality = quality, name = link:match("%[(.-)%]") or link, icon = C_Item.GetItemIconByID(id), color = color,
+    feed.Add({ kind = "item", key = History.ItemKey(id, name), id = id, link = link, count = count,
+        quality = quality, name = name, icon = icon, color = color,
         sub = ownedText, short = ownedShort,
         glow = db.questGlow and startsQuest(link) and QUEST_GLOW or nil,
         duration = quality and quality >= RARE and db.rareDuration > 0 and db.rareDuration or nil })
 end
 
 -- PLAYER_MONEY gives no delta, so the previous balance is tracked. Gains while a vendor, mailbox,
--- trade or auction window is open are not loot and are skipped (Mailbox has its own summary).
+-- trade or auction window is open are not loot and are skipped (Mailbox has its own summary); nor is
+-- gold taken out of a bank. The banks are asked for by the kind of NPC, not their window: bag addons
+-- put their own in its place.
 local lastMoney
+local function atBank()
+    local kinds = Enum.PlayerInteractionType
+    for _, kind in ipairs({ kinds.Banker, kinds.CharacterBanker, kinds.AccountBanker, kinds.GuildBanker }) do
+        if C_PlayerInteractionManager.IsInteractingWithNpcOfType(kind) then return true end
+    end
+    return false
+end
 local function busyWithMoney()
+    if atBank() then return true end
     for _, name in ipairs({ "MerchantFrame", "MailFrame", "TradeFrame", "AuctionHouseFrame", "AuctionFrame" }) do
         local f = _G[name]
         if f and f:IsShown() then return true end
@@ -296,11 +342,18 @@ local function onMoney()
         onMerge = function(e) e.name = GetMoneyString(e.count, true) end })
 end
 
+-- Currencies the game only counts with (talent resets, renown ranks): the client's tables leave their
+-- description empty or mark them [DNT], in every language.
+local function isInternal(info)
+    if info.description == "" then return true end
+    return (info.name .. (info.description or "")):find("[DNT]", 1, true) ~= nil
+end
+
 -- CURRENCY_DISPLAY_UPDATE payload: currencyID, quantity, quantityChange, ... Losses are ignored.
 local function onCurrency(_, currencyID, _, change)
     if not module.db.currency or not (Kit.IsNumber(currencyID) and Kit.IsNumber(change)) or change <= 0 then return end
     local info = C_CurrencyInfo.GetCurrencyInfo(currencyID)
-    if not info then return end
+    if not info or isInternal(info) then return end
     local link = C_CurrencyInfo.GetCurrencyLink(currencyID, change)
     feed.Add({ kind = "currency", key = "currency:" .. currencyID, id = currencyID, link = link, count = change,
         name = info.name, icon = info.iconFileID, color = Rows.QualityColor(info.quality or 1), quality = info.quality,
@@ -341,8 +394,9 @@ local function onFaction(_, text)
 end
 
 -- Experience: PLAYER_XP_UPDATE carries no amount, so the last reading is kept. A level-up adds
--- what was left of the old level to what the new one already has.
-local lastXP, lastMax, lastLevel
+-- what was left of the old level to what the new one already has. A new level shows in the experience
+-- itself (less than before, or another amount to reach): UnitLevel can still give the old one here.
+local lastXP, lastMax
 local function readXP()
     local xp, max, level = UnitXP("player"), UnitXPMax("player"), UnitLevel("player")
     if Kit.IsNumber(xp) and Kit.IsNumber(max) and Kit.IsNumber(level) then return xp, max, level end
@@ -359,15 +413,14 @@ end
 
 local function onXP(_, unit)
     if unit and unit ~= "player" then return end
-    local xp, max, level = readXP()
+    local xp, max = readXP()
     if not xp then return end
     local gained
-    if lastXP and level == lastLevel then
-        gained = xp - lastXP
-    elseif lastXP and level > lastLevel then
-        gained = (lastMax - lastXP) + xp
+    if lastXP then
+        local newLevel = xp < lastXP or max ~= lastMax
+        gained = newLevel and (lastMax - lastXP) + xp or xp - lastXP
     end
-    lastXP, lastMax, lastLevel = xp, max, level
+    lastXP, lastMax = xp, max
     if not gained or gained <= 0 then return end
     History.Add({ kind = "xp", count = gained, name = L.LOOTFEED_XP_LINE:format(gained), icon = XP })
     if not module.db.experience then return end
@@ -417,17 +470,18 @@ local function onBags()
 end
 
 -- Hide Loot in Chat ---------------------------------------------------------------------------------
--- A chat filter takes out the lines the feed shows instead: your own loot (when Items is on), your
--- money (Money) and currencies (Currency). It moves your loot from chat to the feed; it deletes
+-- A chat filter takes out the lines the feed shows instead: your own loot (when Items is on, and from
+-- Lowest Quality up), your money (Money) and currencies you gain (Currency). It moves your loot from chat to the feed; it deletes
 -- nothing: lines the feed doesn't show, others' loot and rolls, stay in chat.
 local function shownInFeed(event, text)
     if not (module.enabled and module.db.hideChat and Kit.IsText(text)) then return false end
     local db = module.db
     if event == "CHAT_MSG_LOOT" then
-        return readItem(text) ~= nil and db.items
+        local args = db.items and readItem(text)
+        return args and args[1] ~= nil and goodEnough(qualityOf(args[1])) or false
     end
     if event == "CHAT_MSG_MONEY" then return db.money and readMoney(text) ~= nil end
-    if event == "CHAT_MSG_CURRENCY" then return db.currency end
+    if event == "CHAT_MSG_CURRENCY" then return db.currency and readCurrency(text) ~= nil end
     return false
 end
 
@@ -452,7 +506,7 @@ module.OnEnable = function(self)
     setFilters(module.db.hideChat)
     local frame = feed.Show()
     lastMoney = GetMoney() -- baseline; without it the first gain after enabling is dropped
-    lastXP, lastMax, lastLevel = readXP()
+    lastXP, lastMax = readXP()
     lastFree = freeSlots()
     self:On("CHAT_MSG_LOOT", onItem)
     self:On("PLAYER_MONEY", onMoney)

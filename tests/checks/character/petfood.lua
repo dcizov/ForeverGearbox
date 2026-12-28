@@ -17,3 +17,18 @@ overlay._scripts.OnClick(overlay)
 overlay._scripts.OnClick(overlay); check(not petbar._shown, "pet food: click again closes")
 COMBAT = true; overlay._scripts.OnClick(overlay); COMBAT = false
 check(not petbar._shown and UIErrorsFrame.errors[#UIErrorsFrame.errors] == ns.L.PETFOOD_IN_COMBAT, "pet food: refuses in combat, in red error text")
+
+-- Raw meat and fish lie in the reagent bag (bag 5), which the row looks through too.
+do
+  local slots, item, eat = C_Container.GetContainerNumSlots, C_Container.GetContainerItemID, C_PetInfo.CanPetEatItem
+  local BAGS5 = { [0] = { 4540 }, [5] = { 2589, 12208 } }
+  C_Container.GetContainerNumSlots = function(b) return BAGS5[b] and #BAGS5[b] or 0 end
+  C_Container.GetContainerItemID = function(b, s) return BAGS5[b] and BAGS5[b][s] end
+  C_PetInfo.CanPetEatItem = function(id) return id == 4540 or id == 12208 end
+  if petbar._shown then overlay._scripts.OnClick(overlay) end
+  overlay._scripts.OnClick(overlay)
+  check(petbar._shown and petbar.buttons[2]._shown and petbar.buttons[2]._attr.macrotext == "/cast Feed Pet\n/use item:12208"
+    and not petbar.buttons[3]._shown, "pet food: raw meat in the reagent bag is offered too, cloth is not")
+  overlay._scripts.OnClick(overlay)
+  C_Container.GetContainerNumSlots, C_Container.GetContainerItemID, C_PetInfo.CanPetEatItem = slots, item, eat
+end

@@ -389,7 +389,7 @@ end
 -- each file that only adds to a module (it registers none).
 do
   local COMPANIONS = {
-    BuffReminderButtons = "ExtrasBuffReminder", DrawerEditor = "ExtrasDrawers", DrawerPresets = "ExtrasDrawers",
+    BuffReminderButtons = "ExtrasBuffReminder", BuffReminderOwn = "ExtrasBuffReminder", DrawerEditor = "ExtrasDrawers", DrawerPresets = "ExtrasDrawers",
     LootFeedRows = "ExtrasLootLog", LootHistory = "ExtrasLootLog", StockpileWindow = "ExtrasStockpile",
     TrinketsBar = "GearboxTrinkets",
     LevelingAuction = "ExtrasSkillUp", LevelingJob = "ExtrasSkillUp", LevelingPanel = "ExtrasSkillUp",

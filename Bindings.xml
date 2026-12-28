@@ -1,8 +1,9 @@
 <Bindings>
-    <!-- Loaded by the client on its own (not in the .toc). Trinkets' two keys: each clicks a hidden secure
-         button that Modules/Character/TrinketsBar.lua makes. The section's title and the names are
-         globals set there (BINDING_HEADER_FOREVERGEARBOX, "BINDING_NAME_CLICK ..."). The name is what the
+    <!-- Loaded by the client on its own (not in the .toc). Trinkets' two keys and Buff Reminder's:
+         each clicks a hidden secure button that Modules/Character/TrinketsBar.lua or
+         BuffReminderButtons.lua makes. The section's title and the names are globals set there (BINDING_HEADER_FOREVERGEARBOX, "BINDING_NAME_CLICK ..."). The name is what the
          player's saved keys hold: never rename one. -->
     <Binding name="CLICK ForeverGearboxTrinketKey1:LeftButton" runOnUp="true" category="BINDING_HEADER_FOREVERGEARBOX"/>
     <Binding name="CLICK ForeverGearboxTrinketKey2:LeftButton" runOnUp="true" category="BINDING_HEADER_FOREVERGEARBOX"/>
+    <Binding name="CLICK ForeverGearboxBuffKey:LeftButton" runOnUp="true" category="BINDING_HEADER_FOREVERGEARBOX"/>
 </Bindings>

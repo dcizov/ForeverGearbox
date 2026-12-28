@@ -12,6 +12,7 @@ local memoized = SkillUp.Memoized
 
 local DAY = 86400
 local MAX_LISTINGS = 40 -- listings kept per item, cheapest first
+local NONE_LISTED = 3600 -- seconds a search that found nothing listed outweighs the scan's price
 
 -- Prices ------------------------------------------------------------------------------------------
 
@@ -47,10 +48,16 @@ local function stale(seenAt)
     return maxAge > 0 and Kit.IsNumber(seenAt) and time() - seenAt > maxAge * DAY
 end
 
--- Auctionator's auction price for one, with the markup; nil when unknown or too old.
+-- A search just now found none for sale (keepListings stores an empty answer then).
+local function noneListed(itemID)
+    local rows = module.db.listings[itemID]
+    return type(rows) == "table" and rows[1] == nil and Kit.IsNumber(rows.seenAt) and time() - rows.seenAt < NONE_LISTED
+end
+
+-- Auctionator's auction price for one, with the markup; nil when unknown or too old, or when none is listed.
 function SkillUp.AuctionPrice(itemID)
     local auction, seenAt = ns.Auctionator.Price(itemID)
-    if not (Kit.IsNumber(auction) and auction > 0) or stale(seenAt) then return nil end
+    if not (Kit.IsNumber(auction) and auction > 0) or stale(seenAt) or noneListed(itemID) then return nil end
     return auction * (1 + (module.db.markup or 0) / 100), "auction", seenAt
 end
 
@@ -199,14 +206,22 @@ local function requiredSkill(index)
     end
 end
 
+-- Whether a merchant is a source for the many a route needs: for gold, and not from a small stock that
+-- runs out (numAvailable; -1 is endless). A recipe is bought once, so its stock doesn't matter.
+function SkillUp.SellsFreely(itemID, info)
+    if not info or info.hasExtendedCost then return false end
+    if not (Kit.IsNumber(info.numAvailable) and info.numAvailable >= 0) then return true end
+    return select(6, C_Item.GetItemInfoInstant(itemID)) == Enum.ItemClass.Recipe
+end
+
 -- MERCHANT_SHOW: what each item costs here, and the plans sold (by the recipe name after the colon).
 function SkillUp.LearnMerchant()
-    local vendor = module.db.vendor
+    local vendor, scarce = module.db.vendor, {}
     for i = 1, GetMerchantNumItems() do
         local id = GetMerchantItemID(i)
         local info = C_MerchantFrame.GetItemInfo(i)
         local price, stack = info and info.price, info and info.stackCount
-        if Kit.IsNumber(id) and Kit.IsNumber(price) and price > 0 and not (info and info.hasExtendedCost) then
+        if Kit.IsNumber(id) and Kit.IsNumber(price) and price > 0 and SkillUp.SellsFreely(id, info) then
             vendor[id] = price / (Kit.IsNumber(stack) and stack > 0 and stack or 1)
             local classID = select(6, C_Item.GetItemInfoInstant(id))
             if classID == Enum.ItemClass.Recipe then
@@ -215,10 +230,27 @@ function SkillUp.LearnMerchant()
                 local skill = requiredSkill(i)
                 if taught and skill then module.db.recipePlans[taught] = { price, skill, id } end
             end
+        elseif Kit.IsNumber(id) then
+            scarce[#scarce + 1] = id
         end
     end
     SkillUp.LearnShop()
+    -- A price kept from such a stock goes, unless another merchant met has plenty.
+    for _, id in ipairs(scarce) do
+        if not SkillUp.MetSelling(id) then vendor[id] = nil end
+    end
     SkillUp.Forget()
+end
+
+-- The specialization a trainer's offer asks for (its spell), or nil. The trainer names it; its spell is one
+-- of those the plans ask for.
+local function specAsked(index)
+    for i = 1, GetTrainerServiceNumAbilityReq(index) or 0 do
+        local name = GetTrainerServiceAbilityReq(index, i)
+        for _, spec in pairs(Kit.IsText(name) and ns.RecipeSpecs or {}) do
+            if C_Spell.GetSpellName(spec) == name then return spec end
+        end
+    end
 end
 
 -- TRAINER_SHOW/UPDATE: each recipe a profession trainer offers, its fee and the skill it asks.
@@ -231,7 +263,7 @@ function SkillUp.LearnTrainer()
         if i ~= step and Kit.IsText(name) and kind ~= "used" then
             local cost = GetTrainerServiceCost(i)
             local _, rank = GetTrainerServiceSkillReq(i)
-            trained[name] = { Kit.IsNumber(cost) and cost or 0, Kit.IsNumber(rank) and rank or 0 }
+            trained[name] = { Kit.IsNumber(cost) and cost or 0, Kit.IsNumber(rank) and rank or 0, specAsked(i) }
         end
     end
     SkillUp.LearnTrainerSpot()

@@ -169,3 +169,72 @@ do -- The addon compartment entry: Stockpile's list while it is on, the settings
   ForeverGearboxStockpile:Hide()
   ns.OpenSettings = oldOpen
 end
+
+do -- Class Reagents: what the spells the player knows use up, added to the list.
+  local L, oldClass, oldMenu, items = ns.L, UnitClass, MenuUtil.CreateContextMenu, Stockpile.Items()
+  local saved, known = {}, {}
+  for id, target in pairs(items) do saved[id] = target; items[id] = nil end
+  local function class(token) UnitClass = function() return token, token end end
+  local function know(...) for _, id in ipairs({ ... }) do known[id] = KNOWN[id] or false; KNOWN[id] = true end end
+  local function forget(...) for _, id in ipairs({ ... }) do KNOWN[id] = nil end end
+  local function clear() for id in pairs(items) do items[id] = nil end end
+  local function listed()
+    local ids = {}
+    for id, target in pairs(items) do ids[#ids + 1] = id .. "x" .. target end
+    table.sort(ids)
+    return table.concat(ids, ",")
+  end
+
+  class("HUNTER")
+  check(not Stockpile.HasClassReagents() and #Stockpile.ClassReagents() == 0, "class reagents: none for a class whose spells use none")
+  class("MAGE")
+  local ok, why = Stockpile.AddClassReagents()
+  check(Stockpile.HasClassReagents() and not ok and why == "STOCKPILE_REAGENTS_NONE" and listed() == "",
+    "class reagents: nothing for spells not learned, and it says so")
+  know(3567, 130); items[17056] = 3
+  local added; ok, why, added = Stockpile.AddClassReagents()
+  check(ok and added == 1 and listed() == "17031x5,17056x3",
+    "class reagents: adds what learned spells use, and leaves an amount already set (" .. listed() .. ")")
+  ok = Stockpile.AddClassReagents()
+  check(not ok and listed() == "17031x5,17056x3", "class reagents: a second click adds nothing")
+  forget(3567, 130); clear()
+
+  class("DRUID"); know(20484, 20739, 20742); Stockpile.AddClassReagents()
+  check(listed() == "17036x5", "class reagents: only the highest rank's seed (" .. listed() .. ")")
+  forget(20484, 20739, 20742); clear()
+
+  class("PRIEST"); know(21562); Stockpile.AddClassReagents()
+  check(listed() == "17028x20", "class reagents: Holy Candles for the first rank (" .. listed() .. ")")
+  clear(); know(21564); Stockpile.AddClassReagents()
+  check(listed() == "17029x20", "class reagents: only Sacred Candles once the second rank is known (" .. listed() .. ")")
+  forget(21562, 21564); clear()
+
+  -- In the window: the Copy From menu offers them, with no other character's list needed.
+  local lists, others = sp.db.lists, {}
+  for key, list in pairs(lists) do if list.items ~= items then others[key] = list; lists[key] = nil end end
+  class("SHAMAN"); know(20608)
+  local entry, click
+  MenuUtil.CreateContextMenu = function(_, build)
+    build(nil, { CreateTitle = function() end, CreateButton = function(_, text, fn) entry, click = text, fn end })
+  end
+  SlashCmdList.FGBSTOCKPILE("")
+  if not ForeverGearboxStockpile:IsShown() then SlashCmdList.FGBSTOCKPILE("") end
+  runTimers()
+  local copy
+  for _, f in ipairs(FRAMES) do if f._parent == ForeverGearboxStockpile and f._text == L.STOCKPILE_COPY_FROM then copy = f end end
+  check(copy and copy:IsShown(), "class reagents: the list's menu button shows while some are missing")
+  if copy then copy._scripts.OnClick(copy) end
+  check(entry == L.STOCKPILE_REAGENTS .. " (1)", "class reagents: the menu offers them with their number (" .. tostring(entry) .. ")")
+  if click then click() end
+  runTimers()
+  check(listed() == "17030x5" and copy and not copy:IsShown(), "class reagents: picked, they are on the list and the button goes")
+  ForeverGearboxStockpile:Hide()
+  disable(sp); ok, why = Stockpile.AddClassReagents(); enable(sp)
+  check(not ok and why == "MODULE_OFF", "class reagents: not while Stockpile is off")
+
+  for key, list in pairs(others) do lists[key] = list end
+  for id, was in pairs(known) do KNOWN[id] = was or nil end
+  UnitClass, MenuUtil.CreateContextMenu = oldClass, oldMenu
+  items = Stockpile.Items(); clear()
+  for id, target in pairs(saved) do items[id] = target end
+end

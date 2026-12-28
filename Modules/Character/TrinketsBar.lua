@@ -235,7 +235,7 @@ local function entry(i)
             GameTooltip:AddLine(label:format(module.db.priorityMode and priority or pos), 1, 1, 1, true)
             if Trinkets.Asks(self.itemID) then GameTooltip:AddLine(L.TRINKETS_ASKS, 0.8, 0.8, 0.8, true) end
         end
-        ns.Hint(GameTooltip, L.TRINKETS_HINT_ENTRY)
+        ns.Hint(GameTooltip, Trinkets.Queued(menu.slot) == self.itemID and L.TRINKETS_HINT_QUEUED or L.TRINKETS_HINT_ENTRY)
         if module.db.priorityMode and pos then
             ns.Hint(GameTooltip, L.TRINKETS_HINT_PRIORITY)
         end

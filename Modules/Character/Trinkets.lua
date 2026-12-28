@@ -3,7 +3,8 @@
 -- opens a menu of the trinkets in the bags and the other slot's, and a click there equips it.
 -- The game refuses equipping in combat, and a swap during a cast would cancel it, so a trinket
 -- chosen then is queued (the slot shows checked, as an action waiting to go off does) and goes on
--- as soon as nothing is in the way.
+-- as soon as nothing is in the way; also while an earlier swap is still landing. Clicking the queued one
+-- again takes it back.
 --
 -- This file decides: what is worn, listed and queued, what goes on and when, and the module's
 -- lifecycle. TrinketsBar.lua draws it: the bar, the menu, the keys' buttons and the ready pulse. They
@@ -161,9 +162,12 @@ local function worn(slot)
     return Kit.IsNumber(id) and id or nil
 end
 
+-- Whether the item has a Use, its spell's ID and name; nil while the game can't say (just logged in, it
+-- answers nothing for an item it hasn't loaded, as for one without a Use).
 local function hasUse(id)
     local name, spellID = C_Item.GetItemSpell(id)
     if not Kit.IsReadable(spellID) then return nil end
+    if spellID == nil and not C_Item.IsItemDataCachedByID(id) then return nil end
     return spellID ~= nil, spellID, name
 end
 
@@ -511,16 +515,30 @@ local function settling(slot)
     return waiting or false
 end
 
--- The player picked `id` for `slot`.
+-- Whether putting `id` in `slot` must wait for a swap still on its way, in that slot or in the other when
+-- the two exchange a trinket: the game refuses to touch an item that is moving.
+local function landing(slot, id)
+    if settling(slot) then return true end
+    local other = OTHER[slot]
+    local last = sent[other]
+    return (worn(other) == id or last ~= nil and last.id == worn(slot)) and settling(other)
+end
+
+-- The player picked `id` for `slot`; the one already queued there: they take it back.
 local function choose(slot, id)
     if worn(slot) == id then
         queued[slot] = nil
-    elseif busy() then
+    elseif queued[slot] == id then
+        queued[slot] = nil
+        module:Print(L.TRINKETS_UNQUEUED:format(Kit.ItemText(id)))
+    elseif busy() or landing(slot, id) then
         queued[slot] = id
+        if queued[OTHER[slot]] == id then queued[OTHER[slot]] = nil end -- it can only go in one
         module:Print(L.TRINKETS_QUEUED:format(Kit.ItemText(id)))
         if not InCombatLockdown() then checkAgain(1) end -- the cursor or a cast: soon
     else
         queued[slot] = nil
+        if queued[OTHER[slot]] == id then queued[OTHER[slot]] = nil end
         equip(slot, id, true)
     end
     Bar.Refresh()
@@ -536,7 +554,7 @@ local function pickPriority(slot, bags, taken)
     local limit
     if current then
         local use = hasUse(current)
-        if use == nil then return nil end
+        if use == nil then return nil, 1 end
         local left = use and remaining(current)
         if use and not left then return nil end
         if own and use and left <= READY_WITHIN then return nil end -- the player's, until used
@@ -576,7 +594,7 @@ local function pick(slot, bags, taken)
     local limit -- only trinkets above this place on the list
     if wornID then
         local use = hasUse(wornID)
-        if use == nil then return nil end
+        if use == nil then return nil, 1 end
         local left = use and remaining(wornID)
         if use and left and left > READY_WITHIN then
             local reason, wait = trinketWait(wornID)
@@ -725,7 +743,7 @@ local function rotate()
     for id in pairs(bags) do free[id] = not asks[id] or nil end
     for _, slot in ipairs(SLOTS) do
         local id = queued[slot]
-        if id then
+        if id and (worn(slot) == id or not landing(slot, id)) then
             queued[slot] = nil
             if worn(slot) ~= id and (bags[id] or worn(OTHER[slot]) == id) then
                 equip(slot, id, true)
@@ -734,6 +752,7 @@ local function rotate()
         end
     end
     notePicks() -- a queued one that is there at once
+    if queued[13] or queued[14] then return end -- waits for a swap to land (`landing` looks again); it goes first
     if holdingTorch() then return end
 
     -- What the player has, worn or carried, for the places.

@@ -34,10 +34,10 @@ module.options = {
 }
 
 local TRACKED = {
-    { key = "transmute", label = L.PROFCD_TRANSMUTE,
+    { key = "transmute", line = 171, label = L.PROFCD_TRANSMUTE, -- line: the profession's skill line
       spells = { 17187, 1317279, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 22430 } },
-    { key = "mooncloth", label = L.PROFCD_MOONCLOTH, spells = { 18560 } },
-    { key = "salt", label = L.PROFCD_SALT, item = 15846 },
+    { key = "mooncloth", line = 197, label = L.PROFCD_MOONCLOTH, spells = { 18560 } },
+    { key = "salt", line = 165, label = L.PROFCD_SALT, item = 15846 },
 }
 local LONG = 600 -- seconds; anything shorter is the global cooldown or a short one, not these
 local LOGIN_WAIT = 5 -- seconds after login before the summary (cooldowns arrive late)
@@ -64,10 +64,32 @@ local function secondsLeft(entry)
         if Kit.IsNumber(start) and Kit.IsNumber(duration) and duration > LONG then
             return math.max(0, start + duration - GetTime())
         end
+        if type(info) == "table" and not Kit.IsNumber(info.startTime) then return nil end -- the game won't say: keep what was saved
         if C_SpellBook.IsSpellKnown(id) == true then known = true end
     end
     return known and 0 or nil
 end
+
+-- The cooldowns of the open profession this character can use right now, for the leveling panel: their
+-- names. The window's own recipe list says which are learned (the spellbook may not). One still running
+-- is not named: the recipe's own page counts it down.
+local function readyFor(line)
+    local out = {}
+    if not module.enabled then return out end
+    for _, entry in ipairs(TRACKED) do
+        if entry.line == line then
+            local left, readable = secondsLeft(entry), true
+            for _, id in ipairs(not left and entry.spells or {}) do
+                local info, cd = C_TradeSkillUI.GetRecipeInfo(id), C_Spell.GetSpellCooldown(id)
+                if type(cd) == "table" and not Kit.IsNumber(cd.startTime) then readable = false end
+                if type(info) == "table" and info.learned == true then left = 0 end
+            end
+            if left == 0 and readable then out[#out + 1] = entry.label end
+        end
+    end
+    return out
+end
+ns.ProfCooldowns = { Ready = readyFor }
 
 local function displayName(char)
     local realm = GetRealmName() or ""

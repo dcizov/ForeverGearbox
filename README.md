@@ -3,6 +3,8 @@
 Small tools for WoW Forever: profession leveling plans, restocking at merchants, a loot feed, buff
 reminders, and more. Type `/fgb` in game to see them all; most are already on, and each can be turned off.
 
+New here? [What ForeverGearbox does](FEATURES.md) lists every feature.
+
 ## Install
 
 Clone it into your AddOns folder (the folder must be called `ForeverGearbox`):

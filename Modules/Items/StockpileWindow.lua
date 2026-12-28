@@ -38,7 +38,7 @@ local frame, dataProvider, scrollBox, addBox, buyButton, shopButton, copyButton,
 local docked = false  -- window is anchored to MerchantFrame (opened from the vendor)
 local merchantButton -- the side tab on MerchantFrame; made on the first vendor visit
 -- The window's actions, defined further down; the buttons made in create() call them.
-local buyNowAndReport, shopAndReport, toggleWindow, openOptions, markTab
+local buyNowAndReport, shopAndReport, addReagentsAndReport, toggleWindow, openOptions, markTab
 local merchantIDs = {} -- item IDs the open vendor sells, for the "sold here" hint; see readMerchant
 
 local function tooltip(owner, title, line)
@@ -325,7 +325,8 @@ local function refresh()
         dataProvider:InsertTable(list)
     end
     emptyText:SetShown(listed == 0 and #list == 0)
-    copyButton:SetShown(#Stockpile.OtherLists() > 0) -- nothing to copy from until an alt has a list
+    -- Nothing to add until an alt has a list or a reagent of the class is missing.
+    copyButton:SetShown(#Stockpile.OtherLists() > 0 or #Stockpile.ClassReagents() > 0)
 
     -- Away from a merchant the button is Shopping List: to Auctionator, or item by item in the
     -- auction house's Buy tab.
@@ -409,14 +410,18 @@ function dock()
 end
 
 -- Copy From context menu (MenuUtil): one entry per other character, class-colored, with item count.
+-- First, while some are missing from the list: the class's reagents.
 local function copyMenu(owner)
-    local others = Stockpile.OtherLists()
-    if #others == 0 then
+    local others, reagents = Stockpile.OtherLists(), #Stockpile.ClassReagents()
+    if #others == 0 and reagents == 0 then
         ns.Refuse(L.STOCKPILE_NO_OTHER_LISTS)
         return
     end
     MenuUtil.CreateContextMenu(owner, function(_, root)
         root:CreateTitle(L.STOCKPILE_COPY_TITLE)
+        if reagents > 0 then
+            root:CreateButton(("%s (%d)"):format(L.STOCKPILE_REAGENTS, reagents), function() addReagentsAndReport() end)
+        end
         for _, other in ipairs(others) do
             local count = 0
             for _ in pairs(other.list.items) do count = count + 1 end
@@ -597,6 +602,11 @@ function shopAndReport()
     Stockpile.SayReason(reason)
 end
 
+function addReagentsAndReport()
+    local ok, reason, added = Stockpile.AddClassReagents()
+    if ok then ns.Say(module, L.STOCKPILE_REAGENTS_ADDED:format(added)) else Stockpile.SayReason(reason) end
+end
+
 -- Toggles the window, docked to the vendor if one is open, else at its saved free position.
 function toggleWindow()
     if not Stockpile.Ready() then
@@ -716,6 +726,10 @@ module.actions = {
     { name = L.STOCKPILE_SHOPPING_LIST, button = L.STOCKPILE_SHOPPING_LIST, description = L.STOCKPILE_SHOPPING_LIST_DESC,
         fn = function() shopAndReport() end },
 }
+if Stockpile.HasClassReagents() then
+    table.insert(module.actions, { name = L.STOCKPILE_REAGENTS, button = L.STOCKPILE_ADD,
+        description = L.STOCKPILE_REAGENTS_DESC, fn = addReagentsAndReport })
+end
 
 SLASH_FGBSTOCKPILE1 = "/stockpile"
 SLASH_FGBSTOCKPILE2 = "/sp"

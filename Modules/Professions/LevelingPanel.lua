@@ -187,6 +187,9 @@ function SkillUp.Rows(route)
         rows[#rows + 1] = d
     end
     local result = route and route.result
+    for _, label in ipairs(route and ns.ProfCooldowns.Ready(route.line) or {}) do
+        add({ kind = "ready", text = L.PROFCD_LIST_READY:format(label), color = GREEN })
+    end
     if not result then return rows end
     local byItem = {}
     for _, row in ipairs(result.shopping) do byItem[row.itemID] = row end

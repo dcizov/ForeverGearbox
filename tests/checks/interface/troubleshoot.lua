@@ -100,7 +100,7 @@ check(ok, "commands: the Why button runs")
 local listed = {}
 for _, t in ipairs(ns.Test.SettingsPages.about.commands) do listed[#listed + 1] = t._text:match("|cffffd100(.-)|r") end
 local all = table.concat(listed, " ")
-check(all:find("/instances", 1, true) and all:find("/loot", 1, true) and all:find("/cooldowns", 1, true)
+check(all:find("/instances", 1, true) and all:find("/loothistory", 1, true) and all:find("/cooldowns", 1, true)
   and all:find("/dotkill test", 1, true) and all:find("/fgb profile", 1, true), "commands: the first page lists every command (" .. all .. ")")
 
 -- Minimap Button: on the minimap edge (Button Bag can collect it by name); left-click opens the

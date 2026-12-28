@@ -41,11 +41,13 @@ Data\DotDurations.lua
 
 # Modules, one folder per settings page (module.category). The settings pages sort by title, so
 # this order only matters where one file uses another's: each comes after the file it uses
-# (BuffReminder before its buttons, Stockpile before its window and Ammo Count, LootFeedRows before
+# (BuffReminder before its buttons, its own reminders' window and Soulstone Timer, Stockpile before its window and Ammo Count, LootFeedRows before
 # LootFeed before LootHistory, Leveling before the other Leveling files).
 
 Modules\Character\BuffReminder.lua
 Modules\Character\BuffReminderButtons.lua
+Modules\Character\BuffReminderOwn.lua
+Modules\Character\SoulstoneTimer.lua
 Modules\Character\Trinkets.lua
 Modules\Character\TrinketsBar.lua
 Modules\Character\SpellRanks.lua
@@ -65,6 +67,7 @@ Modules\Combat\DotKill.lua
 
 Modules\Groups\AutoNeed.lua
 Modules\Groups\LootMethod.lua
+Modules\Groups\PlayerNotes.lua
 Modules\Groups\InstanceLimit.lua
 
 Modules\Interface\Drawers.xml

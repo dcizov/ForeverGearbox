@@ -91,7 +91,9 @@ local function planRoute(list, makers, line, skill, most, target, yield)
         phase = "kept"
         local again = ns.LevelingPlan.Run(input)
         input.recipes = all
-        if again and fresh and again.reached >= fresh.reached then
+        -- (nor one with a material nobody sells any more, while another route can be bought)
+        local gone = again and fresh and again.unpriced and not fresh.unpriced
+        if again and fresh and not gone and again.reached >= fresh.reached then
             local saving = not (again.unpriced or fresh.unpriced) and again.total - fresh.total or nil
             return again, saving and saving >= 1 and saving or nil, true, input
         end
@@ -105,6 +107,8 @@ local function planRoute(list, makers, line, skill, most, target, yield)
     end
     return fresh, nil, false, input
 end
+
+ns.Test.LevelingJob = { PlanRoute = planRoute }
 
 -- What the route buys, for Stockpile at a merchant and the auction check with the window closed: kept
 -- by the skill range that uses it, so what is still wanted shrinks as the skill goes up (crafting uses
@@ -144,6 +148,9 @@ local function needLeft(entry, skill)
     end
     return left
 end
+
+local SALT_SHAKER = 19566 -- the spell of its use
+local cooldownUsed = Kit.Coalesce(module, 1, function() SkillUp.OnRoute() end)
 
 local job -- { co, line } while a plan is being made
 local again = false -- asked to plan again while one was running
@@ -493,6 +500,11 @@ module.OnEnable = function(self)
     end)
     self:On("TRAIT_CONFIG_UPDATED", function() if SkillUp.ReadOvertime() then SkillUp.Replan() end end)
     self:On("TRADE_SKILL_CLOSE", function() SkillUp.HidePanel() end)
+    -- A transmute, Mooncloth or the Salt Shaker used: the panel's "ready" line goes. A moment later, once
+    -- the cooldown has arrived.
+    self:OnUnit("UNIT_SPELLCAST_SUCCEEDED", { "player" }, function(_, _, _, spellID)
+        if Kit.IsNumber(spellID) and (ns.RecipeCooldowns[spellID] or spellID == SALT_SHAKER) then cooldownUsed() end
+    end)
     self:On("MERCHANT_SHOW", SkillUp.LearnMerchant)
     self:On("TRAINER_SHOW", SkillUp.LearnTrainer)
     self:On("TRAINER_UPDATE", SkillUp.LearnTrainer)

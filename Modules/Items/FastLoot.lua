@@ -8,7 +8,7 @@
 -- full bags, a bind confirmation, a locked slot.
 --
 -- An item is only asked for when it has room (fits()): a part-filled stack
--- with space, or a free slot in a bag that takes it (bag family, keyring). Items that won't fit are
+-- with space, or a free slot in a bag that takes it (bag family, keyring, reagent bag). Items that won't fit are
 -- left in the window instead of being sent to the server to fail. In a group, items at or above the
 -- loot threshold under group loot or need-before-greed are left for the roll.
 --
@@ -166,7 +166,8 @@ local function forRoll(quality)
 end
 
 -- Whether `quantity` of the item `link` has room in the bags: space on a stack already carried, a
--- free keyring slot for a key, or a free slot in a bag whose family takes it (0 takes anything).
+-- free keyring slot for a key, a free slot in a bag whose family takes it (0 takes anything), or one in
+-- the reagent bag for a material.
 -- Unknown answers (item not cached) count as room, so the server has the last word.
 local function hasRoom(link, quantity)
     local stack = select(8, C_Item.GetItemInfo(link))
@@ -188,6 +189,11 @@ local function hasRoom(link, quantity)
             and (not Kit.IsNumber(bagFamily) or bagFamily == 0 or bit.band(family, bagFamily) > 0) then
             return true
         end
+    end
+    -- The reagent bag takes materials only.
+    if select(17, C_Item.GetItemInfo(link)) == true then
+        local free = C_Container.GetContainerNumFreeSlots(Enum.BagIndex.ReagentBag)
+        if Kit.IsNumber(free) and free > 0 then return true end
     end
     return false
 end

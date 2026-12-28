@@ -46,13 +46,13 @@ br.db.lastMain = 2862; brRefresh(); rows = brRows()
 check(rows[1]._attr.item == "item:2862", "buff reminder: what you put on last comes first")
 do -- every kind of weapon, by its number in Enum.ItemWeaponSubclass: what goes on it
   local sharp, blunt, wrong = "item:2862", "item:3239", {}
-  local fits = { [0] = sharp, [1] = sharp, [6] = sharp, [7] = sharp, [8] = sharp, [15] = sharp, [4] = blunt, [5] = blunt, [10] = blunt }
+  local fits = { [0] = sharp, [1] = sharp, [6] = sharp, [7] = sharp, [8] = sharp, [15] = sharp, [4] = blunt, [5] = blunt, [10] = blunt, [13] = blunt }
   for kind = 0, 20 do
     ITEMCLASS[2491] = { 2, kind }; brRefresh()
     local first = brRows()[1]
     if (first.row.key == "weapon16" and first._attr.item or nil) ~= fits[kind] then wrong[#wrong + 1] = kind end
   end
-  check(#wrong == 0, "buff reminder: sharpening stones on blades, weightstones on blunt weapons, nothing on ranged ones " .. table.concat(wrong, ","))
+  check(#wrong == 0, "buff reminder: sharpening stones on blades, weightstones on blunt and fist weapons, nothing on ranged ones " .. table.concat(wrong, ","))
   -- An oil goes on any melee weapon, a fist weapon (13) too, but never on a ranged one.
   BAGS[20744] = 1; wrong = {}
   for kind, oiled in pairs({ [13] = true, [2] = false, [3] = false, [16] = false, [18] = false, [19] = false, [20] = false }) do
@@ -60,7 +60,54 @@ do -- every kind of weapon, by its number in Enum.ItemWeaponSubclass: what goes 
     if (brRows()[1].row.key == "weapon16") ~= oiled then wrong[#wrong + 1] = kind end
   end
   check(#wrong == 0, "buff reminder: no oil for bows, guns, thrown weapons, crossbows, wands and fishing poles " .. table.concat(wrong, ","))
-  BAGS[20744] = nil; ITEMCLASS[2491] = { 2, 7 }
+  BAGS[20744] = nil
+  -- Elemental and Consecrated Sharpening Stones go on every melee weapon, blunt ones too.
+  local stones = { BAGS[2862], BAGS[2871], BAGS[3239] }
+  BAGS[2862], BAGS[2871], BAGS[3239] = nil, nil, nil; wrong = {}
+  for _, id in ipairs({ 18262, 23122 }) do
+    BAGS[id] = 1
+    for kind, takes in pairs({ [0] = true, [4] = true, [5] = true, [7] = true, [10] = true, [13] = true, [15] = true, [2] = false, [19] = false, [20] = false }) do
+      ITEMCLASS[2491] = { 2, kind }; brRefresh()
+      local first = brRows()[1]
+      if (first.row.key == "weapon16" and first._attr.item == "item:" .. id) ~= takes then wrong[#wrong + 1] = id .. "/" .. kind end
+    end
+    BAGS[id] = nil
+  end
+  check(#wrong == 0, "buff reminder: elemental and consecrated stones on every melee weapon, no ranged one " .. table.concat(wrong, ","))
+  -- A Mage's Scrolls of Imbue: each on its own kind of weapon, and only for a Mage.
+  local class = UnitClass
+  local scrolls = { [10] = { 274947, 277485, 277486, 277487, 277494, 277495, 277496, 277497, 277500, 277501, 277502, 277503 },
+    [15] = { 275067, 277488, 277498 }, [7] = { 277489 } }
+  local function offered(id)
+    brRefresh()
+    local first = brRows()[1]
+    return first ~= nil and first.row.key == "weapon16" and first._attr.item == "item:" .. id and first._attr["target-slot"] == 16
+  end
+  UnitClass = function() return "Mage", "MAGE" end; disable(br); enable(br); wrong = {}
+  for goes, ids in pairs(scrolls) do
+    for _, id in ipairs(ids) do
+      BAGS[id] = 1
+      for _, kind in ipairs({ 4, 7, 8, 10, 13, 15, 19 }) do
+        ITEMCLASS[2491] = { 2, kind }
+        if offered(id) ~= (kind == goes) then wrong[#wrong + 1] = id .. "/" .. kind end
+      end
+      BAGS[id] = nil
+    end
+  end
+  check(#wrong == 0, "buff reminder: a Mage's imbue scroll on the kind of weapon it is for " .. table.concat(wrong, ","))
+  ITEMCLASS[2491] = { 2, 10 }; BAGS[277485] = 1
+  UnitClass = function() return "Priest", "PRIEST" end; disable(br); enable(br)
+  check(not offered(277485), "buff reminder: no imbue scroll for another class")
+  BAGS[277485] = nil
+  -- A Druid's Omen of Clarity is passive on Forever: nothing to cast, so no reminder.
+  UnitClass = function() return "Druid", "DRUID" end; disable(br); enable(br)
+  local known = { KNOWN[16864], KNOWN[1126] }
+  KNOWN[16864], KNOWN[1126] = true, true; SPELLNAMES[16864], SPELLNAMES[1126] = "Omen of Clarity", "Mark of the Wild"; brRefresh()
+  check(#brRows() == 1 and brRows()[1]._attr.spell == "Mark of the Wild", "buff reminder: a Druid is reminded of the Mark, not of Omen of Clarity")
+  KNOWN[16864], KNOWN[1126] = known[1], known[2]
+  UnitClass = class; disable(br); enable(br)
+  BAGS[2862], BAGS[2871], BAGS[3239] = stones[1], stones[2], stones[3]
+  ITEMCLASS[2491] = { 2, 7 }; brRefresh()
 end
 WEAPONBUFF[16] = 30 * 60 * 1000; brRefresh(); rows = brRows()
 check(#rows == 1 and rows[1].row.key == "aspect", "buff reminder: a weapon with half an hour left is fine")
@@ -68,6 +115,7 @@ WEAPONBUFF[16] = 2 * 60 * 1000; brRefresh(); rows = brRows()
 check(#rows == 2 and rows[1].row.label == "Main Hand" and rows[1].face.left._text == "2m"
   and rows[1].row.title == "Main Hand: 2 min left", "buff reminder: the minutes left in the corner of a weapon running out")
 check(rows[1]._w == 45, "buffs: icons the size of the action bars' buttons")
+check(EDITREG.ExtrasBuffReminder.frame._w == 3 * 45 + 2 * 3, "buff reminder: the box is as wide as three action buttons with a gap of 3")
 check(rows[1]._w == rows[2]._w and rows[1]._w == rows[1]._h
   and EDITREG.ExtrasBuffReminder.frame._w > 2 * rows[1]._w,
   "buff reminder: every button one size; the Edit Mode box holds three")
@@ -296,6 +344,31 @@ do
   check(brRows()[1]._attr.spell == "Summon Imp", "demon: no Soul Shard: the Imp, which needs none")
   C_UnitAuras.GetPlayerAuraBySpellID = function(id) if id == 18789 then return {} end end; look()
   check(#brRows() == 0, "demon: sacrificed for its buff: no reminder")
+  BAGS[6265] = 1; look()
+  check(#brRows() == 0, "demon: nor of another demon with a Soul Shard, which would end the buff")
+  -- With Demonic Pact another demon may come, never the sacrificed one (that would end the buff).
+  local pactKnown, wrong = KNOWN[425464], {}
+  SPELLNAMES[712], SPELLNAMES[713], SPELLNAMES[691] = "Summon Succubus", "Summon Incubus", "Summon Felhunter"
+  local demons, buff = { 688, 697, 712, 713, 691 }, nil
+  for _, id in ipairs(demons) do KNOWN[id] = true end
+  KNOWN[425464], BAGS[6265] = true, 1
+  C_UnitAuras.GetPlayerAuraBySpellID = function(id) if id == buff then return {} end end
+  for aura, gone in pairs({ [18789] = { [688] = true }, [18792] = { [697] = true }, [18791] = { [712] = true, [713] = true }, [18790] = { [691] = true } }) do
+    buff = aura
+    for _, last in ipairs(demons) do
+      br.db.lastDemon = last; look()
+      local spell = brRows()[1] and brRows()[1]._attr.spell
+      local want = SPELLNAMES[not gone[last] and last or gone[688] and 697 or 688]
+      if spell ~= want then wrong[#wrong + 1] = aura .. "/" .. last .. "=" .. tostring(spell) end
+    end
+  end
+  check(#wrong == 0, "demon: with Demonic Pact the last one, or another when that was sacrificed " .. table.concat(wrong, ","))
+  BAGS[6265], buff = nil, 18789; look()
+  check(#brRows() == 0, "demon: the Imp sacrificed and no Soul Shard: nothing to summon")
+  buff = 18792; look()
+  check(brRows()[1] and brRows()[1]._attr.spell == "Summon Imp", "demon: the Voidwalker sacrificed and no Soul Shard: the Imp")
+  KNOWN[425464] = pactKnown
+  for _, id in ipairs(demons) do KNOWN[id] = nil end
   C_UnitAuras.GetPlayerAuraBySpellID, br.db.lastDemon, BAGS[6265] = playerAura, lastDemon, shards
   KNOWN[688], KNOWN[697] = nil, nil
   UnitClass = saved.UnitClass; disable(br); enable(br); br.db.class = "always"
@@ -378,6 +451,7 @@ do
   brRefresh()
   check(keys() == "", "leveling: outdoors with no experience food or bag, nothing (Well Fed is for dungeons)")
   BAGS[2680] = 4; brRefresh(); local rows = brRows()
+  check(rows[1] and rows[1].row.last == true, "leveling: food comes last for the key")
   check(keys() == "food" and rows[1].row.item == 2680 and rows[1]._attr.type == "item" and rows[1]._attr["target-slot"] == nil,
     "leveling: carrying experience food, it shows outdoors too; a click eats it")
   do -- the food in the bags is looked up again only when the bags change
@@ -400,6 +474,7 @@ do
   check(keys() == "", "leveling: at the level cap, plain Well Fed is fine")
   level = 30; AURAS = { { name = "Well Fed", sourceUnit = "player" } }; xpAura = 1248420
   BAGS[211527] = 1; brRefresh(); rows = brRows()
+  check(rows[1] and rows[1].row.clickOnly == true, "leveling: the sleeping bag is left to a click, not the key")
   check(keys() == "sleep" and rows[1].row.item == 211527 and rows[1].row.hint == ns.L.BUFFREM_SLEEP_HINT,
     "sleeping bag: no Well-Rested, the bag ready: a click unrolls it, the tooltip says to rest inside")
   local start = now
@@ -458,6 +533,7 @@ do
   check(row and row.row.item == 279981, "camp: with mana it is")
   mana, BAGS[279956] = 0, nil
   BAGS[279979] = 1; row = only()
+  check(row and row.row.clickOnly == true, "camp: left to a click, not the key")
   check(row and row.row.key == "camp" and row._attr.type == "item" and row._attr.item == "item:279981",
     "camp: kit and chair carried: the campfire first")
   resting = true; check(none(), "camp: not in an inn or city"); resting = false
@@ -516,12 +592,14 @@ do
   check(look() == "", "stones: no Soul Shard, nothing")
   BAGS[6265] = 2
   local keys, r = look()
+  check(not r[1].row.clickOnly and not r[2].row.clickOnly, "stones: making one is for the key too")
   check(keys == "healthstone,soulstone" and r[1]._attr.type == "spell" and r[1]._attr.spell == "Create Healthstone"
     and r[1].row.spell == 6202 and r[2]._attr.spell == "Create Soulstone", "stones: a shard, neither stone carried: make both, the best rank known")
   INGROUP = false; check(look() == "", "stones: not alone by default")
   br.db.stones = "always"; check(look() == "healthstone,soulstone", "stones: alone too when set to Always"); br.db.stones = "group"; INGROUP = true
   BAGS[19007] = 1; check(look() == "soulstone", "stones: any Healthstone counts, a better one from a talent too")
   BAGS[5232], BAGS[6265] = 1, nil; keys, r = look()
+  check(r[1].row.clickOnly == true, "stones: using a Soulstone is left to a click, not the key")
   check(keys == "soulstone" and r[1]._attr.type == "macro" and r[1]._attr.macrotext == "/use [@target,raid,nodead][@player] item:5232"
     and r[1].row.item == 5232, "stones: a ready Soulstone goes on the group member you target, else on you")
   cd = { now, 1800 }; check(look() == "", "stones: not while the Soulstone cools down")

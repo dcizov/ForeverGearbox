@@ -222,6 +222,85 @@ function Stockpile.CopyFrom(key)
     return true, nil, { added = added, name = source.name or "?", class = source.class }
 end
 
+-- Class reagents -----------------------------------------------------------------------------------
+-- What each class's spells use up and merchants sell (Forever's client tables, build 1.60.1). An entry
+-- is `keep`, how many to carry, and { item, the spells that use it } from the highest rank down: only
+-- the first with a spell the player knows counts, since a higher rank uses another item.
+local REAGENTS = {
+    PALADIN = {
+        { keep = 100, { 21177, 25782, 25894, 25898, 25916, 25918 } }, -- Symbol of Kings: Greater Blessings
+        { keep = 1, { 17033, 19752 } }, -- Symbol of Divinity: Divine Intervention
+    },
+    ROGUE = {
+        { keep = 20, { 5140, 1856, 1857 } }, -- Flash Powder: Vanish
+        { keep = 10, { 5530, 2094 } }, -- Blinding Powder: Blind
+    },
+    PRIEST = {
+        -- Sacred Candle: Prayer of Fortitude (rank 2), Spirit and Shadow Protection
+        { keep = 20, { 17029, 21564, 27681, 27683 } },
+        -- Holy Candle: Prayer of Fortitude (rank 1), until rank 2
+        { keep = 20, { false, 21564 }, { 17028, 21562 } },
+        { keep = 5, { 17056, 1706 } }, -- Light Feather: Levitate
+    },
+    SHAMAN = {
+        { keep = 5, { 17030, 20608 } }, -- Ankh: Reincarnation
+        { keep = 5, { 17057, 131 } }, -- Shiny Fish Scales: Water Breathing
+        { keep = 5, { 17058, 546 } }, -- Fish Oil: Water Walking
+    },
+    MAGE = {
+        -- Rune of Teleportation, Rune of Portals: both sides' cities and Dalaran
+        { keep = 5, { 17031, 3561, 3562, 3565, 3567, 3563, 3566, 1297659 } },
+        { keep = 5, { 17032, 10059, 11416, 11419, 11417, 11418, 11420 } },
+        { keep = 20, { 17020, 23028 } }, -- Arcane Powder: Arcane Brilliance
+        { keep = 5, { 17056, 130 } }, -- Light Feather: Slow Fall
+    },
+    WARLOCK = {
+        { keep = 1, { 5565, 1122 } }, -- Infernal Stone: Inferno
+        { keep = 1, { 16583, 18540 } }, -- Demonic Figurine: Ritual of Doom
+    },
+    DRUID = {
+        -- Ironwood, Hornbeam, Ashwood, Stranglethorn, Maple Seed: Rebirth
+        { keep = 5, { 17038, 20748 }, { 17037, 20747 }, { 17036, 20742 }, { 17035, 20739 }, { 17034, 20484 } },
+        { keep = 20, { 17026, 21850 }, { 17021, 21849 } }, -- Wild Thornroot, Wild Berries: Gift of the Wild
+    },
+}
+
+local function knowsAny(use)
+    for i = 2, #use do
+        if C_SpellBook.IsSpellKnown(use[i]) or IsPlayerSpell(use[i]) then return true end
+    end
+    return false
+end
+
+-- The reagents of the spells the player knows that aren't on the list yet: { { itemID, keep }, ... }.
+-- Empty for a class whose spells use none (Warrior, Hunter).
+function Stockpile.ClassReagents()
+    local missing, items = {}, Stockpile.Items()
+    for _, entry in ipairs(REAGENTS[select(2, UnitClass("player"))] or {}) do
+        for _, use in ipairs(entry) do
+            if knowsAny(use) then
+                if use[1] and not items[use[1]] then missing[#missing + 1] = { itemID = use[1], keep = entry.keep } end
+                break
+            end
+        end
+    end
+    return missing
+end
+
+-- Whether the class has reagents at all.
+function Stockpile.HasClassReagents()
+    return REAGENTS[select(2, UnitClass("player"))] ~= nil
+end
+
+-- Puts them on the list. Returns ok, reason, and on success how many were added.
+function Stockpile.AddClassReagents()
+    if not Stockpile.Ready() then return false, "MODULE_OFF" end
+    local missing = Stockpile.ClassReagents()
+    if #missing == 0 then return false, "STOCKPILE_REAGENTS_NONE" end
+    for _, reagent in ipairs(missing) do Stockpile.AddItem(reagent.itemID, reagent.keep) end
+    return true, nil, #missing
+end
+
 -- Import from the standalone Stockpile addon (via ns.ImportOnce). OLD_KEYS maps our setting name to
 -- its name; values are copied only when the types match. Existing entries are never overwritten.
 -- StockpileDB is set to nil afterwards so the old data is not imported twice.

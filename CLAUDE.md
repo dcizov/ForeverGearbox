@@ -62,7 +62,7 @@ In game: `/reload` picks up Lua edits; a new file in the `.toc` needs a full cli
 
 - **Load order** (`ForeverGearbox.toc`): `Locales/` → `Core/` → `Modules/<category>/` →
   `Core/Settings/Settings.lua` → `Core/Settings/SettingsPages.lua` (last, so every module has registered). Module order only matters where one
-  file uses another's `ns` field (e.g. Stockpile → StockpileWindow → AmmoCount, BuffReminder → BuffReminderButtons, Trinkets → TrinketsBar, LootFeedRows → LootFeed → LootHistory, Leveling → LevelingPrices → LevelingRecipes → LevelingPlan → LevelingJob → LevelingTrip/Auction → LevelingText → LevelingRows → LevelingPanel). The test runner
+  file uses another's `ns` field (e.g. Stockpile → StockpileWindow → AmmoCount, BuffReminder → BuffReminderButtons/BuffReminderOwn, Trinkets → TrinketsBar, LootFeedRows → LootFeed → LootHistory, Leveling → LevelingPrices → LevelingRecipes → LevelingPlan → LevelingJob → LevelingTrip/Auction → LevelingText → LevelingRows → LevelingPanel). The test runner
   loads files by parsing the `.toc`, so a file missing from it is missing from the tests too.
 - **Host** (`Core/Host.lua`): `ns.Register(id, desc, defaults)` makes a module; `module.db` is a
   proxy: writes are strict (only keys in `defaults`, the default's type), reading an unknown key gives nil. Set `options`, `notice`, `actions`, `colorRows`

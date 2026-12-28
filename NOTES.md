@@ -24,6 +24,159 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-28: Buff Reminder: as wide as the action bar
+- Seen in game: the row and its Edit Mode box were a little wider than three action buttons below them. The gap
+  between icons is 3 now (was 4), as on the bars it was placed over; the icons were the right size (45).
+
+### 2026-12-28: Buff Reminder: range not told, and a look at the click
+- Dead members and debuffs showed only when the game said "in range". It may give no answer for the dead (nil), and then
+  the icon would never have come. Only a clear "out of range" leaves somebody out now.
+- What is cast on somebody (the dead, a debuff, a group buff) is looked at again as you click or press the key: no longer
+  needed, or another person in that place of the group, and the click does nothing; the icon is right a moment later.
+- Not verified in game.
+
+### 2026-12-28: Buff Reminder: Stealth, the dead, debuffs to remove
+- In Stealth, Prowl or Shadowmeld the icons and the key still offered casts that would have ended it. Nothing shows
+  there now but a Rogue's poisons (IsStealthed, UPDATE_STEALTH).
+- Dead Group Members (Priest, Paladin, Shaman, Druid; on by default): an icon and the key for a dead member in range, the
+  whole raid's too. Not for one who released, is being raised, or has a minute to answer yours. A Druid's is Revive
+  (437138), not Rebirth.
+- Debuffs to Remove (those four and Mage; Always by default): one icon per cure that you, your party or subgroup need,
+  the best spell for each kind (SpellEffect 38, build 1.60.1.71619); not while an Abolish is already on them.
+- Both come before buffs on the key, and only out of combat, as debuffs are hidden from addons in it. The game's group
+  frames can show both too: ours adds the click and the key.
+- A right-click hides one person's icon, not the next one's.
+- Not verified in game: all of it. To look at first: whether IsSpellInRange answers for a dead member, whether the
+  click works on one, whether IsStealthed is true in Shadowmeld, and whether a poison really keeps Stealth.
+
+### 2026-12-28: Instant Loot: the reagent bag
+- With the other bags full, a material was left in the loot though the reagent bag had a free slot. It counts as
+  room now, for materials only (GetItemInfo's isCraftingReagent). Not verified in game.
+
+### 2026-12-28: Pet Food: the reagent bag
+- The row left out food in the reagent bag, as "food can't go there"; raw meat and raw fish do. It looks through
+  that bag too now. Not verified in game.
+
+### 2026-12-28: Profession Leveling: what is ready, small stocks, trainers' specializations
+- The panel says "Transmute: ready." (Mooncloth, Salt Shaker) on top, also at 300. Checked for overlap: the game's
+  Cooldown Manager has none of these spells in its set (CooldownSetSpell, build 1.60.1.71619) and its settings can't
+  add one; the recipe's own page counts a running one down, so only "ready" is shown. Off with Profession Cooldowns.
+- A material's tooltip names up to two merchants that had a small stock at your last visit, with how many and the
+  price. The route still doesn't count on them.
+- A trainer's recipe for a specialization you don't have is no step, once you have seen that trainer's list
+  (GetTrainerServiceAbilityReq). Not shown anywhere, as the trainer's window and a recipe addon in use say it.
+- Profession Cooldowns called a running cooldown ready when the game wouldn't tell (restricted); it keeps the saved time.
+- Not verified in game: all of it.
+
+### 2026-12-28: Profession Leveling: nine wrong routes
+- Recipes with a cooldown of an hour or more (transmutes, Mooncloth) were planned as if they could be made one after
+  another. They are no step now, and no way to make a material either.
+- Enchants not learned yet were left out, as they make no item: 180 of Enchanting's recipes. They count now.
+- Plans that ask for a specialization (115: Dragonscale, Armorsmith, ...) count only while you have it. What a
+  trainer asks of a specialization is server data and still not known.
+- Both come from new tables in `Data/RecipeSources.lua` (`ns.RecipeCooldowns`, `ns.RecipeSpecs`), made by the same
+  tool, run again for build 1.60.1.71619; that also gave six recipes at 300 their teaching item.
+- The shopping list took what a later step makes off an earlier step's needs, and left out of the sales what
+  comes out after its last use. Both go by the order of the steps now.
+- A merchant with a small stock or one that takes another currency counted as an endless source for gold.
+- Merchants, trainers and auctioneers met are kept for all characters; a character of the other side was sent to
+  them. Each place now holds the sides that met it (`sides`); older ones go by QuestieDB's data, else still count.
+- The target, the kept route and the route's wants (Stockpile, the price check) were shared by all characters.
+  They are per character now; the shared ones are not taken over, so a target has to be picked again.
+- A search that finds nothing listed now outweighs the last scan's price for an hour.
+- A kept route with a material that has no price any more gives way to one that can be bought.
+- Not verified in game: all of it. To look at first: C_SpellBook.IsSpellKnown for a specialization, numAvailable at a merchant,
+  and whether the client gives the materials of an enchant you haven't learned.
+
+### 2026-12-28: Loot Feed: eight bugs
+- `/loot` is the game's own command, for its loot rolls window (in German too), and with two owners chance decided
+  which window opened. Loot History now opens with `/loothistory` only.
+- Two items with one ID and different suffixes ("of the Bear", "of the Owl") were added up under the first one's
+  name, in the feed and in By Item. The name is now part of the key.
+- By Item and the item count forgot what came before the last 500 entries. They keep their own sums now; Latest
+  still lists the last 500.
+- With Items off, Loot History got no items, though it had money and experience with theirs off.
+- Hide Loot in Chat also hid items below Lowest Quality and lost currency, so they showed nowhere. Those lines stay
+  in chat now; a share of money with a bonus leaves chat like any other.
+- Gold taken out of the bank, account bank or guild bank counted as loot. The kind of NPC is asked for
+  (`C_PlayerInteractionManager`), as bag addons replace the bank's window.
+- The game's internal currencies (talent resets, renown ranks) got a row: no description or [DNT] in the client's
+  tables (build 1.60.1.71619).
+- Experience: a level-up is read from the experience itself. If UnitLevel still gave the old level in
+  PLAYER_XP_UPDATE, that gain was lost and the next one far too large. Whether Forever does that isn't known.
+- Not verified in game: all eight.
+
+### 2026-12-28: Trinkets: four swap bugs
+- A queued trinket couldn't be taken back: clicking it again in the menu now does, and its tooltip says so.
+- The same trinket could be queued for both slots and was then swapped twice; now the last slot picked gets it.
+- A pick made while an earlier swap was still landing (two quick clicks, or two queued picks of which one comes from
+  the other slot) was sent at once, refused by the game and forgotten. It now waits for the swap (`landing`), and the
+  places and the rotation wait for it.
+- `C_Item.GetItemSpell` answers nothing for an item the game hasn't loaded yet, which read as "no Use": just after
+  login the rotation could swap a ready Use trinket away. Such a trinket now counts as unknown, looked at again in 1 s.
+- Not verified in game: how long the game keeps a slot locked, and the login case (from the API docs, not seen).
+
+### 2026-12-28: Buff Reminder: your own reminders
+- Up to 8 spells or items per character, dropped on a small window (Your Own Reminders > Choose on its settings page;
+  `BuffReminderOwn.lua`). One shows while its buff is missing and it can be used now (known or carried, no cooldown);
+  no "where" setting on purpose. The key does them too.
+- Refused: passive spells, spells for enemies, food and drink, what must be worn, items without a use.
+- Clicked with no buff 3 s after the cast: taken out, with a chat line. Only after a click on its icon or the key, which cast on
+  you; not judged in combat.
+- Picking one of a kind the class reminder asks for (an aspect, a Blessing) makes that one icon cast the pick.
+- Not verified in game: whether the spellbook and bags open while the Options window is up (else close Options first;
+  the window should stay), and dragging from them.
+
+### 2026-12-28: Buff Reminder: elixirs and flasks
+- An elixir or flask you drank in the last 4 hours shows again once its buff is gone or under the Running Out
+  minutes, while another is in the bags (Elixirs and Flasks setting: in dungeons and raids by default). One never drunk
+  is never asked for. Remembered per character. The key drinks it too.
+- Of flasks only the last one; an elixir whose buff goes just as you drink another was replaced and is forgotten. Lost by
+  dying, it is asked for. Swapped in combat it can't be told (auras aren't readable): right-click it away.
+- Matched by spell ID, not name: many of the buffs are only called "Agility" or "Armor". 69 items from the client
+  tables (build 1.60.1.71619); left out: water breathing, detection, sizes, the Endless elixirs (level 1, probably from the beta only).
+- Not verified in game: that the buff has its item's spell ID, and which elixirs replace each other.
+
+### 2026-12-28: Buff Reminder: one key, PvP flags
+- A key (`Bindings.xml`: ForeverGearboxBuffKey; Options > Keybindings > ForeverGearbox) does what the most pressing
+  icon does: a mistake (red border) first, then the icons' order, food last. Its name shows on that icon.
+- Nothing in combat (cleared as the fight starts), while eating, drinking, by a campfire or in the sleeping bag, and
+  for 2 s after it used an item, so a second press doesn't use up another.
+- Left to a click on purpose: camp and sleeping bag (they need a good spot), using a Soulstone (the right target).
+- Buffs for Your Group: outdoors a member flagged for PvP is left out while you aren't flagged. No setting for it.
+- Not verified in game: both. To look at first: eating with the key pressed twice, the key in the first moment of a
+  fight. A new key needs a full game restart.
+
+### 2026-12-28: Buff Reminder: four fixes
+- Druid: no reminder of Omen of Clarity; it is passive on Forever (SpellMisc), so there was nothing to cast.
+- Weightstones are also offered for fist weapons; Elemental and Consecrated Sharpening Stones for every melee
+  weapon, not only blades (SpellEquippedItems).
+- Mage: the 16 Scrolls of Imbue are offered for the main hand, each for its kind of weapon (staff, dagger or one-handed sword).
+- Warlock: with the talent Demonic Pact a missing demon is reminded of after Demonic Sacrifice too, but never
+  the sacrificed one, whose summoning ends the buff. Without the talent nothing shows, as before.
+- From the client tables (build 1.60.1.71619). Not verified in game: all four; above all whether IsPlayerSpell knows
+  the talent (if not, it stays as before), and a scroll going onto the weapon with one click.
+
+### 2026-12-28: Defensive Stance reminder, Soulstone Timer, Player Notes
+- Buff Reminder: a Warrior tanking a dungeon or raid group in another stance gets a Defensive Stance icon. Tank: the
+  tank role, or a shield while no role is set.
+- Soulstone Timer (new, Warlock): an icon with whose Soulstone it is and the time left, in combat too. The time is
+  the cast's (30 minutes); out of combat the holder's auras correct it, or end it when the stone is gone.
+- Player Notes (new): a note on a player of your side from their right-click menu, in their tooltip and in chat when
+  they join. The game's notes on friends and recent allies show there too, as the game keeps them to its lists.
+  Notes on the other side are left out on purpose.
+- Not verified in game: all three. To look at first: the stance form number (18) on Forever, the target name
+  UNIT_SPELLCAST_SENT gives for a Soulstone, the unit menus' names, taint from the menu entry.
+
+### 2026-12-28: Stockpile: Class Reagents
+- The Stockpile settings (Class Reagents: Add) and the list's Copy From menu put the reagents of the spells you know
+  on the list: runes, candles, Ankhs, seeds, powders, symbols. Nothing is added without a click; an amount already
+  set stays. Copy From therefore also shows without another character's list, while a reagent is missing.
+- Only the highest known rank's reagent counts (Rebirth, Gift of the Wild, Prayer of Fortitude). Not in it: poison
+  ingredients (which ones is the player's choice) and Soul Shards (no merchant sells them). Warrior and Hunter have none.
+- A higher rank learned later adds its reagent on the next click; the old one stays listed until removed.
+- Items and spells from the client tables (build 1.60.1). Not verified in game.
+
 ### 2026-12-28: Drawer Macros: ready-made drawers for every class
 - The Drawer Macros settings list the class's own ready-made drawers (`Modules/Interface/DrawerPresets.lua`): stances
   and shouts, auras, blessings, aspects, traps, poisons (two), buffs, totems by element, weapon imbues,

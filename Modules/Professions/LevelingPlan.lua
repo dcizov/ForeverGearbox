@@ -261,19 +261,23 @@ local function steps(input, route, reached)
 end
 
 -- Materials still to get for `list`: the shopping list, and the sub-craft steps it adds. What the
--- route's own steps make is taken off later needs; a material a known recipe makes is made when that
+-- route's own steps make is taken off later needs (never off those of the step itself or before it); a material a known recipe makes is made when that
 -- costs less than buying it (or it can't be bought), its own materials added in its place, down to
 -- MAX_MAKE levels.
 local function shopping(input, list, prices)
     local market, makers = input.market, input.makers or {}
     local check = input.check or nothing
-    local made = {}
-    for _, step in ipairs(list) do
+    local made = {} -- itemID -> { [step index] = how many that step makes }
+    for index, step in ipairs(list) do
         local r = step.kind == "craft" and step.recipe
-        if r and r.output then made[r.output] = (made[r.output] or 0) + step.crafts * (r.made or 1) end
+        if r and r.output then
+            made[r.output] = made[r.output] or {}
+            made[r.output][index] = step.crafts * (r.made or 1)
+        end
     end
     local haveOf, bankOf, mailOf, toMake, making = {}, {}, {}, {}, {}
     local need, order, alts, makeCrafts
+    local at -- itemID -> { [step index] = how many that step uses }
     local function have(id)
         if haveOf[id] == nil then haveOf[id] = market.Have(id, alts[id]) or 0 end
         return haveOf[id]
@@ -287,19 +291,29 @@ local function shopping(input, list, prices)
         return mailOf[id]
     end
     -- Still to get, and of that what the bank and mail hold: the rest is bought or made.
-    local function gap(id) return math.max(0, need[id] - have(id) - (made[id] or 0)) end
+    local function gap(id)
+        if not made[id] then return math.max(0, need[id] - have(id)) end
+        local held, short = have(id), 0
+        for index = 1, #list do
+            held = held - (at[id][index] or 0)
+            if held < 0 then short, held = short - held, 0 end
+            held = held + (made[id][index] or 0)
+        end
+        return short
+    end
     local function missing(id) return math.max(0, gap(id) - inBank(id) - inMail(id)) end
-    local function add(reagent, n)
+    local function add(reagent, n, index)
         local id = reagent[1]
-        if not need[id] then order[#order + 1] = id; need[id] = 0 end
+        if not need[id] then order[#order + 1] = id; need[id] = 0; at[id] = {} end
         need[id] = need[id] + n
+        at[id][index] = (at[id][index] or 0) + n
         alts[id] = alts[id] or reagent.alts
     end
     local function count()
-        need, order, alts, makeCrafts = {}, {}, {}, {}
-        for _, step in ipairs(list) do
+        need, order, alts, makeCrafts, at = {}, {}, {}, {}, {}
+        for index, step in ipairs(list) do
             if step.kind == "craft" then
-                for _, reagent in ipairs(step.recipe.reagents or {}) do add(reagent, reagent[2] * step.crafts) end
+                for _, reagent in ipairs(step.recipe.reagents or {}) do add(reagent, reagent[2] * step.crafts, index) end
             end
         end
         for _, id in ipairs(toMake) do
@@ -307,7 +321,9 @@ local function shopping(input, list, prices)
             local n = math.ceil(missing(id) / (maker.made or 1) - 1e-9)
             makeCrafts[id] = n
             if n > 0 then
-                for _, reagent in ipairs(maker.reagents or {}) do add(reagent, reagent[2] * n) end
+                local first = math.huge -- made just before the first step that uses it
+                for index in pairs(at[id]) do first = math.min(first, index) end
+                for _, reagent in ipairs(maker.reagents or {}) do add(reagent, reagent[2] * n, first) end
             end
         end
     end
@@ -398,10 +414,17 @@ local function costRoute(input, route, reached, prices)
             if row.cost then spend = spend + row.cost else unpriced = true end
         end
     end
-    local used = {}
-    for _, step in ipairs(out) do
+    -- How many of what a step makes the steps after it use; the rest is sold. Read from the end back.
+    local used, keeps = {}, {}
+    for index = #out, 1, -1 do
+        local step = out[index]
         if step.kind == "craft" or step.kind == "make" then
-            for _, reagent in ipairs(step.recipe.reagents or {}) do
+            local r = step.recipe
+            if step.kind == "craft" and r.output then
+                keeps[step] = math.min(step.crafts * (r.made or 1), used[r.output] or 0)
+                used[r.output] = (used[r.output] or 0) - keeps[step]
+            end
+            for _, reagent in ipairs(r.reagents or {}) do
                 used[reagent[1]] = (used[reagent[1]] or 0) + step.crafts * reagent[2]
             end
         end
@@ -420,9 +443,7 @@ local function costRoute(input, route, reached, prices)
             step.back = 0
             if r.sell and r.output then
                 local made = step.crafts * (r.made or 1)
-                local kept = math.min(made, used[r.output] or 0)
-                used[r.output] = (used[r.output] or 0) - kept
-                step.back = math.floor((made - kept) * r.sell)
+                step.back = math.floor((made - keeps[step]) * r.sell)
             end
             back = back + step.back
             step.cost = step.spend - step.back

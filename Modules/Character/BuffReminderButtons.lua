@@ -1,6 +1,6 @@
 -- Buff Reminder, the buttons (part of the ExtrasBuffReminder module; BuffReminder.lua decides what
 -- is missing): one secure icon button per row, in the action bars' frame art, on a holder that a
--- state driver hides in combat; samples on the Edit Mode box while it is being moved; the module's
+-- state driver hides in combat; the hidden secure button the player's key clicks; samples on the Edit Mode box while it is being moved; the module's
 -- events. See BuffReminder.lua's header for what shows and why.
 local _, ns = ...
 local L = ns.L
@@ -12,11 +12,12 @@ local spellName = Needs.SpellName
 
 local WELL_FED = Needs.WELL_FED -- the Edit Mode sample's icon
 local ICON = 45       -- an icon button's size: the action bars' (their frame art is made for it)
-local CELL = ICON + 4 -- the room each one takes across (the icon and the spell flyout's gap);
+local GAP = 3         -- between two; the action bars' own Icon Padding goes from 2 to 10
+local CELL = ICON + GAP -- the room each one takes across;
                       -- what a button is for is in its tooltip, as on the action bars
 -- The Edit Mode box: three buttons' room, whatever shows, so it never changes size; the buttons
 -- line up on its centre.
-local BOX_W, BOX_H = 3 * CELL - 4, ICON
+local BOX_W, BOX_H = 3 * CELL - GAP, ICON
 
 local anchor          -- insecure frame registered with Edit Mode; the holder mirrors its position
 local holder          -- secure parent of the rows, hidden by a state driver in combat
@@ -24,7 +25,17 @@ local rows = {}       -- the secure buttons, one per thing missing, made on firs
 local samples = {}    -- the insecure previews on the anchor while Edit Mode is active
 local editing = false
 local timer = Kit.Timer(module)
-local refresh -- forward declaration, defined below
+
+-- The key: a hidden secure button (named in Bindings.xml) that does what the icon Needs.KeyRow picks
+-- does. It has nothing to do in combat, while seated, and for a moment after it used an item: a second
+-- press would use up another before the game shows the first one's buff.
+local KEY_NAME = "ForeverGearboxBuffKey"
+local BINDING = "CLICK " .. KEY_NAME .. ":LeftButton"
+_G["BINDING_NAME_" .. BINDING] = L.BUFFREM_KEY
+local KEY_WAIT = 2 -- seconds
+local keyButton
+local keyWaits = 0 -- GetTime() until which the key does nothing
+local refresh, refreshSoon -- forward declarations, defined below
 
 -- Drawing ---------------------------------------------------------------------------------------------
 
@@ -81,6 +92,8 @@ local function buildFace(frame)
     fadeIn:SetDuration(0.6)
     face.left = face:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
     face.left:SetPoint("BOTTOMRIGHT", -3, 3)
+    face.key = face:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmallGray") -- on the icon the key does
+    face.key:SetPoint("TOPRIGHT", -4, -5)
     frame:SetSize(ICON, ICON)
 end
 
@@ -134,7 +147,7 @@ local function onLeave(self)
 end
 
 -- PostClick handler (runs after the secure action). Right click dismisses the row on release;
--- left click on an item row remembers the item for that slot.
+-- a left click is passed on to Needs.Used.
 local function onClick(self, button, down)
     local row = self.row
     if not row then return end
@@ -142,9 +155,21 @@ local function onClick(self, button, down)
         if down then return end -- registered for both down and up; act once, on release
         Needs.Dismiss(row.key)
         refresh()
-    elseif row.item and row.slot then
+    else
         Needs.Used(row)
     end
+end
+
+local setAction -- forward declaration, defined below
+
+-- PreClick handler (runs before the secure action): what is cast on somebody is looked at once more, and
+-- the click does nothing when it is no longer needed. Not in combat, where nothing can be changed.
+local function onPreClick(self, button)
+    local row = self.row
+    if not (row and row.unit) or button == "RightButton" or InCombatLockdown() then return end
+    self.row = Needs.Fresh(row)
+    setAction(self, self.row)
+    if not self.row or self.row.unit ~= row.unit then refreshSoon() end
 end
 
 -- Returns secure row button i, creating it on first use (out of combat only).
@@ -161,6 +186,7 @@ local function rowAt(i)
     buildFace(button)
     button:SetScript("OnEnter", onEnter)
     button:SetScript("OnLeave", onLeave)
+    button:SetScript("PreClick", onPreClick)
     button:SetScript("PostClick", onClick)
     rows[i] = button
     return button
@@ -169,7 +195,7 @@ end
 -- Sets the secure action for a row (out of combat only): an item applied to its weapon slot via
 -- "target-slot", a macro line (`macro`: Growl's autocast, a Soulstone's target), or a spell cast by name (highest known
 -- rank). Nil row clears the action.
-local function setAction(button, row)
+setAction = function(button, row)
     local item, spell = row and row.item, row and row.spell
     local macro = row and row.macro
     button:SetAttribute("type", (macro and "macro") or (item and "item") or (spell and "spell") or nil)
@@ -178,6 +204,33 @@ local function setAction(button, row)
     button:SetAttribute("target-slot", item and row.slot or nil)
     button:SetAttribute("spell", spell and spellName(spell) or nil)
     button:SetAttribute("unit", row and row.unit or nil) -- a group member's buff: on them
+end
+
+-- After the key's secure action, on the press or the release, whichever the game acts on: what went on
+-- a weapon is remembered, and the key rests a moment after an item.
+local function onKey(self, _, down)
+    local row = self.row
+    if not row or (down and true or false) ~= C_CVar.GetCVarBool("ActionButtonUseKeyDown") then return end
+    Needs.Used(row)
+    if not row.item then return end
+    keyWaits = GetTime() + KEY_WAIT
+    refresh()
+end
+
+-- Gives the key `row` to do, or nothing. Out of combat only.
+local function setKey(row)
+    if not keyButton or InCombatLockdown() then return end
+    keyButton.row = row
+    setAction(keyButton, row)
+end
+
+-- Out of combat only.
+local function createKey()
+    keyButton = CreateFrame("Button", KEY_NAME, UIParent, "SecureActionButtonTemplate")
+    keyButton:Hide()
+    keyButton:RegisterForClicks("AnyUp", "AnyDown")
+    keyButton:SetScript("PreClick", onPreClick)
+    keyButton:SetScript("PostClick", onKey)
 end
 
 -- The Edit Mode box and the secure holder at the same spot and scale. The buttons line up on the
@@ -190,9 +243,10 @@ end
 local function cellX(i, n) return (i - (n + 1) / 2) * CELL end
 local CELL_Y = 0
 
--- Shows one button per entry of `list`, in order, and hides the rest.
-local function show(list)
+-- Shows one button per entry of `list`, in order, and hides the rest. `byKey`: the one the key does.
+local function show(list, byKey)
     if not holder then return end
+    local key = byKey and GetBindingKey(BINDING)
     local ready = Needs.InReadyCheck()
     for i, row in ipairs(list) do
         row.pulse = ready
@@ -200,6 +254,7 @@ local function show(list)
         button.row = row
         setAction(button, row)
         drawFace(button, row)
+        button.face.key:SetText(key and row == byKey and GetBindingText(key, 1) or "")
         button:ClearAllPoints()
         button:SetPoint("CENTER", holder, "CENTER", cellX(i, #list), CELL_Y)
         button:Show()
@@ -216,13 +271,17 @@ refresh = function()
     timer:Cancel()
     if not module.enabled or not holder then return end
     if InCombatLockdown() then return end -- PLAYER_REGEN_ENABLED triggers a refresh afterwards
-    local list, nextLook = Needs.Wanted()
+    local list, nextLook, seated = Needs.Wanted()
     if editing then list = {} end
-    show(list)
+    local wait = keyWaits - GetTime()
+    if wait > 0 then nextLook = math.min(nextLook, wait + 0.1) end
+    local byKey = not seated and wait <= 0 and Needs.KeyRow(list) or nil
+    setKey(byKey)
+    show(list, byKey)
     if nextLook < math.huge then timer:Start(math.max(1, nextLook), refresh) end
 end
 
-local refreshSoon = Kit.Coalesce(module, 0.2, function() refresh() end)
+refreshSoon = Kit.Coalesce(module, 0.2, function() refresh() end)
 
 -- Edit Mode -----------------------------------------------------------------------------------------
 
@@ -282,6 +341,7 @@ module.OnEnable = function(self)
     Kit.AfterCombat(function()
         if not module.enabled then return end
         if not holder then createHolder() end
+        if not keyButton then createKey() end
         placeAnchor()
         holder:Show()
         refresh()
@@ -290,7 +350,11 @@ module.OnEnable = function(self)
     self:OnUnit("UNIT_AURA", { "player" }, refreshSoon)
     self:OnUnit("UNIT_INVENTORY_CHANGED", { "player" }, refreshSoon) -- fires when a weapon enchant is applied or expires
     self:OnUnit("UNIT_SPELLCAST_SUCCEEDED", { "player" }, Needs.OnCast)
-    self:On("PLAYER_REGEN_DISABLED", Needs.OnCombat)
+    self:On("PLAYER_REGEN_DISABLED", function()
+        setKey(nil) -- the last moment it can be changed: in combat it would cast what was missing before
+        Needs.OnCombat()
+    end)
+    self:On("UPDATE_BINDINGS", refreshSoon)
     -- A ready check shows everything missing, pulsing, for as long as it runs.
     self:On("READY_CHECK", function(_, _, seconds)
         Needs.ReadyCheck(seconds)
@@ -315,14 +379,17 @@ module.OnEnable = function(self)
             if Needs.OnPetError(...) then refreshSoon() end
         end)
     end
-    if Needs.GivesGroupBuffs() then
-        -- Group members' auras, while their buffs are looked at.
+    if Needs.HelpsGroup() then
+        -- Group members' auras: buffs they lack, debuffs to remove.
         self:On("UNIT_AURA", function(_, unit)
             if Kit.IsText(unit) and (unit:find("^party") or unit:find("^raid")) and IsInGroup() then refreshSoon() end
         end)
+        self:On("UNIT_FACTION", function() if IsInGroup() then refreshSoon() end end) -- PvP flags too
+        self:On("INCOMING_RESURRECT_CHANGED", refreshSoon)
     end
     self:On("BAG_UPDATE_DELAYED", Needs.ForgetFood)
     self:On("PLAYER_LEVEL_UP", Needs.ForgetFood)
+    self:On("SPELLS_CHANGED", Needs.ForgetSpells)
     -- A taxi takes control from the player and gives it back on landing.
     self:OnUnit("UNIT_ENTERED_VEHICLE", { "player" }, refreshSoon)
     self:OnUnit("UNIT_EXITED_VEHICLE", { "player" }, refreshSoon)
@@ -330,7 +397,7 @@ module.OnEnable = function(self)
         "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED",
         "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE", "SPELLS_CHANGED",
         "PLAYER_MOUNT_DISPLAY_CHANGED", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_TARGET_CHANGED",
-        "PLAYER_UPDATE_RESTING" }) do
+        "PLAYER_UPDATE_RESTING", "UPDATE_SHAPESHIFT_FORM", "UPDATE_STEALTH", "PLAYER_ROLES_ASSIGNED" }) do
         self:On(event, refreshSoon)
     end
 end
@@ -340,6 +407,7 @@ module.OnDisable = function()
     timer:Cancel()
     Kit.AfterCombat(function()
         if module.enabled then return end
+        setKey(nil)
         for _, row in ipairs(rows) do
             row.row = nil
             setAction(row, nil)

@@ -104,14 +104,21 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   and slide out to the left, card art mirrored; drag it to the right half and they turn round.
   Right and Left force a side. Compact Lines: short single lines, "17x" (what you have) at the far
   end, "+250" on reputation.
+  Lowest Quality on Uncommon with Hide Loot in Chat on: grey and white loot shows in chat instead.
+  Taking gold out of a bank gives no row. A level-up shows a believable amount of experience, and
+  so does the next kill.
 - [ ] **C10 Instant Loot.** Corpses empty without the loot window flashing; a big loot empties
   slot by slot from the bottom (fast, not all at once). With full bags the window shows with what's
   left, the sound plays once. Fishing still plays the reel-in sound. Bind-on-pickup: the window
   shows and you confirm yourself.
-- [ ] **C11 Loot History.** `/loot` opens Loot History, a portrait window like Stockpile's and the
+- [ ] **C10b Instant Loot, reagent bag.** Other bags full, a free slot in the reagent bag: cloth or raw meat is looted,
+  anything else stays in the window with the sound.
+- [ ] **C11 Loot History.** `/loothistory` (`/loot` is the game's own loot rolls window again) opens Loot History, a portrait window like Stockpile's and the
   vendor's, with Latest (newest first, with times) and By Item (added up) as tabs at the bottom;
   the line under the title shows gold, XP and items; Clear sits bottom right. Hover a row: tooltip; Shift-click
   links it in chat; Escape closes; Clear empties it. Also the Open button in Loot Feed's settings.
+  With Items off in Loot Feed, By Item still fills up. Two green items with the same name but another
+  suffix ("of the Bear", "of the Owl") are two lines, here and in the feed.
   It opens in combat too, with the character window's open/close sound; bags open later go over it.
 - [ ] **C12 Bigger Error Text / Interrupt Alert.** An error shows once, larger, even when it
   repeats (no stack of copies), and three error lines never reach a raid warning below them; a
@@ -127,12 +134,14 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   corner ("2m"); an aspect mistake has a red border. Hover: what it's for and what a click puts on;
   left-click applies it, right-click hides only that one. In Edit Mode the box shows three samples,
   and after moving and scaling it (also at 50 %) the buttons sit exactly there.
-  Per class: Mage Intellect and armor, Priest Fortitude/Inner Fire, Druid Mark/Clarity, Warlock
+  Per class: Mage Intellect and armor, Priest Fortitude/Inner Fire, Druid Mark (never Omen of Clarity), Warlock
   armor, Shaman Lightning Shield, Paladin Blessing, Hunter Trueshot: missing, and again under 3 min
   with "3m" and a clock sweep; a click casts the best rank. Hunter: pet dismissed shows Call Pet;
   pet dead shows "Revive" (Revive Pet), also once the body is gone and after a
   /reload; if Call Pet is ever refused because it's dead, the button turns into Revive Pet. Warlock: no
-  demon shows the last one summoned, the Imp without a Soul Shard, nothing after Demonic Sacrifice.
+  demon shows the last one summoned, the Imp without a Soul Shard, nothing after Demonic Sacrifice
+  (with the talent Demonic Pact: another demon, never the sacrificed one). Mage: an imbue scroll in the bags goes on
+  its kind of weapon. Fist weapons take weightstones; an Elemental Sharpening Stone goes on a mace or staff too.
   Taxi: no reminders in flight.
   Hunter in a dungeon group with Growl on autocast: a red-bordered Growl icon; a click stops the autocast and
   the icon goes. Outside again: an icon to turn it back on. Alone in a dungeon: nothing.
@@ -144,6 +153,28 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   it ends.
   A pull with Cheetah or Pack on shows red error text with a short alarm, not a raid warning. A
   hunter has one Aspect Reminders switch (no separate Pull/Dungeon/Warn/Travel options).
+- [ ] **C15c Buff Reminder's key** (after a full restart). Options > Keybindings > ForeverGearbox: set "Buff Reminder: Do
+  the Next One". Its name shows on one icon; each press does that one and moves on, food last. Pressed twice quickly it
+  eats once; pressed while eating, nothing. In combat: nothing, also right as the fight starts. With nothing
+  missing: nothing. Camp, sleeping bag and a ready Soulstone still need a click.
+- [ ] **C15e Elixirs and flasks.** Set Elixirs and Flasks to Always, carry two of one elixir and drink one: no icon. Click the
+  buff off: the icon shows, a click (or the key) drinks the second, and it goes. One never drunk: no icon. Drink a
+  stronger one of the same kind: no icon for the weaker. Set it back to dungeons: no icon outdoors.
+- [ ] **C15f Your own reminders.** Buff Reminder page > Your Own Reminders > Choose. Close Options: the window stays (else open it
+  again). Drag a spell and an item in: icons show while their buffs are missing, a click fixes each. Right-click a
+  slot: gone. Food: refused with red text. A healing potion while hurt: after the click it is taken out, with a chat line.
+  Hunter: pick an aspect, turn aspects off: one icon, casting your pick.
+- [ ] **C15g Stealth.** Rogue, Druid or Night Elf: with an icon showing, go into Stealth, Prowl or Shadowmeld: it goes, and
+  the key does nothing; it is back afterwards. A Rogue's missing poison stays, and putting it on keeps Stealth.
+- [ ] **C15h Dead group members.** Priest, Paladin, Shaman or Druid, after a fight: a dead member in range gets an icon ("2" for
+  two); a click or the key casts on them. Gone while someone raises them, after yours for a minute, and once they
+  release. Out of range: comes within 5 s of walking up (if it shows from afar too, the game doesn't tell the range of
+  the dead: say so). Clicking just as they stand up casts nothing.
+- [ ] **C15i Debuffs to remove.** Priest, Paladin, Shaman, Druid or Mage, out of combat: a poison, disease, curse or magic
+  effect you can remove, on you or a party member: an icon with its name; a click or the key removes it and it goes. One
+  you can't remove: nothing.
+- [ ] **C15d PvP flags.** Priest, Mage or Druid, outdoors, not flagged: no group buff icon for a flagged member; it comes
+  once you are flagged too, or in a dungeon.
 - [ ] **C15b Warlock Stones.** On a Warlock in a group with a Soul Shard: icons to make a Healthstone and a
   Soulstone, gone once carried. A ready Soulstone's icon uses it on a targeted group member, else on you, and is
   away for its 30 minutes. A bare weapon: make a Spellstone or Firestone, click again to apply it, then no icon.
@@ -172,6 +203,8 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   With a rotation list, put on a listed trinket that is not the best ready one: it stays (the slot's tooltip
   says it is your pick) until you use it or a better one gets ready. A trinket the rotation puts on stays on.
   Holding the Night Watchman's Torch: nothing swaps by itself. The bar has no box behind it.
+  Queue: in combat (or during a cast) pick a trinket, then click it in the menu again: it stays off. Pick one for slot 1, then the
+  same for slot 2: only slot 2 gets it. Out of combat pick slot 2's trinket for slot 1 and at once another for slot 2: both go on.
   Keys (after a full restart): Options > Keybindings has a ForeverGearbox section with Use Trinket 1 and 2; a set key
   shows on the bar's button and uses that trinket, also in combat, once per press, with "cast on key down" on and off.
   Use a trinket and keep it on: its button pulses when it is ready again (with Play a Sound on, one ping). Putting one on: no pulse.
@@ -192,6 +225,16 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   shift-click and dragging. It buys up to the target and
   says what it spent. No bottom "Stockpile" tab and no cog any more. Greyed Buy Now: hover says
   why (no vendor open, or nothing from the list sold here).
+- [ ] **D4a Player Notes.** Right-click a player of your side: Add Note. Save, point at them: the note is in the
+  tooltip. They join your group: a chat line. An empty note removes it. No "action blocked" after using the
+  menu's own entries (Set Focus, Invite, Trade).
+- [ ] **D4b Defensive Stance (Warrior).** In a dungeon group with the tank role, in Battle Stance: a red-bordered icon;
+  a click changes stance and it goes.
+- [ ] **D4c Soulstone Timer (Warlock).** Put a Soulstone on someone: icon, name, 30 minutes; stays in combat and after
+  /reload; gone when it is used.
+- [ ] **D5a Class Reagents.** Not on a Warrior or Hunter: Stockpile settings, Class Reagents: Add puts the
+  reagents of spells you know on the list; the next merchant with them restocks. Again: says the list has them.
+  Copy From in the list offers them too while some are missing.
 - [ ] **D5b Ammo Count with Stockpile.** At an ammo vendor with buying on, the quiver fills through
   Stockpile (its spend limit and chat summary); with Stockpile off it still fills, on its own.
 - [ ] **D6 Mailbox.** A Take Gold button (like Open All) at the right above the letters takes
@@ -210,6 +253,15 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   "Planning..." while it plans, and is lit when planning again saves (hover says how much).
   With Auctionator, Shopping List lists auction items only; with nothing bought there it is
   greyed and its tooltip says why.
+- [ ] **D7b Profession Leveling routes.** Pick the target again once per character (it is no longer shared); an
+  alt has its own. No transmute and no Mooncloth among the steps. Leatherworking and Blacksmithing: no plan of a
+  specialization you don't have. Enchanting: enchants not learned yet appear, with their materials.
+- [ ] **D7d Cooldown ready.** Alchemist who can transmute (or Tailor with Mooncloth): with it ready, "Transmute: ready."
+  on top of the panel, also at 300; use it: gone after about a second, and the recipe's page counts down.
+- [ ] **D7e Small stock.** Visit a merchant with a small stock of a material, then hover that material in the panel:
+  "Small stock at your last visit", the merchant, how many are left and the price.
+- [ ] **D7c Leveling merchants.** Open a merchant with a small stock of a material (a number on its icon): the
+  route doesn't send you there for it. On a character of the other side: no stop at the first one's merchants.
 
 ## E. Dungeons and groups
 
@@ -235,12 +287,14 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
 - [ ] **F4 Dimmed boxes.** With another addon dimming Blizzard's Edit Mode boxes (or hiding
   them), ours dim or hide the same within a moment; they still pick and drag.
 - [ ] **F5 Buff Reminder size.** Its Edit Mode box keeps one size (three buttons) whatever shows;
-  the buttons are all one size.
+  the buttons are all one size. Over an action bar with Icon Padding 3 it is as wide as three of its buttons.
 - [ ] **F3 Both places.** Changing Lines in Loot Feed's Edit Mode dialog shows the new value on its
   settings page, and the other way round.
 
 ## G. Class specific
 
+- [ ] **G2b Pet Food, reagent bag (hunter).** With raw meat in the reagent bag and a pet that eats meat: the row
+  offers it, and a click feeds it.
 - [ ] **G2 Pet Food (hunter).** Clicking the pet's happiness icon opens a row to its right (pet
   frame on the left half of the screen; to its left on the right half; up or down near the bottom
   or top) in the action bars' frame (framed on every side; a dark border round the icon while open), foods in

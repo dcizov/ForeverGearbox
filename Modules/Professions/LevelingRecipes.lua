@@ -11,6 +11,7 @@ local module = SkillUp.module
 local memoized = SkillUp.Memoized
 
 local RANK_STEP = 75
+local ENCHANTING = 333 -- its skill line
 
 local function T() return C_TradeSkillUI end
 
@@ -255,8 +256,16 @@ local function learnSkill(src)
 end
 ns.Test.LevelingRecipes = { LearnSkill = learnSkill }
 
+-- Whether you can learn it at all: some plans ask for a specialization (Dragonscale Leatherworking).
+-- `asked`: what a trainer asked for it, once seen there.
+local function specMissing(id, asked)
+    local spec = asked or ns.RecipeSpecs[id]
+    return spec ~= nil and not C_SpellBook.IsSpellKnown(spec)
+end
+
 local function learnFor(id, name)
     local trained = Kit.IsText(name) and module.db.trained[name]
+    if specMissing(id, trained and trained[3]) then return nil end
     if trained then return { cost = trained[1] or 0, skill = trained[2] or 0, kind = "trainer" } end
     local src = ns.RecipeSources[id]
     -- A recipe item already in the bags costs nothing more (it only has to be used).
@@ -401,8 +410,11 @@ function readRecipes(yield)
             line = line or levels.skillLine
             if not skill and line then skill = SkillUp.Skill(line) end
             local learn = not info.learned and not learnedNames[info.name] and learnFor(id, info.name)
+            -- A cooldown of an hour or more (transmutes, Mooncloth): no way to gain skill, nor to make
+            -- the many of a material a route needs.
+            local slow = ns.RecipeCooldowns[id] ~= nil
             local key = info.name .. (info.learned and "+" or "-")
-            if (info.learned or learn) and not seen[key] then
+            if not slow and (info.learned or learn) and not seen[key] then
                 seen[key] = true
                 local entry = entryFor(id, info, levels, learn or nil, skill)
                 list[#list + 1] = entry
@@ -415,7 +427,7 @@ function readRecipes(yield)
     -- Recipes the open list doesn't hold (Classic lists only what you know): the game's own table
     -- names them, and the client reads a recipe's materials by its spell.
     for id, row in pairs(ns.RecipeSources) do
-        if row[1] == line and not listed[id] then
+        if row[1] == line and not listed[id] and not ns.RecipeCooldowns[id] then
             local name = C_Spell.GetSpellName(id)
             -- A recipe spell the client hasn't loaded yet has no name: the first route after login
             -- then had no recipes to learn at all ("No recipe you can get…" until opened again). Ask
@@ -429,9 +441,9 @@ function readRecipes(yield)
             end
             local learn = Kit.IsText(name) and not learnedNames[name] and learnFor(id, name)
             -- GetRecipeSchematic answers a table for any spell: a recipe counts only with materials
-            -- and something it makes.
+            -- and something it makes (an enchant makes no item).
             local reagents = learn and SkillUp.Reagents(id)
-            if learn and not seen[name .. "-"] and reagents and #reagents > 0 and SkillUp.Output(id) then
+            if learn and not seen[name .. "-"] and reagents and #reagents > 0 and (line == ENCHANTING or SkillUp.Output(id)) then
                 seen[name .. "-"] = true
                 local info = { name = name, learned = false, icon = C_Spell.GetSpellTexture(id) }
                 list[#list + 1] = entryFor(id, info, { yellow = row[3], gray = row[4] }, learn, skill)

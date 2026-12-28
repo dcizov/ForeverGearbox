@@ -27,10 +27,10 @@ local Flyout = ns.Flyout
 local overlay, bar
 
 -- Item IDs of foods in the bags the current pet will eat (C_PetInfo.CanPetEatItem), each kind
--- once, in bag order. Reagent bag excluded: food can't go there.
+-- once, in bag order. The reagent bag too: raw meat and fish go there.
 local function foods()
     local found, seen = {}, {}
-    for bag = 0, NUM_BAG_SLOTS do
+    for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local id = C_Container.GetContainerItemID(bag, slot)
             if id and not seen[id] and C_PetInfo.CanPetEatItem(id) then

@@ -68,7 +68,7 @@ function Rows.QualityColor(quality)
 end
 
 -- Creates a feed bound to `module` (reads module.db live). The frame is created lazily by Show,
--- so Add before Show is a no-op. `history` opens the /loot window: CanToggle and Toggle.
+-- so Add before Show is a no-op. `history` opens the Loot History window: CanToggle and Toggle.
 function Rows.New(module, history)
     local feed = {}
 

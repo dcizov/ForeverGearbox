@@ -6,7 +6,8 @@
 --   * Merchants: one you met (module.db.shops: the NPC from UnitGUID("npc"), where you stood while
 --     its window was open, what it sold) counts as Forever has it; else QuestieDB's vendor lists and
 --     spawns (Classic's data). A merchant QuestieDB names that you found not selling the item is
---     dropped. Friendly to your faction only.
+--     dropped. Friendly to your faction only, the ones an alt met too (`sides`). One with a small
+--     stock or another currency is no source.
 --   * Auction houses: the ones you opened, and every one in Data/AuctionHouses.lua (generated from
 --     QuestieDB's auctioneers; yours and neutral ones), so the nearest is known before you go there.
 --   * Trainers: the ones you met (TRAINER_SHOW). With Questie
@@ -89,15 +90,40 @@ local function npc(npcID)
     return entry or nil
 end
 
+-- Whether your side can use a place met (they are kept for all your characters): one a character of your
+-- side met, else what QuestieDB says of the NPC; one saved without its side counts.
+local function forMySide(npcID, met)
+    if type(met) ~= "table" then return false end
+    local faction = UnitFactionGroup("player")
+    local sides = type(met.sides) == "table" and met.sides
+    if sides and sides[faction] then return true end
+    local n, side = npc(npcID), SIDES[faction]
+    if n and side and n.friendlyTo ~= "" then return n.friendlyTo:find(side, 1, true) ~= nil end
+    return not sides
+end
+
+-- The sides whose characters met a place, with yours added.
+local function sidesOf(met)
+    local sides = {}
+    for side in pairs(type(met) == "table" and type(met.sides) == "table" and met.sides or {}) do sides[side] = true end
+    local faction = UnitFactionGroup("player")
+    if faction then sides[faction] = true end
+    return sides
+end
+
 -- For the checks: forget what was read.
 ns.Test.LevelingTrip = { ForgetPlaces = function() sellers, npcs = {}, {} end }
 
 local function metSelling(itemID)
-    for _, shop in pairs(module.db.shops) do
-        if type(shop) == "table" and type(shop.items) == "table" and shop.items[itemID] then return true end
+    for npcID, shop in pairs(module.db.shops) do
+        if type(shop) == "table" and type(shop.items) == "table" and shop.items[itemID] and forMySide(npcID, shop) then
+            return true
+        end
     end
     return false
 end
+
+SkillUp.MetSelling = metSelling
 
 -- Whether some merchant is known to sell it: one met, or QuestieDB lists one.
 function SkillUp.KnownSeller(itemID)
@@ -161,6 +187,20 @@ end
 
 -- Merchants -------------------------------------------------------------------------------------
 
+-- Where a small stock of an item was seen (no source for a route: it runs out), nearest first:
+-- { place, left, price of one }. As it was at the last visit.
+function SkillUp.SmallStock(itemID)
+    local out = {}
+    for npcID, shop in pairs(module.db.shops) do
+        local few = type(shop) == "table" and type(shop.few) == "table" and shop.few[itemID]
+        if few and forMySide(npcID, shop) then
+            out[#out + 1] = { place = place(shop.name, shop.mapID, shop.x, shop.y, npcID), left = few[1], price = few[2] }
+        end
+    end
+    table.sort(out, function(a, b) return nearestFirst(a.place, b.place) end)
+    return out
+end
+
 -- The merchants selling an item, friendly to you, nearest first (at most `limit`, default NEAREST):
 -- { name, npcID, mapID, x, y, zone, yards, key }. A merchant you met stands where you met it.
 function SkillUp.Merchants(itemID, limit)
@@ -172,7 +212,7 @@ function SkillUp.Merchants(itemID, limit)
         listed[npcID] = true
         local met = shops[npcID]
         if met then
-            if type(met.items) == "table" and met.items[itemID] then
+            if type(met.items) == "table" and met.items[itemID] and forMySide(npcID, met) then
                 out[#out + 1] = place(met.name, met.mapID, met.x, met.y, npcID)
             end
         else
@@ -188,7 +228,8 @@ function SkillUp.Merchants(itemID, limit)
         end
     end
     for npcID, met in pairs(shops) do
-        if not listed[npcID] and type(met) == "table" and type(met.items) == "table" and met.items[itemID] then
+        if not listed[npcID] and type(met) == "table" and type(met.items) == "table" and met.items[itemID]
+            and forMySide(npcID, met) then
             out[#out + 1] = place(met.name, met.mapID, met.x, met.y, npcID)
         end
     end
@@ -216,12 +257,17 @@ function SkillUp.LearnShop()
     atNpc = id
     local mapID, x, y = here()
     if not (id and mapID) then return end
-    local items = {}
+    local items, few = {}, {}
     for i = 1, GetMerchantNumItems() do
-        local item = GetMerchantItemID(i)
-        if Kit.IsNumber(item) then items[item] = true end
+        local item, info = GetMerchantItemID(i), C_MerchantFrame.GetItemInfo(i)
+        if Kit.IsNumber(item) and SkillUp.SellsFreely(item, info) then
+            items[item] = true
+        elseif Kit.IsNumber(item) and info and not info.hasExtendedCost and info.numAvailable > 0 then
+            few[item] = { info.numAvailable, (info.price or 0) / math.max(info.stackCount or 1, 1) }
+        end
     end
-    module.db.shops[id] = { name = name, mapID = mapID, x = x, y = y, items = items }
+    module.db.shops[id] = { name = name, mapID = mapID, x = x, y = y, items = items, few = few,
+        sides = sidesOf(module.db.shops[id]) }
 end
 
 -- TRAINER_SHOW: a profession trainer, where it stands and the profession it teaches.
@@ -236,7 +282,8 @@ function SkillUp.LearnTrainerSpot()
         if Kit.IsText(line, true) then profession = line break end
     end
     if profession then
-        module.db.trainerSpots[id] = { name = name, mapID = mapID, x = x, y = y, profession = profession }
+        module.db.trainerSpots[id] = { name = name, mapID = mapID, x = x, y = y, profession = profession,
+            sides = sidesOf(module.db.trainerSpots[id]) }
     end
 end
 
@@ -244,13 +291,14 @@ local function learnAuctionSpot()
     local id, name = openNpc()
     atNpc = id
     local mapID, x, y = here()
-    if id and mapID then module.db.auctionSpots[id] = { name = name, mapID = mapID, x = x, y = y } end
+    if not (id and mapID) then return end
+    module.db.auctionSpots[id] = { name = name, mapID = mapID, x = x, y = y, sides = sidesOf(module.db.auctionSpots[id]) }
 end
 
 local function nearestOf(spots, test)
     local best
     for npcID, s in pairs(spots) do
-        if type(s) == "table" and Kit.IsNumber(s.mapID) and (not test or test(s)) then
+        if type(s) == "table" and Kit.IsNumber(s.mapID) and (not test or test(s)) and forMySide(npcID, s) then
             local p = place(s.name, s.mapID, s.x, s.y, npcID)
             if not best or nearestFirst(p, best) then best = p end
         end

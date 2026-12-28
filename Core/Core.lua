@@ -40,13 +40,15 @@
 --   ns.Flyout                 the game's flyout strip and its buttons (Core/Flyout.lua)
 --   ns.Stockpile              Stockpile's list and buying, for its window and Ammo Count
 --                             (Modules/Items/Stockpile.lua)
+--   ns.ProfCooldowns          Ready(skill line): the long cooldowns ready now, for the leveling panel
+--                             (Modules/Professions/ProfCooldowns.lua)
 --   ns.LootFeedRows           Loot Feed's rows: New(module) makes the feed (Modules/Items/LootFeedRows.lua)
---   ns.BuffReminder           Buff Reminder's rows to show and what they change, for its buttons
---                             (Modules/Character/BuffReminder.lua, BuffReminderButtons.lua)
+--   ns.BuffReminder           Buff Reminder's rows to show and what they change, for its buttons; Buffs for the Soulstone Timer
+--                             (Modules/Character/BuffReminder.lua, BuffReminderButtons.lua, BuffReminderOwn.lua)
 --   ns.Trinkets               what Trinkets decides, for its bar, and what it asks of the bar (Bar)
 --                             (Modules/Character/Trinkets.lua, TrinketsBar.lua)
---   ns.LootHistory            what Loot Feed saw you gain this login: records, money, xp, Add, Watch,
---                             Toggle; LootHistory.lua hands in the /loot window with SetToggle
+--   ns.LootHistory            what Loot Feed saw you gain this login: records, byItem, itemCount, money, xp,
+--                             ItemKey, Add, Clear, Watch, Toggle; LootHistory.lua hands in its window with SetToggle
 --   ns.Drawers                Drawers' bars and buttons, for the drawer editor and the ready-made drawers (Modules/Interface/Drawers.lua)
 --   ns.OtherAddons            the addons Gearbox works with, for the settings' Other
 --                             Addons page (Core/Settings/OtherAddons.lua)
@@ -61,6 +63,8 @@
 --   ns.Version                version check with other players: Mine, Newer (Core/Version.lua)
 --   ns.AuctionHouses          { mapID, x, y, side } of every auction house (Data/AuctionHouses.lua)
 --   ns.RecipeSources          [spellID] = skill line, levels and teaching item (Data/RecipeSources.lua)
+--   ns.RecipeCooldowns        [spellID] = seconds, recipes with a cooldown of an hour or more (the same file)
+--   ns.RecipeSpecs            [spellID] = the specialization the items that teach it ask for (the same file)
 --   ns.VendorPrices           [itemID] = what a merchant asks for one (Data/VendorPrices.lua)
 --   ns.DotDurations           [spellID] = each rank's duration, for DoT Kill Prediction (Data/DotDurations.lua)
 --   ns.SkillUp                Profession Leveling: route, prices, trip and panel; RouteWanted for
@@ -72,10 +76,10 @@
 --   ns.Test                   for the offline checks only, never read by the addon: Host (Dispatch,
 --                             Stop, SavedValue, CheckSaved), Diagnostics (LogData), Settings,
 --                             SettingsPages, MapPinWatcher, Mover (also Select, Dialog, Glow),
---                             LevelingRecipes (LearnSkill), LevelingText (ItemName, StepMenu),
+--                             LevelingRecipes (LearnSkill), LevelingJob (PlanRoute), LevelingText (ItemName, StepMenu),
 --                             LevelingTrip (ForgetPlaces), and a module's locals by its name
---                             (AmmoCount, ChatInput, DotKill, DrawerEditor, DrawerPresets, ExecuteIcon, GatherSkill, LootFeed,
---                             LootHistory, LootMethod, ManaCost, MinimapButton, ProfCooldowns,
+--                             (AmmoCount, ChatInput, DotKill, BuffReminderOwn, DrawerEditor, DrawerPresets, ExecuteIcon, GatherSkill, LootFeed,
+--                             LootHistory, LootMethod, ManaCost, MinimapButton, PlayerNotes, ProfCooldowns, SoulstoneTimer,
 --                             SpellRanks, ThreatPlates, Trinkets, Troubleshoot, Version)
 --
 -- tests/checks/core/core.lua checks this list against what the files define.

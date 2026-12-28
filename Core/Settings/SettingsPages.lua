@@ -352,7 +352,7 @@ end
 local COMMANDS = {
     { "/fgb", "CMD_FGB" },
     { "/stockpile", "CMD_STOCKPILE", "ExtrasStockpile" },
-    { "/loot", "CMD_LOOT", "ExtrasLootLog" },
+    { "/loothistory", "CMD_LOOT", "ExtrasLootLog" },
     { "/instances", "CMD_INSTANCES", "ExtrasInstanceLimit" },
     { "/threatplates", "CMD_THREATPLATES", "ExtrasThreatPlates" },
     { "/cooldowns", "CMD_COOLDOWNS", "GearboxProfCooldowns" },

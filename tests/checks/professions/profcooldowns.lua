@@ -107,6 +107,17 @@ do
   UnitName = plain
 end
 
+-- An unreadable cooldown (restricted) keeps what was saved: a running one isn't called ready.
+do
+  local mine = pc.db.chars[UnitGUID("player")]
+  local at = GetServerTime() + 5000
+  mine.ready.mooncloth = at
+  C_Spell.GetSpellCooldown = function() return { startTime = "secret", duration = "secret" } end
+  C_SpellBook.IsSpellKnown = function(id) return id == 18560 end
+  PC.Scan()
+  check(mine.ready.mooncloth == at, "profcd: an unreadable cooldown keeps the time saved")
+end
+
 disable(pc)
 pc.db.chars = {}
 C_Spell.GetSpellCooldown, C_SpellBook.IsSpellKnown = oldCD, oldKnown

@@ -1,8 +1,8 @@
--- Loot history window (/loot): everything Loot Feed saw you gain since you logged in, kept in
+-- Loot history window (/loothistory): everything Loot Feed saw you gain since you logged in, kept in
 -- LootFeed.lua's ns.LootHistory (this login only, never saved). Not a module of its own: it belongs to
 -- Loot Feed (its action button opens it) and loads after LootFeed.lua, which makes ns.LootHistory.
 --
--- Two tabs: Latest (each gain, newest first, with the time) and By Item (items added up, most
+-- Two tabs: Latest (each gain, newest first, with the time; the last 500) and By Item (items added up, most
 -- first). A line over the list sums up gold, experience and items. Rows show the item's tooltip on
 -- hover; a modified click (Shift to link in chat) goes through HandleModifiedItemClick. Clear empties
 -- the history. The window is Blizzard's portrait window (ButtonFrameTemplate), closes with Escape,
@@ -35,35 +35,20 @@ end
 local function rows()
     local out = {}
     if view == "items" then
-        local byID, order = {}, {}
-        for _, r in ipairs(History.records) do
-            if r.kind == "item" and r.id then
-                local sum = byID[r.id]
-                if not sum then
-                    sum = { kind = "item", id = r.id, link = r.link, name = r.name, icon = r.icon,
-                        quality = r.quality, count = 0 }
-                    byID[r.id] = sum
-                    order[#order + 1] = sum
-                end
-                sum.count = sum.count + (r.count or 1)
-            end
-        end
-        table.sort(order, function(a, b)
+        for _, sum in pairs(History.byItem) do out[#out + 1] = sum end
+        table.sort(out, function(a, b)
             if a.count ~= b.count then return a.count > b.count end
-            return (a.name or "") < (b.name or "")
+            if a.name ~= b.name then return a.name < b.name end
+            return a.id < b.id
         end)
-        return order
+        return out
     end
     for i = #History.records, 1, -1 do out[#out + 1] = History.records[i] end
     return out
 end
 
 local function summaryText()
-    local items = 0
-    for _, r in ipairs(History.records) do
-        if r.kind == "item" then items = items + (r.count or 1) end
-    end
-    return L.LOOTHISTORY_SUMMARY:format(GetMoneyString(History.money, true), History.xp, items)
+    return L.LOOTHISTORY_SUMMARY:format(GetMoneyString(History.money, true), History.xp, History.itemCount)
 end
 
 local function refresh()
@@ -219,8 +204,7 @@ local function build()
     clear:SetPoint("BOTTOMRIGHT", -6, 4)
     clear:SetText(L.LOOTHISTORY_CLEAR)
     clear:SetScript("OnClick", function()
-        wipe(History.records)
-        History.money, History.xp = 0, 0
+        History.Clear()
         refresh()
     end)
     selectTab(view == "items" and 2 or 1)
@@ -246,6 +230,7 @@ feedModule.actions = feedModule.actions or {}
 table.insert(feedModule.actions, { name = L.LOOTHISTORY_TITLE, button = L.LOOTHISTORY_OPEN,
     description = L.LOOTHISTORY_DESC, fn = toggle })
 
-SLASH_FGBLOOTHISTORY1 = "/loot"
-SLASH_FGBLOOTHISTORY2 = "/loothistory"
+-- Not /loot: that is the game's own, for its loot rolls window (SLASH_OPEN_LOOT_HISTORY); with two
+-- owners, chance decides which window opens.
+SLASH_FGBLOOTHISTORY1 = "/loothistory"
 SlashCmdList.FGBLOOTHISTORY = toggle

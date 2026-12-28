@@ -119,6 +119,25 @@ BAGS[2589] = nil; FREE[2] = { 1, 1 }; LOOTSLOTS = { true, true }; LOOTED = {}
 fire("LOOT_READY", true); check(#LOOTED == 1, "instant loot: a free quiver slot is no room for cloth"); fire("LOOT_CLOSED")
 FREE[2] = { 1, 0 }; LOOTSLOTS = { true, true }; LOOTED = {}
 fire("LOOT_READY", true); paced(); check(#LOOTED == 2, "instant loot: a free bag slot is room"); fire("LOOT_CLOSED")
+-- The reagent bag (bag 5) takes materials only (GetItemInfo's 17th answer).
+do
+  local info, material = C_Item.GetItemInfo, true
+  C_Item.GetItemInfo = function(x) return "Item", x, 1, 1, 1, "", "", 20, "", 1, 1, 7, 5, 0, 0, nil, material end
+  local function loot(free)
+    FREE = { [5] = { free, 0 } }; LOOTSLOTS = { true, true }; LOOTED = {}; SOUNDS = {}
+    fire("LOOT_READY", true); paced(); fire("LOOT_CLOSED")
+    return #LOOTED, #SOUNDS
+  end
+  local taken, sounds = loot(1)
+  check(taken == 2 and sounds == 0, "instant loot: a free reagent bag slot is room for a material")
+  taken, sounds = loot(0)
+  check(taken == 1 and sounds == 1, "instant loot: a full reagent bag is not")
+  material = false
+  taken, sounds = loot(1)
+  check(taken == 1 and sounds == 1, "instant loot: nor a free slot in it for anything else")
+  C_Item.GetItemInfo = info
+  FREE = { [2] = { 1, 0 } }
+end
 SLOTINFO[2][3] = 3; INGROUP = true; LOOTMETHOD = 3; SOUNDS = {}; LOOTSLOTS = { true, true }; LOOTED = {}
 fire("LOOT_READY", true)
 check(#LOOTED == 1 and #SOUNDS == 0, "instant loot: a rare under group loot is left for the roll")
@@ -181,7 +200,12 @@ lreg = EDITREG.ExtrasLootLog
 check(ll and ll.enabled and lreg and lreg.frame, "loot log registered, in Edit Mode")
 logInner = lreg.frame.inner
 function logLines() local t = {} for _, c in ipairs(FRAMES) do if c._parent == logInner and c._shown and rawget(c, "entry") then t[#t+1] = c end end return t end
-function byKey(k) for _, l in ipairs(logLines()) do if l.entry.key == k then return l end end end
+-- An item's key also holds its name ("item:2589:Linen Cloth"); byKey("item:2589") finds it by the ID.
+function byKey(k)
+  for _, l in ipairs(logLines()) do
+    if l.entry.key == k or l.entry.key:find(k .. ":", 1, true) == 1 then return l end
+  end
+end
 BAGS[2589] = 17
 fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:2589::::::::|h[Linen Cloth]|h|rx4.")
 cloth = byKey("item:2589")
@@ -366,7 +390,7 @@ check(not chatFilter("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:2589::
 ll.db.hideChat = nil; ll.OnOptionChanged(ll, "hideChat")
 INGROUP = nil
 
--- Session history (for /loot): every item, money and experience, whatever the feed shows.
+-- Session history (for /loothistory): every item, money and experience, whatever the feed shows.
 local H = ns.LootHistory
 local before, money = #H.records, H.money
 ll.db.quality = "3"
@@ -389,12 +413,12 @@ check(linen and linen.count >= 5, "history: By Item adds the same item up")
 ns.Test.LootHistory.SetView("latest")
 check(ns.Test.LootHistory.Rows()[1].kind == "item" and ns.Test.LootHistory.Rows()[1].count == 3, "history: Latest starts with the newest")
 COMBAT = true; check(H.Toggle() == true and H.Toggle() == true, "history: opens and closes in combat too"); COMBAT = false
-check(H.Toggle() == true and ForeverGearboxLootHistory:IsShown(), "history: /loot opens the window")
+check(H.Toggle() == true and ForeverGearboxLootHistory:IsShown(), "history: the window opens")
 check(ForeverGearboxLootHistory._template == "ButtonFrameTemplate" and #ForeverGearboxLootHistory.Tabs == 2
   and ForeverGearboxLootHistory.Tabs[1]._template == "PanelTabButtonTemplate", "history: Blizzard's portrait window with bottom tabs, as Stockpile")
 SlashCmdList.FGBLOOTHISTORY(""); local closedBySlash = not ForeverGearboxLootHistory:IsShown()
 SlashCmdList.FGBLOOTHISTORY("")
-check(closedBySlash and ForeverGearboxLootHistory:IsShown() and option(ll, "hideChat") ~= nil, "history: /loot is the same toggle")
+check(closedBySlash and ForeverGearboxLootHistory:IsShown() and option(ll, "hideChat") ~= nil, "history: /loothistory is the same toggle")
 local action
 for _, a in ipairs(ll.actions or {}) do if a.description == ns.L.LOOTHISTORY_DESC then action = a end end
 local closedByAction = action and (action.fn() or true) and not ForeverGearboxLootHistory:IsShown()
@@ -407,6 +431,112 @@ do -- Dragging it saves where it is, for the next time it is built (after a relo
   w._scripts.OnDragStop(w)
   local pos = ll.db.historyWindow
   check(pos[1] == "TOPLEFT" and pos[2] == "TOPLEFT" and pos[3] == 120 and pos[4] == -80, "history: a dragged window keeps its place")
+end
+
+-- Same item ID, another suffix: two things, in the feed and in By Item.
+do
+  local function green(name) return "You receive loot: |cff1eff00|Hitem:6512::::::::|h[" .. name .. "]|h|r." end
+  local function rowsOf(name) local n = 0; for _, l in ipairs(logLines()) do if l.name._text == name then n = n + 1 end end return n end
+  disable(ll); enable(ll)
+  fire("CHAT_MSG_LOOT", green("Disciple's Robe of the Owl")); fire("CHAT_MSG_LOOT", green("Disciple's Robe of the Bear"))
+  check(rowsOf("Disciple's Robe of the Owl") == 1 and rowsOf("Disciple's Robe of the Bear") == 1,
+    "loot feed: the same item with another suffix gets its own row")
+  fire("CHAT_MSG_LOOT", green("Disciple's Robe of the Bear"))
+  check(#logLines() == 2, "loot feed: and the same suffix still adds to its row")
+  ns.Test.LootHistory.SetView("items")
+  local counts = {}
+  for _, r in ipairs(ns.Test.LootHistory.Rows()) do counts[r.name] = r.count end
+  check(counts["Disciple's Robe of the Owl"] == 1 and counts["Disciple's Robe of the Bear"] == 2,
+    "history: By Item keeps suffixes apart")
+  ns.Test.LootHistory.SetView("latest")
+end
+
+-- The history has your items with Items off too, as it has money and experience with theirs off.
+do
+  local before = #H.records
+  ll.db.items = false
+  fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:4306::::::::|h[Silk Cloth]|h|r.")
+  check(#H.records == before + 1 and byKey("item:4306") == nil, "history: items kept with Items off, no row in the feed")
+  check(not chatFilter("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:4306::::::::|h[Silk Cloth]|h|r."),
+    "hide in chat: with Items off your loot stays in chat")
+  ll.db.items = nil
+end
+
+-- Hide in chat leaves what the feed doesn't show: too poor for Lowest Quality, a currency that is lost.
+do
+  local poor = "You receive loot: |cff9d9d9d|Hitem:2934::::::::|h[Ruined Leather Scraps]|h|r."
+  local fine = "You receive loot: |cff1eff00|Hitem:2632::::::::|h[Curved Dagger]|h|r."
+  ll.db.quality = "2"
+  check(not chatFilter("CHAT_MSG_LOOT", poor), "hide in chat: an item below Lowest Quality stays in chat")
+  check(chatFilter("CHAT_MSG_LOOT", fine), "hide in chat: an item the feed shows still leaves chat")
+  ll.db.quality = nil
+  check(chatFilter("CHAT_MSG_LOOT", poor), "hide in chat: at Poor everything of yours leaves chat")
+  check(chatFilter("CHAT_MSG_CURRENCY", "You receive currency: [Honor]x25") and chatFilter("CHAT_MSG_CURRENCY", "You receive currency: [Honor]"),
+    "hide in chat: currency you gain")
+  check(not chatFilter("CHAT_MSG_CURRENCY", "You've lost [Honor]x5."), "hide in chat: a lost currency stays in chat")
+  check(chatFilter("CHAT_MSG_MONEY", "Your share of the loot is 5 Copper.") and chatFilter("CHAT_MSG_MONEY", "Your share of the loot is 5 Copper (+1 Copper)"),
+    "hide in chat: your share of the money, with a bonus too")
+end
+
+-- Currencies the game only counts with (no description, or marked [DNT]) are no loot.
+do
+  local info = C_CurrencyInfo.GetCurrencyInfo
+  C_CurrencyInfo.GetCurrencyInfo = function(id)
+    if id == 3498 then return { name = "[DNT] Class Talent Reset", description = "[DNT] Tracks recent talent resets.", quality = 1, quantity = 1 } end
+    if id == 3473 then return { name = "Renown - PvP Rank", description = "[DNT]", quality = 1, quantity = 1 } end
+    if id == 3485 then return { name = "Renown - Legacy Rank", description = "", quality = 1, quantity = 1 } end
+    if id == 515 then return { name = "Darkmoon Prize Ticket", description = "Awarded at the Darkmoon Faire.", quality = 1, quantity = 3 } end
+    return info(id)
+  end
+  for _, id in ipairs({ 3498, 3473, 3485, 515 }) do fire("CURRENCY_DISPLAY_UPDATE", id, 1, 1) end
+  check(not byKey("currency:3498") and not byKey("currency:3473") and not byKey("currency:3485"), "loot feed: the game's hidden currencies get no row")
+  check(byKey("currency:515") ~= nil, "loot feed: a real currency does")
+  C_CurrencyInfo.GetCurrencyInfo = info
+end
+
+-- Gold taken out of a bank is yours already.
+do
+  local had = H.money
+  for kind, id in pairs(Enum.PlayerInteractionType) do
+    INTERACTING = id; MONEY = MONEY + 700; fire("PLAYER_MONEY")
+    check(H.money == had, "loot feed: gold taken out of a bank is no loot (" .. kind .. ")"); had = H.money
+  end
+  INTERACTING = nil; MONEY = MONEY + 30; fire("PLAYER_MONEY")
+  check(H.money == had + 30, "loot feed: and away from the bank money counts again")
+end
+
+-- A level-up whose new level the game tells only after the new experience.
+do
+  local was = { xp = XPNOW.xp, max = XPNOW.max, level = XPNOW.level }
+  XPNOW.xp, XPNOW.max, XPNOW.level = 1100, 1200, 11; fire("PLAYER_XP_UPDATE", "player")
+  local had = H.xp
+  XPNOW.xp, XPNOW.max = 50, 1400; fire("PLAYER_XP_UPDATE", "player")
+  check(H.xp == had + 150, "loot feed: a level-up counts before the level itself has changed (" .. (H.xp - had) .. ")")
+  XPNOW.level = 12; XPNOW.xp = 80; fire("PLAYER_XP_UPDATE", "player")
+  check(H.xp == had + 180, "loot feed: and isn't counted again with the next experience (" .. (H.xp - had) .. ")")
+  XPNOW.xp, XPNOW.max, XPNOW.level = was.xp, was.max, was.level
+end
+
+-- A long session: Latest keeps the last 500, By Item and the sums everything.
+do
+  H.Clear()
+  check(#H.records == 0 and H.money == 0 and H.xp == 0 and H.itemCount == 0, "history: Clear empties it all")
+  fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:4306::::::::|h[Silk Cloth]|h|rx7.")
+  for _ = 1, 600 do H.Add({ kind = "xp", count = 1, name = "+1" }) end
+  ns.Test.LootHistory.SetView("items")
+  local list = ns.Test.LootHistory.Rows()
+  check(#list == 1 and list[1].count == 7 and H.itemCount == 7, "history: By Item still has what came before the last 500 entries")
+  ns.Test.LootHistory.SetView("latest")
+  check(#ns.Test.LootHistory.Rows() == 500 and H.xp == 600, "history: Latest keeps the last 500")
+  H.Clear(); check(#ns.Test.LootHistory.Rows() == 0, "history: empty again")
+  ns.Test.LootHistory.SetView("items"); check(#ns.Test.LootHistory.Rows() == 0, "history: By Item empty again too"); ns.Test.LootHistory.SetView("latest")
+end
+
+-- The game's own /loot (its loot rolls window) stays the game's.
+do
+  local taken
+  for i = 1, 5 do if _G["SLASH_FGBLOOTHISTORY" .. i] == "/loot" then taken = true end end
+  check(not taken and SLASH_FGBLOOTHISTORY1 == "/loothistory", "history: opens with /loothistory, the game's /loot left alone")
 end
 
 -- RPGLootFeed loaded: the feed waits.
