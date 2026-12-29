@@ -25,7 +25,7 @@
 --
 -- Settings (module.db): enabled, closeAfterClick, hideUnusable. A drawer is one line of
 -- action-bar-sized buttons in the action bars' frame (Core/Flyout.lua), above the cursor.
--- Events: UPDATE_MACROS, SPELLS_CHANGED (rebuild), BAG_UPDATE_DELAYED (rebuild when an item of a drawer
+-- Events: UPDATE_MACROS, SPELLS_CHANGED, SPELL_DATA_LOAD_RESULT for a rank waited for (rebuild), BAG_UPDATE_DELAYED (rebuild when an item of a drawer
 -- came or ran out), and while a drawer is open SPELL_UPDATE_COOLDOWN, BAG_UPDATE_COOLDOWN and
 -- SPELL_UPDATE_USABLE (refresh it).
 -- XML: Drawers.xml defines the root template (must load before this file).
@@ -113,22 +113,43 @@ local function parseLine(line)
     return { kind = "text", label = name or line, icon = icon, type = "macro", value = line }
 end
 
--- Whether the player knows a spell, by its ID or, for a rank 1 whose higher rank took its place, by its
--- name in the spellbook. Reads the spellbook once: get a new one per build.
+-- Spell ID -> asked for since its rank wasn't loaded; the drawers are built again once it is. Asked once
+-- only: a spell that never loads would go round in circles.
+local loading = {}
+
+-- Two lookups that read the spellbook once, so get new ones per build:
+--   known(id)  whether the player knows a spell, by its ID or, for a rank 1 whose higher rank took its
+--              place, by its name in the spellbook
+--   cast(id)   the ID of the rank its button casts: the highest of that name (`id` if not in the book)
 local function knownSpells()
-    local book
-    return function(id)
-        if C_SpellBook.IsSpellKnown(id) or IsPlayerSpell(id) then return true end
-        book = book or Kit.SpellbookRanks()
+    local book, unread
+    local function best(id)
+        if not book then book, unread = Kit.SpellbookRanks() end
         local name = C_Spell.GetSpellName(id)
-        return name ~= nil and book[name] ~= nil
+        return name ~= nil and book[name] or nil, name
     end
+    local function known(id)
+        return C_SpellBook.IsSpellKnown(id) or best(id) ~= nil
+    end
+    local function cast(id)
+        local top, name = best(id)
+        if not top then return id end
+        for spellID, unreadName in pairs(unread) do
+            if unreadName == name and not loading[spellID] then
+                loading[spellID] = true
+                C_Spell.RequestLoadSpellData(spellID)
+            end
+        end
+        return top.id
+    end
+    return known, cast
 end
 
 -- Actions of a drawer body in order, capped at MAX_BUTTONS. With hideUnusable, unknown spells,
 -- items not in the bags and missing macros are dropped.
--- Each item asked for is noted in `carried` (item ID -> in the bags now); `known` is from knownSpells.
-local function readDrawer(body, carried, known)
+-- Each item asked for is noted in `carried` (item ID -> in the bags now); `known` and `cast` are from
+-- knownSpells. A spell's `rankID` is the rank its button casts: what its tooltip, mana and cooldown show.
+local function readDrawer(body, carried, known, cast)
     local actions = {}
     for line in body:gmatch("#(/[^\n]+)") do
         local action = parseLine(line)
@@ -144,6 +165,7 @@ local function readDrawer(body, carried, known)
             end
         end
         if keep and #actions < MAX_BUTTONS then
+            if action.kind == "spell" then action.rankID = cast(action.id) end
             actions[#actions + 1] = action
         end
     end
@@ -168,10 +190,11 @@ local function drawerMacros(all)
     return found
 end
 
--- Returns the body with any existing /click line (ours or Plumber's PLMR handlers) removed and,
--- when `n` is given, a /click for handler n appended. Nil `n` strips the click entirely.
+-- Returns the body with our /click line removed and, when `n` is given, Plumber's (PLMR handlers) too and
+-- a /click for handler n appended. Nil `n` strips only ours: the macro is left to Plumber.
 local function withClick(body, n)
-    body = body:gsub("\n?/click%s+PLMR%d+", ""):gsub("\n?/click%s+" .. HANDLER .. "%d+", "")
+    if n then body = body:gsub("\n?/click%s+PLMR%d+", "") end
+    body = body:gsub("\n?/click%s+" .. HANDLER .. "%d+", "")
         :gsub("\n?/click%s+" .. OLD_HANDLER .. "%d+", "")
     body = body:gsub("%s+$", "")
     if n then
@@ -186,7 +209,7 @@ end
 local function cooldownOf(action)
     local start, duration, enable
     if action.kind == "spell" then
-        local info = C_Spell.GetSpellCooldown(action.id)
+        local info = C_Spell.GetSpellCooldown(action.rankID)
         if info then start, duration, enable = info.startTime, info.duration, info.isEnabled end
     elseif action.kind == "item" then
         start, duration, enable = C_Container.GetItemCooldown(action.id)
@@ -199,7 +222,7 @@ end
 
 local function usable(action)
     if action.kind == "spell" then
-        return C_Spell.IsSpellUsable(action.id)
+        return C_Spell.IsSpellUsable(action.rankID)
     elseif action.kind == "item" then
         return C_Item.GetItemCount(action.id) > 0
     end
@@ -287,7 +310,7 @@ local function decorate(button)
         if GameTooltip:IsForbidden() then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if action.kind == "spell" then
-            GameTooltip:SetSpellByID(action.id)
+            GameTooltip:SetSpellByID(action.rankID)
         elseif action.kind == "item" then
             GameTooltip:SetItemByID(action.id)
         else
@@ -394,7 +417,8 @@ local function build()
     end
     wipe(carried)
     root:SetAttribute("closeAfterClick", module.db.closeAfterClick or nil)
-    local macros, known = drawerMacros(), knownSpells()
+    local macros = drawerMacros()
+    local known, cast = knownSpells()
     for n = drawersCreated + 1, #macros do createDrawer(n) end
     drawersCreated = math.max(drawersCreated, #macros)
     for n = 1, drawersCreated do
@@ -403,7 +427,7 @@ local function build()
         for i = 1, drawersCreated do handler:SetFrameRef("box" .. i, boxes[i]) end
         local macro = macros[n]
         if macro then
-            fill(n, readDrawer(macro.body, carried, known))
+            fill(n, readDrawer(macro.body, carried, known, cast))
             handler:SetAttribute("_onclick", OPEN)
             local body = withClick(macro.body, n)
             if body ~= macro.body then
@@ -428,6 +452,7 @@ local function build()
             end
         end
     end
+    updateOpen() -- one open meanwhile shows its new buttons' icons, not what stood there before
 end
 
 -- On disable: removes our /click from every drawer macro and disarms handlers, leaving the macros
@@ -473,6 +498,9 @@ local startEditor
 module.OnEnable = function(self)
     self:On("UPDATE_MACROS", rebuild)
     self:On("SPELLS_CHANGED", rebuild)
+    self:On("SPELL_DATA_LOAD_RESULT", function(_, spellID, success)
+        if success and Kit.IsNumber(spellID) and loading[spellID] then rebuild() end
+    end)
     self:On("BAG_UPDATE_DELAYED", function()
         if module.db.hideUnusable and carriedChanged() then rebuild() end
         updateOpen()
@@ -482,6 +510,7 @@ module.OnEnable = function(self)
 end
 
 module.OnDisable = function()
+    wipe(loading)
     Kit.AfterCombat(release)
 end
 

@@ -125,10 +125,38 @@ end
 
 SkillUp.MetSelling = metSelling
 
--- Whether some merchant is known to sell it: one met, or QuestieDB lists one.
+-- Whether a merchant QuestieDB lists for an item is one to buy it from: one met sells it (it is no
+-- longer QuestieDB's word) and is your side's, one not met is friendly to you and has a place.
+local function listedSells(npcID, itemID)
+    local met = module.db.shops[npcID]
+    if met then
+        return type(met) == "table" and type(met.items) == "table" and met.items[itemID] == true and forMySide(npcID, met)
+    end
+    local n, side = npc(npcID), SIDES[UnitFactionGroup("player")]
+    return n ~= nil and side ~= nil and #n.spawns > 0 and n.friendlyTo:find(side, 1, true) ~= nil
+end
+
+-- Whether some merchant this character can use is known to sell it: one met, or one QuestieDB lists.
 function SkillUp.KnownSeller(itemID)
     if not Kit.IsNumber(itemID) then return false end
-    return metSelling(itemID) or #vendorsOf(itemID) > 0
+    if metSelling(itemID) then return true end
+    for _, npcID in ipairs(vendorsOf(itemID)) do
+        if listedSells(npcID, itemID) then return true end
+    end
+    return false
+end
+
+-- Whether every merchant known for an item is no use to this character: the other side's, or with only
+-- a small stock. (False when none is known: a price seen where no place could be saved still counts.)
+function SkillUp.OutOfReach(itemID)
+    if not Kit.IsNumber(itemID) or SkillUp.KnownSeller(itemID) then return false end
+    for _, shop in pairs(module.db.shops) do
+        if type(shop) == "table" and ((type(shop.items) == "table" and shop.items[itemID])
+            or (type(shop.few) == "table" and shop.few[itemID])) then
+            return true
+        end
+    end
+    return false
 end
 
 -- The client's price for an item a merchant is known to sell (Data/VendorPrices.lua), before
@@ -206,19 +234,15 @@ end
 function SkillUp.Merchants(itemID, limit)
     local out = {}
     if not Kit.IsNumber(itemID) then return out end
-    local side = SIDES[UnitFactionGroup("player")]
     local shops, listed = module.db.shops, {}
     for _, npcID in ipairs(vendorsOf(itemID)) do
         listed[npcID] = true
         local met = shops[npcID]
-        if met then
-            if type(met.items) == "table" and met.items[itemID] and forMySide(npcID, met) then
+        if listedSells(npcID, itemID) then
+            if met then
                 out[#out + 1] = place(met.name, met.mapID, met.x, met.y, npcID)
-            end
-        else
-            local n = npc(npcID)
-            if n and #n.spawns > 0 and side and n.friendlyTo:find(side, 1, true) then
-                local best
+            else
+                local n, best = npc(npcID), nil
                 for _, s in ipairs(n.spawns) do
                     local p = place(n.name, s.mapID, s.x, s.y, npcID)
                     if not best or nearestFirst(p, best) then best = p end
@@ -250,6 +274,7 @@ local function openNpc()
 end
 
 local atNpc -- the NPC whose window is open
+local taught -- the profession the open trainer window teaches
 
 -- MERCHANT_SHOW: this merchant, where it stands and what it sells.
 function SkillUp.LearnShop()
@@ -274,13 +299,14 @@ end
 function SkillUp.LearnTrainerSpot()
     local id, name = openNpc()
     atNpc = id
-    local mapID, x, y = here()
-    if not (id and mapID) then return end
     local profession
     for i = 1, GetNumTrainerServices() do
         local line = GetTrainerServiceSkillLine(i)
         if Kit.IsText(line, true) then profession = line break end
     end
+    taught = profession or taught -- (its list can be empty once everything is learned)
+    local mapID, x, y = here()
+    if not (id and mapID) then return end
     if profession then
         module.db.trainerSpots[id] = { name = name, mapID = mapID, x = x, y = y, profession = profession,
             sides = sidesOf(module.db.trainerSpots[id]) }
@@ -376,14 +402,32 @@ local function need(row)
     return { itemID = row.itemID, count = row.missing,
         want = row.have + (row.bank or 0) + (row.mail or 0) + row.missing, alts = row.alts, cost = row.cost, row = row }
 end
-local function fetch(row, n)
-    return { itemID = row.itemID, count = n, want = row.have + n, alts = row.alts, cost = 0, row = row }
+-- `before`: what an earlier stop (the bank) brings into the bags first.
+local function fetch(row, n, before)
+    return { itemID = row.itemID, count = n, want = row.have + (before or 0) + n, alts = row.alts, cost = 0, row = row }
+end
+
+-- Whether a recipe or rank a thing is for is learned by now (its item is used up, or it never had one).
+local function learned(thing)
+    local id = thing.recipe and thing.recipe.id
+    if id then
+        local info = C_TradeSkillUI.GetRecipeInfo(id)
+        return type(info) == "table" and info.learned == true or C_SpellBook.IsSpellKnown(id) == true
+    end
+    if not thing.rank then return false end
+    local _, most = SkillUp.Skill(thing.line)
+    return most ~= nil and most > thing.rank.cap
 end
 
 local function done(stop)
-    if stop.kind == "trainer" then return stop.trained == true end
+    local trainer = stop.kind == "trainer"
+    if trainer and (stop.trained or #stop.things == 0) then return stop.trained == true end
     for _, thing in ipairs(stop.things) do
-        if thing.itemID and SkillUp.Have(thing.itemID, thing.alts) < (thing.want or 1) then return false end
+        if thing.itemID then
+            if SkillUp.Have(thing.itemID, thing.alts) < (thing.want or 1) and not learned(thing) then return false end
+        elseif trainer and not learned(thing) then
+            return false
+        end
     end
     return true
 end
@@ -491,7 +535,7 @@ function SkillUp.Trip(route)
     local trainer, merchantThings, auction, bank, mail, unknown = {}, {}, {}, {}, {}, {}
     for _, row in ipairs(result.shopping) do
         if (row.bank or 0) > 0 then bank[#bank + 1] = fetch(row, row.bank) end
-        if (row.mail or 0) > 0 then mail[#mail + 1] = fetch(row, row.mail) end
+        if (row.mail or 0) > 0 then mail[#mail + 1] = fetch(row, row.mail, row.bank) end
         if not row.craft and row.missing > 0 then
             local thing = need(row)
             if row.source == "merchant" then
@@ -518,7 +562,7 @@ function SkillUp.Trip(route)
             end
         elseif step.kind == "rank" then
             local rank = step.rank
-            local thing = { rank = rank, cost = rank.cost, step = step }
+            local thing = { rank = rank, line = route.line, cost = rank.cost, step = step }
             if rank.item then
                 thing.itemID, thing.want = rank.item, 1
                 if SkillUp.KnownSeller(rank.item) then
@@ -534,7 +578,8 @@ function SkillUp.Trip(route)
     -- The trainer and the auction house first: merchants next to them are on the way.
     local fixed, anchors = {}, {}
     if #trainer > 0 then
-        fixed[#fixed + 1] = { kind = "trainer", place = SkillUp.NearestTrainer(SkillUp.ProfessionNames(route.line), route.line), things = trainer }
+        local names = SkillUp.ProfessionNames(route.line)
+        fixed[#fixed + 1] = { kind = "trainer", names = names, place = SkillUp.NearestTrainer(names, route.line), things = trainer }
     end
     if #auction > 0 then fixed[#fixed + 1] = { kind = "auction", place = SkillUp.NearestAuction(), things = auction } end
     for _, stop in ipairs(fixed) do if stop.place then anchors[#anchors + 1] = stop.place end end
@@ -614,14 +659,8 @@ function SkillUp.StopFollowing()
     ns.MapPin.Release()
 end
 
--- A window closed: when it was the followed stop's place, and the stop's part is done, the pin moves on.
-local function closed(kind)
-    local id = atNpc
-    atNpc = nil
-    local stop = following
-    if not (stop and stop.place) then return end
-    if stop.kind ~= kind or (stop.place.npcID and id and stop.place.npcID ~= id and kind ~= "trainer") then return end
-    if kind == "trainer" then stop.trained = true end
+-- Moves the pin on from the followed stop, once its part is done.
+local function advance(stop)
     Kit.After(module, ADVANCE_DELAY, function()
         if following ~= stop or not done(stop) then return end
         -- The route may have been planned again since (a new route object): its trip, built if need be.
@@ -640,9 +679,30 @@ local function closed(kind)
     end)
 end
 
+-- A window closed: when it was the followed stop's place, and the stop's part is done, the pin moves on.
+local function closed(kind)
+    local id, profession = atNpc, taught
+    atNpc, taught = nil, nil
+    local stop = following
+    if not (stop and stop.place) then return end
+    if stop.kind ~= kind or (stop.place.npcID and id and stop.place.npcID ~= id and kind ~= "trainer") then return end
+    -- Any trainer of the stop's profession will do, another profession's or a class trainer won't.
+    if kind == "trainer" and profession and (next(stop.names or {}) == nil or stop.names[profession]) then
+        stop.trained = true
+    end
+    advance(stop)
+end
+
+-- What was bought at the auction house, and the mailed part of a merchant's things, come by mail: the
+-- followed stop may only be done once the mailbox has been emptied.
+local function mailClosed()
+    if following and following.place then advance(following) end
+end
+
 function SkillUp.TripListen(mod)
     mod:On("AUCTION_HOUSE_SHOW", learnAuctionSpot)
     mod:On("MERCHANT_CLOSED", function() closed("merchant") end)
     mod:On("TRAINER_CLOSED", function() closed("trainer") end)
     mod:On("AUCTION_HOUSE_CLOSED", function() closed("auction") end)
+    mod:On("MAIL_CLOSED", mailClosed)
 end

@@ -2,8 +2,8 @@
 -- whose item passes test(link).
 --
 -- The marks are textures in frames of our own, laid over the buttons; nothing is written onto
--- Blizzard's buttons. The merchant window is followed through MerchantFrame_UpdateMerchantInfo
--- (hooksecurefunc). Made once while the module's file loads; Enable from OnEnable. The marks come
+-- Blizzard's buttons. The merchant window is followed through MerchantFrame_UpdateMerchantInfo and, for
+-- its buyback tab, MerchantFrame_UpdateBuybackInfo (hooksecurefunc). Made once while the module's file loads; Enable from OnEnable. The marks come
 -- off when the module turns off.
 --
 -- Returns { Enable, Refresh }; Refresh after what `test` answers changed.
@@ -63,6 +63,7 @@ function Kit.NewItemMarks(module, test, texture)
     return {
         Enable = function()
             module:Hook("MerchantFrame_UpdateMerchantInfo", refresh)
+            module:Hook("MerchantFrame_UpdateBuybackInfo", refresh)
             module:On("GET_ITEM_INFO_RECEIVED", function()
                 if MerchantFrame:IsShown() then refreshSoon() end
             end)

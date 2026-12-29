@@ -250,6 +250,10 @@ do
   local colors, palette = tp.db.colors, tp.db.palette
   tp.db.colors = {}; tp.db.palette = "traffic"
   local row = tp.colorRows[1]
+  local last, first = Pages.colors[tp], true
+  for _, setting in pairs(Pages.settings) do if setting.order and not tContains(last, setting) then first = false end end
+  for _, setting in ipairs(last) do first = first and setting.order == 1 end
+  check(#last > 0 and first, "settings page: Defaults sets the colors after the options")
   Model.SetColor(tp, row, "123456")
   Model.Reset(tp)
   check(tp.db.palette == "blue" and row.get() == row.default and not Model.Changed(tp), "settings: Reset puts colors back too")

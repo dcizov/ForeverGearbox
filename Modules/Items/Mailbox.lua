@@ -271,10 +271,14 @@ local function resetVisit()
 end
 
 -- Hook on OpenAllMail:StopOpening. Open All stops silently on full bags; print a note once per
--- visit when bags are full and items remain.
+-- visit when bags are full and items remain. The button hiding (another tab, the window closing) stops
+-- it too, whether it ran or not: only one that ran counts.
+local openingAll = false -- Open All was started and hasn't stopped
 local function onOpenAllStopped()
     updateControls()
-    if not (module.db.bagsFull and mailOpen) or warnedFull then return end
+    local ran = openingAll
+    openingAll = false
+    if not (ran and module.db.bagsFull and mailOpen) or warnedFull then return end
     local free = C_Container.CalculateTotalNumberOfFreeBagSlots()
     local money, items = inbox()
     if free == 0 and items > 0 then
@@ -286,6 +290,7 @@ end
 -- Hook on OpenAllMail:StartOpening. Open All and the gold loop must not interleave server
 -- commands, so starting Open All cancels the gold loop (and startGold refuses while Open All runs).
 local function onOpenAllStarted()
+    openingAll = true
     if taking then stopGold() end
     updateControls()
 end

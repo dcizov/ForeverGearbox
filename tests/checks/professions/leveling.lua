@@ -36,6 +36,31 @@ r = Plan.Run({ from = 20, to = 25, recipes = { C, M }, makers = { [10] = M }, ma
 local made
 for _, row in ipairs(r.shopping) do if row.itemID == 10 then made = row end end
 check(made and made.craft and made.craft.recipe == M and r.steps[1].kind == "make", "plan: an unsold material is made first")
+do -- a material made from another made one: the shared one is counted for both, and made first
+  local silk = { id = 5, name = "Lining", yellow = 1, gray = 2, points = 1, learned = true, reagents = { { 10, 2 } }, output = 12 }
+  local cloak = { id = 6, name = "Cloak", yellow = 40, gray = 60, points = 1, learned = true, reagents = { { 10, 1 }, { 12, 1 } } }
+  for _, reagents in ipairs({ { { 10, 1 }, { 12, 1 } }, { { 12, 1 }, { 10, 1 } } }) do
+    cloak.reagents = reagents
+    r = Plan.Run({ from = 20, to = 25, recipes = { cloak }, makers = { [10] = M, [12] = silk }, market = market })
+    local order, raw = {}, nil
+    for _, s in ipairs(r.steps) do order[#order + 1] = s.kind .. s.recipe.name .. s.crafts end
+    for _, row in ipairs(r.shopping) do if row.itemID == 11 then raw = row.missing end end
+    check(table.concat(order, ",") == "makeBolt15,makeLining5,craftCloak5" and raw == 30 and not r.unpriced,
+      "plan: a material made in two stages (" .. table.concat(order, ",") .. ", " .. tostring(raw) .. " raw)")
+  end
+  cloak.reagents = { { 12, 1 } }
+  r = Plan.Run({ from = 20, to = 25, recipes = { cloak }, makers = { [10] = M, [12] = silk }, market = market })
+  check(#r.steps == 3 and r.steps[1].recipe == M and r.steps[1].crafts == 10 and r.steps[2].recipe == silk,
+    "plan: the first stage is a step of its own though no route step uses it")
+  -- Two that turn into each other, neither sold: no endless making.
+  local up = { id = 7, name = "Up", yellow = 1, gray = 2, points = 1, learned = true, reagents = { { 13, 3 } }, output = 14 }
+  local down = { id = 8, name = "Down", yellow = 1, gray = 2, points = 1, learned = true, reagents = { { 14, 1 } }, output = 13, made = 3 }
+  cloak.reagents = { { 14, 1 }, { 13, 1 } }
+  r = Plan.Run({ from = 20, to = 25, recipes = { cloak }, makers = { [13] = down, [14] = up }, market = market })
+  local makes = 0
+  for _, s in ipairs(r.steps) do if s.kind == "make" then makes = makes + 1 end end
+  check(makes == 1 and r.unpriced, "plan: of two materials that turn into each other only one is made (" .. makes .. ")")
+end
 r = Plan.Run({ from = 70, to = 90, recipes = { A }, market = market })
 check(r.stuck and #r.steps == 0, "plan: stuck when no recipe gives skill there")
 
@@ -423,6 +448,20 @@ do -- another profession's tab and back: its route at once, its recipe read kept
   professionShown = 129; SkillUp.Replan(true); settle()
   check(runs == 0 and SkillUp.route == before and not SkillUp.route.planning,
     "re-plan: switching tabs with nothing changed plans nothing (" .. runs .. " runs)")
+  -- What it uses moved in the bags while the other tab was shown (its own route doesn't watch that).
+  C_TradeSkillUI.GetRecipeSchematic = function() return { outputItemID = 1251, reagentSlotSchematics = {
+    { required = true, reagentType = Enum.CraftingReagentType.Basic, quantityRequired = 2, reagents = { { itemID = 2589 } } } } } end
+  SkillUp.Forget(); SkillUp.Replan(true); settle()
+  before = SkillUp.route
+  professionShown = 999; SkillUp.Replan(true); settle()
+  professionShown = 129; SkillUp.Replan(true); settle()
+  local still = SkillUp.route == before
+  professionShown = 999; SkillUp.Replan(true); settle()
+  runs = 0; BAGS[2589] = 7
+  professionShown = 129; SkillUp.Replan(true); settle()
+  check(still and runs >= 1 and SkillUp.route ~= before, "re-plan: switching back plans again when its materials moved meanwhile (" .. runs .. " runs)")
+  BAGS[2589], C_TradeSkillUI.GetRecipeSchematic = nil, nil
+  SkillUp.Forget(); SkillUp.Replan(true); settle()
   -- A plan under way for the other tab is dropped when this one's kept route is still right.
   SkillUp.Forget()
   local saveClock = debugprofilestop
@@ -438,6 +477,25 @@ do -- another profession's tab and back: its route at once, its recipe read kept
   check(SkillUp.route ~= mine and SkillUp.route.result, "re-plan: and the tab you left plans again when you come back")
   professionShown = 129; SkillUp.Replan(true); settle()
   reads, runs = 0, 0
+end
+do -- asked again while planning, and nothing left to do then: the finished comparison still shows
+  local clock, onRoute, t, last = GetTimePreciseSec, SkillUp.OnRoute, 0, nil
+  GetTimePreciseSec = function() t = t + 0.005; return t end
+  SkillUp.OnRoute = function() last = SkillUp.route and (SkillUp.route.comparing or SkillUp.route.planning) or "shown" end
+  SkillUp.Forget(); SkillUp.Replan(true); SkillUp.Replan(true)
+  for _ = 1, 400 do runTimers() end
+  check(last == "shown" and SkillUp.route.other, "re-plan: the panel is told when the comparison is in (" .. tostring(last) .. ")")
+  GetTimePreciseSec, SkillUp.OnRoute = clock, onRoute
+end
+do -- a rank of Working Overtime changes every chance: the route is planned with it
+  local node, config = C_Traits.GetNodeInfo, C_Traits.GetConfigIDByTreeID
+  C_Traits.GetConfigIDByTreeID = function() return 1 end
+  C_Traits.GetNodeInfo = function() return { activeRank = 3 } end
+  runs = 0; fire("TRAIT_CONFIG_UPDATED", 1); settle()
+  check(runs >= 1, "re-plan: a new rank of Working Overtime plans again (" .. runs .. " runs)")
+  C_Traits.GetNodeInfo = function() return { activeRank = 0 } end
+  fire("TRAIT_CONFIG_UPDATED", 1); settle()
+  C_Traits.GetNodeInfo, C_Traits.GetConfigIDByTreeID = node, config
 end
 runs = 0
 fire("TRADE_SKILL_LIST_UPDATE"); fire("TRADE_SKILL_LIST_UPDATE"); settle()

@@ -139,8 +139,8 @@ local function needLeft(entry, skill)
     local left = {}
     for _, step in ipairs(entry.steps or {}) do
         local from, to = step.from, step.to
-        if Kit.IsNumber(from) and Kit.IsNumber(to) and to > from and (not skill or to > skill) then
-            local share = skill and skill > from and (to - skill) / (to - from) or 1
+        if Kit.IsNumber(from) and Kit.IsNumber(to) and to > from and (to > skill) then
+            local share = skill > from and (to - skill) / (to - from) or 1
             for itemID, count in pairs(step.items or {}) do
                 left[itemID] = (left[itemID] or 0) + count * share
             end
@@ -215,8 +215,8 @@ end
 
 -- What a finished route depends on in the bags: the counts of what it buys or uses and of the recipe
 -- and rank items it learns from. A bag change re-plans only when one of these moved (looting cloth
--- for another profession, or selling junk, doesn't).
-local watched = {}
+-- for another profession, or selling junk, doesn't). Kept on each route (route.watched): the bags can move
+-- while another profession's is shown.
 local function watchedItems(route)
     local items = {}
     local result = route and route.result
@@ -233,11 +233,11 @@ local function watchedItems(route)
     return items
 end
 function SkillUp.Watch(route)
-    watched = {}
-    for itemID in pairs(watchedItems(route)) do watched[itemID] = SkillUp.Have(itemID) end
+    route.watched = {}
+    for itemID in pairs(watchedItems(route)) do route.watched[itemID] = SkillUp.Have(itemID) end
 end
-local function bagsMoved()
-    for itemID, count in pairs(watched) do
+local function bagsMoved(route)
+    for itemID, count in pairs(route.watched or {}) do
         if SkillUp.Have(itemID) ~= count then return true end
     end
     return false
@@ -265,13 +265,13 @@ local function runSlice()
         job = nil
         SkillUp.readFailed = nil
         SkillUp.readDone = true
+        -- Shown before planning again too: that one may find nothing left to do.
+        if SkillUp.route then SkillUp.route.planning = nil end
+        SkillUp.OnRoute()
         if again then
             again = false
             SkillUp.Replan(true)
-            return
         end
-        if SkillUp.route then SkillUp.route.planning = nil end
-        SkillUp.OnRoute()
     else
         stepTimer:Start(0, runSlice)
     end
@@ -296,6 +296,7 @@ local function showKept()
     local ok, key = pcall(SkillUp.ListKey) -- a failing list is the job's to report, not this call's
     local shown = ok and key and shownRoutes[key]
     if shown and SkillUp.route ~= shown and shown.result then
+        if bagsMoved(shown) then SkillUp.Forget() end -- while another profession's was shown
         SkillUp.route = shown
         SkillUp.OnRoute()
     end
@@ -365,8 +366,9 @@ function SkillUp.RouteWanted()
     for line, entry in pairs(module.db.routeNeed) do
         -- (The old shape, itemID -> { want }, is skipped: the next plan replaces it.)
         if Kit.IsNumber(line) and type(entry) == "table" and type(entry.steps) == "table" then
+            -- A profession without a skill (dropped, or not known yet after login) wants nothing now.
             local skill = SkillUp.Skill(line)
-            for itemID, n in pairs(needLeft(entry, skill)) do
+            for itemID, n in pairs(skill and needLeft(entry, skill) or {}) do
                 total[itemID] = (total[itemID] or 0) + n
                 alts[itemID] = alts[itemID] or (type(entry.alts) == "table" and entry.alts[itemID]) or nil
             end
@@ -418,7 +420,7 @@ local function bagsChanged()
     SkillUp.OnRoute()
     if not SkillUp.route then return end
     -- A recipe item or a rank book that turned up (or went) changes what learning costs.
-    if bagsMoved() then
+    if bagsMoved(SkillUp.route) then
         SkillUp.Forget()
         whenQuiet()
     end
@@ -498,7 +500,9 @@ module.OnEnable = function(self)
             SkillUp.OnRoute()
         end
     end)
-    self:On("TRAIT_CONFIG_UPDATED", function() if SkillUp.ReadOvertime() then SkillUp.Replan() end end)
+    self:On("TRAIT_CONFIG_UPDATED", function()
+        if SkillUp.ReadOvertime() then SkillUp.Forget(); SkillUp.Replan() end
+    end)
     self:On("TRADE_SKILL_CLOSE", function() SkillUp.HidePanel() end)
     -- A transmute, Mooncloth or the Salt Shaker used: the panel's "ready" line goes. A moment later, once
     -- the cooldown has arrived.
@@ -521,7 +525,7 @@ module.OnDisable = function()
     job, again = nil, false
     SkillUp.EndPass() -- a pass cut off mid-way would keep its memo for good
     SkillUp.Forget()
-    watched, pricesPending, SkillUp.infoMissing, SkillUp.spellsMissing = {}, false, nil, nil
+    pricesPending, SkillUp.infoMissing, SkillUp.spellsMissing = false, nil, nil
     itemInfoArrived = false
     SkillUp.route = nil
     wipe(shownRoutes) -- SkillUp.Forget dropped the recipe reads

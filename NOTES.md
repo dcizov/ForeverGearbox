@@ -24,6 +24,58 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-29: Bug fixes across the addon (from a review of every module)
+All with checks; not verified in game.
+- **Buff Reminder**: known spells through C_SpellBook.IsSpellKnown only. The aspect group counts your own aspects only
+  and knows Viper and Falcon; class rows look at you, not at a group member; the Pack-in-dungeon icon asks for a party
+  or raid dungeon; weapon enchants from C_PaperDollInfo.GetTemporaryEnchantmentInfo (GetWeaponEnchantInfo is only
+  a deprecation fallback), one without an end counts as lasting.
+- **Best Spell Rank** looks at all 180 action slots. **Track Quests by Level** knows who tracked a quest by when it
+  came onto the list.
+- **Ammo Count / Stockpile**: a refill buys the count asked for, never past a small stock; "Bought N" says what
+  arrived; a lot under way when the merchant closes is still counted; whole bundles stay whole under the gold and
+  spending limits; opening a merchant again at once retries. The Every Shot sound plays only when the count drops.
+- **Stockpile, Loot History**: lists keep their scroll position. **Instant Loot**: a stack with room counts as room, a
+  unique item you have doesn't stop the rest. **Mailbox**: the full-bags note comes only when Open All was running.
+- **Profession Leveling, plan**: a material made out of another made one is counted in full and made in the right
+  order (its first stage was missing or too small); two that turn into each other are never both made. A recipe read
+  overtaken by a change is not kept; each route remembers its own bag counts, so switching back plans again when they
+  moved; the comparison row no longer hangs on "Comparing"; a new rank of Working Overtime plans again.
+- **Profession Leveling, prices**: without an Auctionator price, the cheapest listing found counts. A merchant price is
+  not used when the only merchants known are the other side's or have a small stock (SkillUp.OutOfReach). "Only N listed" is
+  not said when more than the 40 kept were listed.
+- **Profession Leveling, trip**: a recipe or rank already learned counts as got; the pin also moves on when the mailbox
+  closes; only a trainer of the profession counts; the mailbox stop waits for what the bank holds too.
+- **What a route wants (Stockpile)**: a dropped profession wants nothing. The skill comes from GetProfessions until the
+  profession window was opened (GetProfessionInfoBySkillLineID can answer 0 before, as Blizzard's book expects).
+- **Profession Cooldowns**: "ready" is said once though the time left reads a second off; a dropped profession's
+  cooldowns go, but only when the game names other professions.
+- **Drawer Macros**: an open drawer is redrawn when it was built again; a macro left to the other drawer addon keeps
+  that addon's click. **Instance Limit**: going in resumes only your own last entry, not another character's.
+- **FPS and Latency, Execute Icon**: turned off with Edit Mode open they stay off.
+- **Core**: merchant marks go on the buyback tab (it has an update function of its own); Defaults sets colors after the options; a scale
+  picked in the right-click menu shows on the open Edit Mode dialog; our boxes go and come back with Blizzard's
+  (HideSystemSelections/ShowSystemSelections, post-hooked).
+- Suspected but not confirmed, left alone: Pet Food (the food is eaten), DoT Kill Prediction (secret GUID), Drawer
+  Macros (a "?" macro icon freezing), Cast Bar (text left-aligned), Crafts Left vanishing, Execute Icon (ratio too
+  high), Gather Skill (numbered placeholders), Edit Mode (click on a forbidden frame).
+
+### 2026-12-29: Drawer Macros: the rank a button casts, and the known check
+- A button casts by name, so the highest rank, but its tooltip, mana check and cooldown were those of the ID in the
+  macro (rank 1 in the ready-made drawers). They are the highest known rank's now (Kit.SpellbookRanks); a rank whose
+  text the client hasn't loaded is asked for, and the drawers are built again when it comes.
+- Whether a spell is known no longer asks IsPlayerSpell, which exists only with the client's loadDeprecationFallbacks
+  on and only calls C_SpellBook.IsSpellKnown itself. (Buff Reminder and Stockpile: the same day, below.)
+- Not verified in game.
+
+### 2026-12-28: Track Quests by Level: late levels, what is untracked
+- A quest whose level the client didn't know at the login pass stayed tracked until the next level-up or loading
+  screen, and one tracked by hand then could be untracked later. Both are decided once the level is known
+  (QUEST_LOG_UPDATE, QUEST_DATA_LOAD_RESULT).
+- Track Again's tooltip says how many quests are untracked now and names up to ten. Not on the button itself: an open
+  page doesn't redraw a button's label, so it would be wrong after the click.
+- Not verified in game.
+
 ### 2026-12-28: Buff Reminder: as wide as the action bar
 - Seen in game: the row and its Edit Mode box were a little wider than three action buttons below them. The gap
   between icons is 3 now (was 4), as on the bars it was placed over; the icons were the right size (45).

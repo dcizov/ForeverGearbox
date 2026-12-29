@@ -158,6 +158,22 @@ function module:Ring()
     schedule()
 end
 
+-- Whether this character no longer has a profession. Only when the game names others it does have: at
+-- login it can still answer none.
+local function dropped(line)
+    local info = C_TradeSkillUI.GetProfessionInfoBySkillLineID(line)
+    if type(info) == "table" and Kit.IsNumber(info.skillLevel) and info.skillLevel > 0 then return false end
+    local others = false
+    for _, index in pairs({ GetProfessions() }) do
+        local skillLine = select(7, GetProfessionInfo(index))
+        if skillLine == line then return false end
+        if Kit.IsNumber(skillLine) then others = true end
+    end
+    return others
+end
+
+local SAME = 3 -- seconds: the time left read again gives a moment slightly off, still the same cooldown
+
 local function scan()
     if not me then return end
     local now = GetServerTime()
@@ -165,7 +181,10 @@ local function scan()
         local left = secondsLeft(entry)
         local saved = me.ready[entry.key]
         if left and left > 0 then
-            me.ready[entry.key] = math.floor(now + left + 0.5)
+            local at = math.floor(now + left + 0.5)
+            if not (Kit.IsNumber(saved) and math.abs(saved - at) <= SAME) then me.ready[entry.key] = at end
+        elseif not left and saved and dropped(entry.line) then
+            me.ready[entry.key] = nil
         elseif left == 0 and not (Kit.IsNumber(saved) and saved <= now) then
             me.ready[entry.key] = now -- a ready one keeps the time it came ready: said only once
         end

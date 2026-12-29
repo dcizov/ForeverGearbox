@@ -76,6 +76,31 @@ C_SpellBook.IsSpellKnown = function() return false end
 local moon = me.ready.mooncloth
 PC.Scan(); check(me.ready.mooncloth == moon, "profcd: unreadable cooldowns keep the saved time")
 
+-- The time left read again gives a moment a second off: the same cooldown, said once.
+do
+  C_SpellBook.IsSpellKnown = function(id) return id == 18560 end
+  CD[18560] = { startTime = now, duration = 1000 }
+  PC.Scan()
+  local at = me.ready.mooncloth
+  CD[18560] = { startTime = now + 2, duration = 1000 }; PC.Scan()
+  check(me.ready.mooncloth == at, "profcd: two seconds off is the same cooldown")
+  CD[18560] = { startTime = now + 60, duration = 1000 }; PC.Scan()
+  check(me.ready.mooncloth == at + 60, "profcd: a minute later is another")
+  -- A profession given up: its cooldowns go; not while the game names no professions at all.
+  C_SpellBook.IsSpellKnown = function() return false end
+  CD[18560] = nil
+  local list, one, mine = GetProfessions, GetProfessionInfo, 197
+  GetProfessionInfo = function(i) return "P", 1, 1, 75, 1, 1, ({ [3] = mine, [4] = 171, [5] = 165 })[i] end
+  PC.Scan(); check(me.ready.mooncloth, "profcd: kept while the game names no professions")
+  GetProfessions = function() return 3, 4, nil, 5 end
+  PC.Scan(); check(me.ready.mooncloth, "profcd: kept while you have the profession")
+  mine = 202
+  PC.Scan(); check(me.ready.mooncloth == nil and me.ready.transmute, "profcd: gone once the profession is, the others stay")
+  GetProfessions, GetProfessionInfo = list, one
+  me.ready.mooncloth = moon
+  CD[18560] = { startTime = secret, duration = secret }
+end
+
 -- Others off: only this character.
 ns.SetOption(pc, "others", false)
 PC.Summary()

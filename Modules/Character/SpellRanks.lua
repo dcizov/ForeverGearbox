@@ -9,7 +9,7 @@
 -- only remembered. A spell whose rank text the client hasn't loaded yet keeps its previous reading
 -- (or none) until SPELL_DATA_LOAD_RESULT brings it: read too early, a rank 1 looks like the best and
 -- the buttons kept on it would be taken for the previous best rank. Placing is C_Spell.PickupSpell, PlaceAction, ClearCursor
--- on action slots 1 to 120, never in combat (it waits for the end) and never while the cursor holds
+-- on action slots 1 to 180, never in combat (it waits for the end) and never while the cursor holds
 -- something (it looks again a second later). Macros are left alone.
 --
 -- Events: LEARNED_SPELL_IN_SKILL_LINE, SPELLS_CHANGED, PLAYER_LEVEL_UP, SPELL_DATA_LOAD_RESULT (only
@@ -31,7 +31,7 @@ module.options = {
     Kit.Options.Chat(L.SPELLRANKS_CHAT_DESC),
 }
 
-local SLOTS = 120 -- action slots: the main bar's pages, the side bars, the stance bars
+local SLOTS = 180 -- action slots: the main bar's pages, the side bars, the stance bars, Action Bars 6 to 8 (145 on)
 
 local best -- name -> { id, rank } from the last reading; nil until read once since turning on
 local loading = {} -- spell ID -> true once its data was asked for

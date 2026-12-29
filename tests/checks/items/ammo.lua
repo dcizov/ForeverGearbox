@@ -41,6 +41,13 @@ A.Buy(0); runUntil(now + 30)
 local bought = 0
 for _, b in ipairs(BUYS) do if b.id == 3030 then bought = bought + b.n end end
 check(bought == 1300, "ammo: buys to fill the quiver at the merchant")
+-- Round Up to Bundles is for the list: a quiver is still filled exactly.
+GB.modules.ExtrasStockpile.db.wholeBundles = true; BUYS = {}
+QUIVERBAG = {}; for i = 1, 8 do QUIVERBAG[i] = { itemID = 3030, stackCount = i == 1 and 190 or 200 } end
+A.Buy(0); runUntil(now + 30)
+check(#BUYS == 1 and BUYS[1].n == 10, "ammo: a quiver 10 short gets 10, not a bundle (" .. tostring(BUYS[1] and BUYS[1].n) .. ")")
+GB.modules.ExtrasStockpile.db.wholeBundles = false
+QUIVERBAG = { { itemID = 3030, stackCount = 150 }, { itemID = 3030, stackCount = 150 } }
 -- Stockpile off: buys on its own, within the money.
 local stock = GB.modules.ExtrasStockpile
 disable(stock); BUYS = {}; MONEY = 50 * 3 -- three bundles' worth
@@ -48,10 +55,21 @@ A.Buy(0)
 bought = 0
 for _, b in ipairs(BUYS) do if b.id == 3030 then bought = bought + b.n end end
 check(bought == 600, "ammo: without Stockpile, buys what the money allows")
+runUntil(now + 4)
 check(log[#log] and log[#log]:find("600"), "ammo: says in chat how much it bought")
+do -- a merchant with one bundle left; and a purchase that never arrives
+  local lines = #log
+  VENDOR[1].left = 1; BUYS = {}; MONEY = 50 * 30; A.Buy(0); runUntil(now + 4)
+  check(#BUYS == 1 and BUYS[1].n == 200 and log[#log]:find("200"), "ammo: no more than the merchant has")
+  VENDOR[1].left = nil; lines = #log
+  local real = BuyMerchantItem; BuyMerchantItem = function() end
+  A.Buy(0); runUntil(now + 4)
+  check(#log == lines, "ammo: says nothing when nothing came")
+  BuyMerchantItem = real
+end
 local ammo = GB.modules.ExtrasAmmoCount
 ammo.db.chat = false; BUYS = {}; MONEY = 50 * 3; local lines = #log
-A.Buy(0)
+A.Buy(0); runUntil(now + 4)
 check(#BUYS > 0 and #log == lines, "ammo: with Chat Messages off, buys without a chat line")
 ammo.db.chat = true
 enable(stock)
@@ -59,6 +77,17 @@ enable(stock)
 AMMO = nil; BUYS = {}; A.Buy(0)
 check(#BUYS == 0, "ammo: nothing to buy with no ammo equipped")
 ac.db.buy = false; MerchantFrame._shown = false
+-- "Every Shot" warns on a shot, not when ammo comes in.
+do
+  local play, count, sounds, old = PlaySound, BAGS[3030], 0, { ac.db.warnAt, ac.db.soundWhen, ac.db.sound }
+  AMMO = 3030; ac.db.warnAt, ac.db.soundWhen, ac.db.sound = 200, "each", true
+  local function have(n) BAGS[3030] = n; sounds = 0; fire("BAG_UPDATE_DELAYED"); fire("UNIT_INVENTORY_CHANGED", "player"); runUntil(now + 1); return sounds end
+  PlaySound = function() sounds = sounds + 1 end
+  have(50)
+  check(have(49) == 1, "ammo: every shot while low sounds")
+  check(have(150) == 0, "ammo: more ammo, still low, doesn't")
+  PlaySound, BAGS[3030], ac.db.warnAt, ac.db.soundWhen, ac.db.sound = play, count, old[1], old[2], old[3]
+end
 C_Container.GetContainerNumSlots, C_Container.GetContainerItemInfo = oldSlots, oldInfo
 runUntil(now + 5)
 AMMO = 2512

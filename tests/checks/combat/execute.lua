@@ -97,6 +97,7 @@ ATTACKABLE.target = nil; fire("PLAYER_TARGET_CHANGED")
 reg.sample(true); check(frame._shown and bar._value == 1 and bar._max == 1, "execute: Edit Mode sample")
 reg.sample(false); check(not frame._shown, "execute: sample gone after Edit Mode")
 disable(ex); check(not frame._shown, "execute: off hides it")
+reg.sample(true); check(not frame._shown, "execute: and Edit Mode doesn't bring it back"); reg.sample(false)
 
 ex.db.ratios = {}
 function UnitClass() return "Hunter", "HUNTER" end

@@ -131,6 +131,58 @@ do -- a list Auctionator won't take is said, not swallowed
   ns.Refuse, ns.Auctionator.SendList = oldRefuse, oldSendList
 end
 
+-- Done stops: a recipe or rank learned meanwhile counts as got, its item used up.
+do
+  local info, skill = C_TradeSkillUI.GetRecipeInfo, C_TradeSkillUI.GetProfessionInfoBySkillLineID
+  local learned, most = {}, 150
+  C_TradeSkillUI.GetRecipeInfo = function(id) return { recipeID = id, learned = learned[id] or false } end
+  C_TradeSkillUI.GetProfessionInfoBySkillLineID = function() return { skillLevel = 140, maxSkillLevel = most } end
+  local shop = { kind = "merchant", place = spot, things = { { itemID = 934, want = 1, recipe = { id = 8001 } },
+    { itemID = 16072, want = 1, line = 185, rank = { cap = 150, item = 16072 } } } }
+  local teacher = { kind = "trainer", place = spot, things = { { recipe = { id = 8002 } }, { line = 185, rank = { cap = 150 } } } }
+  check(not SkillUp.StopDone(shop) and not SkillUp.StopDone(teacher), "trip: open while nothing is learned")
+  learned[8001], learned[8002] = true, true
+  check(not SkillUp.StopDone(shop) and not SkillUp.StopDone(teacher), "trip: and while the rank isn't")
+  most = 225
+  check(SkillUp.StopDone(shop) and SkillUp.StopDone(teacher), "trip: done once recipe and rank are learned, the items used up")
+  C_TradeSkillUI.GetRecipeInfo, C_TradeSkillUI.GetProfessionInfoBySkillLineID = info, skill
+end
+
+-- Moving on: what was bought at the auction house comes by mail; only the right trainer counts.
+do
+  local set, release, onRoute, route = ns.MapPin.Set, ns.MapPin.Release, SkillUp.OnRoute, SkillUp.route
+  ns.MapPin.Set, ns.MapPin.Release, SkillUp.OnRoute = function() return true end, function() end, function() end
+  local house = { kind = "auction", place = { name = "House", mapID = 1, x = 0, y = 0, key = "h" }, things = { { itemID = 935, want = 2 } } }
+  local teacher = { kind = "trainer", names = { Tailoring = true }, place = { name = "T", mapID = 1, x = 0, y = 0, key = "t" },
+    things = { { recipe = { id = 8003 } } } }
+  local last = { kind = "merchant", place = { name = "M", mapID = 1, x = 0, y = 0, key = "m" }, things = { { itemID = 936, want = 1 } } }
+  SkillUp.route = { result = {}, trip = { stops = { house, teacher, last } } }
+  SkillUp.FollowStop(house)
+  fire("AUCTION_HOUSE_CLOSED"); runTimers()
+  local waits = SkillUp.Following(house)
+  fire("MAIL_CLOSED"); runTimers()
+  waits = waits and SkillUp.Following(house)
+  BAGS[935] = 2
+  fire("MAIL_CLOSED"); runTimers()
+  check(waits and SkillUp.Following(teacher), "trip: past the auction house once its things are out of the mail")
+  local g = { IsTradeskillTrainer, GetNumTrainerServices, GetTrainerServiceSkillLine, GetTrainerServiceInfo }
+  fire("TRAINER_SHOW"); fire("TRAINER_CLOSED"); runTimers()
+  check(SkillUp.Following(teacher), "trip: a class trainer's window doesn't move it on")
+  local line = "Cooking"
+  IsTradeskillTrainer = function() return true end
+  GetNumTrainerServices = function() return line and 1 or 0 end
+  GetTrainerServiceSkillLine = function() return line end
+  GetTrainerServiceInfo = function() return nil end
+  fire("TRAINER_SHOW"); fire("TRAINER_CLOSED"); runTimers()
+  check(SkillUp.Following(teacher), "trip: nor another profession's")
+  line = "Tailoring"; fire("TRAINER_SHOW"); line = nil; fire("TRAINER_UPDATE"); fire("TRAINER_CLOSED"); runTimers()
+  check(SkillUp.Following(last), "trip: the profession's does, also once its list is empty")
+  IsTradeskillTrainer, GetNumTrainerServices, GetTrainerServiceSkillLine, GetTrainerServiceInfo = g[1], g[2], g[3], g[4]
+  SkillUp.StopFollowing()
+  BAGS[935] = nil
+  ns.MapPin.Set, ns.MapPin.Release, SkillUp.OnRoute, SkillUp.route = set, release, onRoute, route
+end
+
 -- Your mail (Syndicator's counts): owned, fetched at a mailbox, never bought.
 do
   local mailed = { [961] = 15, [962] = 3, [971] = 2, [972] = 4 }
@@ -215,7 +267,7 @@ do
   for _, stop in ipairs(trip.stops) do kinds[#kinds + 1] = stop.kind end
   local bankStop, auction = trip.stops[1], trip.stops[3]
   check(table.concat(kinds, ",") == "bank,mail,auction" and bankStop.things[1].count == 6 and bankStop.things[1].want == 8
-    and auction.things[1].count == 3 and auction.things[1].want == 12,
+    and trip.stops[2].things[1].want == 9 and auction.things[1].count == 3 and auction.things[1].want == 12,
     "bank: the bank stop first, then the mailbox, then the rest bought (" .. table.concat(kinds, ",") .. ")")
   check(not SkillUp.StopDone(bankStop) and ns.LevelingText.StopTitle(bankStop) == L.SKILLUP_STOP_BANK,
     "bank: the stop is open until the bags hold it")

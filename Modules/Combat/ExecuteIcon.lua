@@ -294,6 +294,7 @@ local updateSoon = Kit.Coalesce(module, 0.05, update)
 
 -- Edit Mode: the icon in full as the sample.
 local function showPreview(active)
+    if not module.enabled then return end -- turned off with Edit Mode open: this comes after OnDisable
     preview = active
     if active then
         icon:SetTexture(ability and C_Spell.GetSpellTexture(ability.id) or "Interface\\Icons\\INV_Sword_48")

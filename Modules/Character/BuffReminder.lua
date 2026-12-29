@@ -247,7 +247,8 @@ local CLASS = {
     },
     HUNTER = {
         { key = "aspect", label = L.BUFFREM_ASPECT, last = "lastAspect",
-          spells = { 13165, 13163, 5118, 13159, 20043, 13161 } },
+          mine = true, -- another Hunter's Pack or Wild on you isn't your aspect
+          spells = { 13165, 13163, 5118, 13159, 20043, 13161, 415423, 469145 } }, -- the last two: Viper, Falcon
         { key = "trueshot", label = L.BUFFREM_TRUESHOT, timed = true, spells = { 19506 } },
     },
     MAGE = {
@@ -315,9 +316,9 @@ local SACRIFICED = { [18789] = { [688] = true }, [18792] = { [697] = true }, -- 
 local DEMONIC_PACT = 425464
 
 -- Hunter aspects by rank-1 ID. Cheetah and Pack daze when hit; Hawk and Monkey are the combat
--- aspects suggested instead. ASPECTS also includes Beast and Wild for detecting "any aspect".
+-- aspects suggested instead. ASPECTS also includes the others for detecting "any aspect".
 local CHEETAH, PACK, HAWK, MONKEY = 5118, 13159, 13165, 13163
-local ASPECTS = { CHEETAH, PACK, HAWK, MONKEY, 13161, 20043 } -- 13161 Beast, 20043 Wild
+local ASPECTS = { CHEETAH, PACK, HAWK, MONKEY, 13161, 20043, 415423, 469145 } -- Beast, Wild, Viper, Falcon
 
 -- Spell IDs used only to get localized aura names: "Well Fed", and "Food" (eating in progress
 -- suppresses the Well Fed reminder).
@@ -545,9 +546,9 @@ end
 
 -- First known spell: `last` if the player still knows it, otherwise the first known in `list`.
 local function firstKnown(list, last)
-    if last and last > 0 and IsPlayerSpell(last) then return last end
+    if last and last > 0 and C_SpellBook.IsSpellKnown(last) then return last end
     for _, id in ipairs(list) do
-        if IsPlayerSpell(id) then return id end
+        if C_SpellBook.IsSpellKnown(id) then return id end
     end
 end
 
@@ -563,18 +564,14 @@ end
 
 -- Weapon buff state for the slot: whether it needs one (missing, or within the "soon" threshold),
 -- and the seconds left when it has one (to show, and to schedule the next check).
--- GetWeaponEnchantInfo returns main hand values first and off hand values from position 5; the
--- expiration is in milliseconds. Secret values are treated as "fine" to avoid false reminders.
+-- C_PaperDollInfo's enchant info is nil without one; its time is in milliseconds. Secret values are treated as "fine" to avoid false reminders.
 local function weaponNeed(slot)
-    local has, expires
-    if slot == MAINHAND then
-        has, expires = GetWeaponEnchantInfo()
-    else
-        has, expires = select(5, GetWeaponEnchantInfo())
-    end
-    if not Kit.IsReadable(has) or not Kit.IsReadable(expires) then return false, nil end
-    if not has then return true, nil end
-    local left = Kit.IsNumber(expires) and expires / 1000 or math.huge
+    local info = C_PaperDollInfo.GetTemporaryEnchantmentInfo(slot)
+    if not Kit.IsReadable(info) then return false, nil end
+    if not info then return true, nil end
+    local expires, ends = info.remainingTimeMs, info.hasExpirationTime
+    if not Kit.IsReadable(expires) or not Kit.IsReadable(ends) then return false, nil end
+    local left = ends ~= false and Kit.IsNumber(expires) and expires / 1000 or math.huge
     return left <= module.db.soon * 60, left
 end
 
@@ -825,7 +822,8 @@ local function classRows(list, have)
             if left and not low then nextLook = math.min(nextLook, left - soon) end
             local cast = (not on or low) and firstKnown(group.spells, group.last and module.db[group.last])
             if cast then
-                local row = { key = group.key, spell = cast, icon = C_Spell.GetSpellTexture(cast),
+                -- On you, whoever is targeted: without a unit a Fortitude goes to a friendly target.
+                local row = { key = group.key, spell = cast, unit = "player", icon = C_Spell.GetSpellTexture(cast),
                     title = group.label or spellName(cast), label = group.short or group.label,
                     text = spellName(cast) }
                 if low then
@@ -906,7 +904,7 @@ end
 
 -- Known now, also when a higher rank took the picked one's place.
 local function ownKnown(id, name)
-    if IsPlayerSpell(id) then return true end
+    if C_SpellBook.IsSpellKnown(id) then return true end
     ownRanks = ownRanks or Kit.SpellbookRanks()
     return ownRanks[name] ~= nil
 end
@@ -919,7 +917,7 @@ local function ownRows(list, have)
     local offered = {}
     for _, row in ipairs(list) do
         if row.item then offered["item" .. row.item] = true end
-        if row.spell and not row.unit then offered[spellName(row.spell) or ""] = true end
+        if row.spell and (not row.unit or row.unit == "player") then offered[spellName(row.spell) or ""] = true end
     end
     for _, entry in ipairs(module.db.own) do
         local item, spell = entry.item, entry.spell
@@ -1096,7 +1094,7 @@ local function petRow(list)
     local revive = playerClass == "HUNTER" and module.db.petDead
     if playerClass == "WARLOCK" then
         local gone = sacrificed()
-        if not gone or IsPlayerSpell(DEMONIC_PACT) then spell = demon(gone or {}) end
+        if not gone or C_SpellBook.IsSpellKnown(DEMONIC_PACT) then spell = demon(gone or {}) end
     elseif not noPet then
         spell = firstKnown({ revive and REVIVE_PET or CALL_PET })
     end
@@ -1197,7 +1195,7 @@ end
 local function stanceRow(list)
     local inside, kind = IsInInstance()
     if not (inside and (kind == "party" or kind == "raid") and IsInGroup()) then return end
-    if not IsPlayerSpell(DEFENSIVE_STANCE) or not tanks() then return end
+    if not C_SpellBook.IsSpellKnown(DEFENSIVE_STANCE) or not tanks() then return end
     local form, name = GetShapeshiftFormID(), spellName(DEFENSIVE_STANCE)
     if not name or not Kit.IsReadable(form) or form == DEFENSIVE_FORM then return end
     list[#list + 1] = { key = "stance", spell = DEFENSIVE_STANCE, icon = C_Spell.GetSpellTexture(DEFENSIVE_STANCE),
@@ -1254,7 +1252,7 @@ local function groupRows(list)
     local soon = module.db.soon * 60
     local seen, known = {}, {}
     for _, buff in ipairs(GROUP[playerClass] or {}) do
-        local name = IsPlayerSpell(buff.spell) and spellName(buff.spell)
+        local name = C_SpellBook.IsSpellKnown(buff.spell) and spellName(buff.spell)
         if name then
             local first, count = nil, 0
             for _, unit in ipairs(units) do
@@ -1391,9 +1389,9 @@ end
 -- Combat aspect to suggest: Monkey when the target is close (CheckInteractDistance index 3, duel
 -- range, roughly 10 yards) and known, otherwise Hawk, falling back to Monkey.
 local function fightAspect(close)
-    if close and IsPlayerSpell(MONKEY) then return MONKEY end
-    if IsPlayerSpell(HAWK) then return HAWK end
-    if IsPlayerSpell(MONKEY) then return MONKEY end
+    if close and C_SpellBook.IsSpellKnown(MONKEY) then return MONKEY end
+    if C_SpellBook.IsSpellKnown(HAWK) then return HAWK end
+    if C_SpellBook.IsSpellKnown(MONKEY) then return MONKEY end
 end
 
 local function aspectRow(list, key, title, spell)
@@ -1410,7 +1408,10 @@ local function aspectRows(list)
     if hostileTarget() then
         local fight = fightAspect(yes(CheckInteractDistance, "target", 3))
         if fight then aspectRow(list, "aspectPull", L.BUFFREM_PULL_ROW:format(onName), fight) end
-    elseif on == PACK and where("instance") then
+        return
+    end
+    local inside, kind = IsInInstance() -- not where(): a ready check outside is no dungeon
+    if on == PACK and inside and (kind == "party" or kind == "raid") then
         local fight = fightAspect(false)
         if fight then aspectRow(list, "aspectDungeon", L.BUFFREM_DUNGEON_ROW:format(onName), fight) end
     end

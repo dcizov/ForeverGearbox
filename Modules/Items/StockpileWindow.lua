@@ -34,7 +34,7 @@ local ROW_HEIGHT = 44
 -- PlayerTitleButtonTemplate's stripe (Blizzard_UIPanels_Game/Camelot/PaperDollFrame.xml).
 local ROW_STRIPE = "UI-Character-Info-Line-Bounce2"
 
-local frame, dataProvider, scrollBox, addBox, buyButton, shopButton, copyButton, costText, emptyText -- created by create()
+local frame, scrollBox, addBox, buyButton, shopButton, copyButton, costText, emptyText -- created by create()
 local docked = false  -- window is anchored to MerchantFrame (opened from the vendor)
 local merchantButton -- the side tab on MerchantFrame; made on the first vendor visit
 -- The window's actions, defined further down; the buttons made in create() call them.
@@ -314,15 +314,15 @@ local function refresh()
             list[#list + 1] = d
         end
     end
-    -- Skip the data rebuild while a target box has focus: a Flush would recycle the row and drop
+    -- Skip the data rebuild while a target box has focus: it would recycle the row and drop
     -- the edit. Committing the edit calls SetTarget, whose STATE notification refreshes again.
     local typing = false
     scrollBox:ForEachFrame(function(row)
         if row.target and row.target:HasFocus() then typing = true end
     end)
     if not typing then
-        dataProvider:Flush()
-        dataProvider:InsertTable(list)
+        -- A new provider, not Flush: an empty list for a moment would scroll back to the top.
+        scrollBox:SetDataProvider(CreateDataProvider(list), ScrollBoxConstants.RetainScrollPosition)
     end
     emptyText:SetShown(listed == 0 and #list == 0)
     -- Nothing to add until an alt has a list or a reagent of the class is missing.
@@ -523,8 +523,7 @@ local function create()
     view:SetElementExtent(ROW_HEIGHT)
     view:SetElementInitializer("ForeverGearboxRowTemplate", initRow)
     ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
-    dataProvider = CreateDataProvider()
-    scrollBox:SetDataProvider(dataProvider)
+    scrollBox:SetDataProvider(CreateDataProvider())
 
     emptyText = inset:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     emptyText:SetPoint("CENTER", scrollBox)

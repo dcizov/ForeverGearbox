@@ -66,6 +66,15 @@ check(chat[1] and chat[1]:find("Deadmines: 6 of 5", 1, true), "instance limit: t
 
 leave(); runUntil(now + 3700); chat = {}; SlashCmdList.FGBINSTANCES("")
 check(chat[1] and chat[1]:find("No dungeon entries", 1, true) and count() == 0, "instance limit: gone after the hour")
+-- An alt's copy of the same dungeon is not one this character goes back into.
+ns.DB().instances = { { t = GetServerTime(), id = 36, name = NAME, copy = "701", char = "Alt-Realm" } }
+enter()
+check(count() == 2, "instance limit: after an alt's entry, yours is a new one")
+mob("702"); leave()
+table.insert(ns.DB().instances, { t = GetServerTime(), id = 36, name = NAME, copy = "703", char = "Alt-Realm" })
+enter()
+check(count() == 3, "instance limit: back into your own copy, though an alt's is newer")
+leave(); ns.DB().instances = {}
 DEFAULT_CHAT_FRAME.AddMessage = oldAdd
 UnitGUID = oldGUID; mobGUID = nil; INSTANCE = { false }
 

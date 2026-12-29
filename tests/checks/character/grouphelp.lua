@@ -143,7 +143,7 @@ now = now + br.db.dismiss * 60 + 1
 -- On the buttons and the key; the dead come before the ill, both before buffs.
 start("PRIEST", { [2006] = "Resurrection", [528] = "Cure Disease", [588] = "Inner Fire" }); br.db.class = "always"
 people.party1.dead, people.party2.harm = true, harm("Disease")
-check(rows() == "2006>party1*1 528>party2*1 588>nil*nil", "group help: the dead, the ill, then your buffs: " .. rows()); br.db.class = "never"
+check(rows() == "2006>party1*1 528>party2*1 588>player*nil", "group help: the dead, the ill, then your buffs: " .. rows()); br.db.class = "never"
 local key = _G.ForeverGearboxBuffKey
 local function does() return key._attr.spell and key._attr.spell .. ">" .. tostring(key._attr.unit) end
 fire("INCOMING_RESURRECT_CHANGED", "party1"); runUntil(now + 0.3)

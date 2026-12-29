@@ -304,7 +304,8 @@ do
   selection.Center = selection:CreateTexture()
   selection.Center:SetAlpha(0.4)
   selection:Show()
-  EditModeManagerFrame = { registeredSystemFrames = { { Selection = selection } } }
+  EditModeManagerFrame = EDIT_MANAGER
+  EDIT_MANAGER.registeredSystemFrames = { { Selection = selection } }
   EventRegistry:TriggerEvent("EditMode.Exit")
   EventRegistry:TriggerEvent("EditMode.Enter")
   local dimmed = math.abs(ns.Test.Mover.Glow() - 0.4) < 0.001
@@ -319,7 +320,7 @@ do
     "edit mode: our boxes follow Blizzard's boxes' brightness (dimmed, then hidden: " .. dark .. "/" .. boxes .. ")")
   selection.Center:SetAlpha(1)
   for _, f in ipairs(FRAMES) do if f._scripts.OnUpdate then f._scripts.OnUpdate(f, 1) end end
-  EditModeManagerFrame = nil
+  EditModeManagerFrame, EDIT_MANAGER.registeredSystemFrames = nil, nil
   feed.db.x, feed.db.y = nil, nil
   EventRegistry:TriggerEvent("EditMode.Exit")
 end

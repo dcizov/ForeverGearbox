@@ -63,3 +63,12 @@ check(frame._scripts.OnClick == nil and option(pf, "every").advanced and not opt
 disable(pf)
 check(frame._shown == false, "performance: off hides it")
 enable(pf)
+
+-- Turned off with Edit Mode open: its box goes after OnDisable, and that must not show the frame again.
+do
+  local sample = EDITREG.ExtrasPerformance.sample
+  sample(true); disable(pf); sample(false)
+  check(not frame._shown, "performance: off stays off when its Edit Mode box goes")
+  enable(pf)
+  check(frame._shown, "performance: on again")
+end

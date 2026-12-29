@@ -35,8 +35,10 @@ function SkillUp.SellPrice(itemID)
 end
 
 -- What a merchant asks for one: seen by us or by Auctionator, else the client's list price
--- for an item a merchant is known to sell (LevelingTrip.lua).
+-- for an item a merchant is known to sell (LevelingTrip.lua). None when the only merchants known for it
+-- are the other side's or have just a few.
 function SkillUp.MerchantPrice(itemID)
+    if SkillUp.OutOfReach(itemID) then return nil end
     local seen = module.db.vendor[itemID]
     if Kit.IsNumber(seen) then return seen end
     return ns.Auctionator.VendorPrice(itemID)
@@ -54,10 +56,16 @@ local function noneListed(itemID)
     return type(rows) == "table" and rows[1] == nil and Kit.IsNumber(rows.seenAt) and time() - rows.seenAt < NONE_LISTED
 end
 
--- Auctionator's auction price for one, with the markup; nil when unknown or too old, or when none is listed.
+-- Auctionator's auction price for one, with the markup; without one (or with one too old), the cheapest
+-- listing a search found. Nil when neither is known, or when none is listed.
 function SkillUp.AuctionPrice(itemID)
+    if noneListed(itemID) then return nil end
     local auction, seenAt = ns.Auctionator.Price(itemID)
-    if not (Kit.IsNumber(auction) and auction > 0) or stale(seenAt) or noneListed(itemID) then return nil end
+    if not (Kit.IsNumber(auction) and auction > 0) or stale(seenAt) then
+        local rows = module.db.listings[itemID]
+        if type(rows) == "table" and rows[1] and not stale(rows.seenAt) then return rows[1][1], "auction", rows.seenAt end
+        return nil
+    end
     return auction * (1 + (module.db.markup or 0) / 100), "auction", seenAt
 end
 
@@ -95,7 +103,8 @@ function SkillUp.Price(itemID)
 end
 
 -- Buying `count` up the stored listings, cheapest first; when fewer are listed, the rest at the
--- dearest listing. Nil without listings or when too old.
+-- dearest listing, with how many are listed (not said when more were listed than are kept). Nil without
+-- listings or when too old.
 function SkillUp.ListingCost(itemID, count)
     local rows = module.db.listings[itemID]
     if not (type(rows) == "table" and rows[1] and count > 0) or stale(rows.seenAt) then return nil end
@@ -106,7 +115,7 @@ function SkillUp.ListingCost(itemID, count)
         if left <= 0 then break end
     end
     if left > 0 then total = total + left * rows[#rows][1] end
-    return total, "listings", rows.seenAt, left > 0 and listed or nil
+    return total, "listings", rows.seenAt, left > 0 and not rows.cut and listed or nil
 end
 
 -- Buying `count`. The listings win over the scan's price, and over a merchant's unless the price
@@ -141,7 +150,6 @@ end
 local function keepListings(itemID, rows, complete)
     if #rows == 0 and not complete then return end
     table.sort(rows, function(a, b) return a[1] < b[1] end)
-    for i = #rows, MAX_LISTINGS + 1, -1 do rows[i] = nil end
     rows.seenAt = time()
     module.db.listings[itemID] = rows
     SkillUp.Check.Answered(itemID)
@@ -151,7 +159,7 @@ end
 -- The first MAX_LISTINGS of n search results as { unitPrice, count } rows; rowAt(i) gives a row
 -- or nil for a listing that does not count (our own, or not for sale outright).
 local function readListings(n, rowAt)
-    local rows = {}
+    local rows = { cut = (n or 0) > MAX_LISTINGS or nil } -- cut: there were more
     for i = 1, math.min(n or 0, MAX_LISTINGS) do
         local price, count = rowAt(i)
         if price then rows[#rows + 1] = { price, count } end

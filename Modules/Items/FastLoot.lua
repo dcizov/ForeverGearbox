@@ -85,9 +85,10 @@ local RETRY = 0.4  -- after a slot changes, before trying it again
 local PACE = 0.033 -- between two slot requests
 local CHECK = 0.6  -- after starting, when anything still there brings the window back
 local LATE = 3     -- how long a slot asked for may stay before it counts as left over
--- Errors that mean looting more now would only fail again (and could flood the server).
+-- Errors that mean looting more now would only fail again (and could flood the server). Not
+-- ERR_ITEM_MAX_COUNT: a unique item you have already stays, the rest can still be taken.
 local STOP_ERRORS = { "ERR_INV_FULL", "ERR_LOOT_CANT_LOOT_THAT", "ERR_LOOT_CANT_LOOT_THAT_NOW",
-    "ERR_LOOT_ROLL_PENDING", "ERR_ITEM_MAX_COUNT" }
+    "ERR_LOOT_ROLL_PENDING" }
 
 local retry = Kit.Timer(module)
 local pace = Kit.Timer(module)
@@ -97,6 +98,8 @@ local active = false   -- we are looting the current loot session
 local stopped = false  -- a STOP_ERRORS message arrived; do nothing more until LOOT_CLOSED
 local taken = {}       -- slot -> LootSlot already requested
 local hidden = false   -- we set LootFrame's alpha to 0 and must restore it
+local needed = false   -- the player has something to do in the window: it stays visible for this loot
+local fromItem = false -- the loot is out of an item of ours (a lockbox, a clam): nobody rolls for it
 local sounded = false  -- the bags-full sound has played for this loot
 local waited = 0       -- seconds the leftover check has waited on slots asked for
 
@@ -107,10 +110,17 @@ local function showWindow()
     end
 end
 
+-- A bind question, no room, a unique item: the window comes back and isn't hidden again (LOOT_OPENED
+-- may come after).
+local function needWindow()
+    needed = true
+    showWindow()
+end
+
 -- Alpha only: hiding LootFrame would end the loot session, and its contents must stay
 -- clickable the moment we hand control back. A fade already running would undo it: stopped.
 local function hideWindow()
-    if module.db.hideWindow and not hidden then
+    if module.db.hideWindow and not hidden and not needed then
         hidden = true
         local anim = LootFrame.ShowAnim -- the window's open fade
         if anim:IsPlaying() then anim:Stop() end
@@ -157,12 +167,26 @@ end
 -- Whether an item at or above the group's loot threshold would go to a roll. Master looter never
 -- gets here (wanted() stands down), so only group loot and need before greed count.
 local function forRoll(quality)
-    if not (IsInGroup() and Kit.IsNumber(quality)) then return false end
+    if fromItem or not (IsInGroup() and Kit.IsNumber(quality)) then return false end
     local methods = Enum.LootMethod
     local method = C_PartyInfo.GetLootMethod()
     if method ~= methods.Group and method ~= methods.Needbeforegreed then return false end
     local threshold = GetLootThreshold()
     return Kit.IsNumber(threshold) and quality >= threshold
+end
+
+-- What the part-filled stacks of an item in the bags can still take, all together.
+local function roomOnStacks(link, stack)
+    local itemID, room = C_Item.GetItemInfoInstant(link), 0
+    for bag = BACKPACK_CONTAINER, Enum.BagIndex.ReagentBag do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info and info.itemID == itemID and Kit.IsNumber(info.stackCount) then
+                room = room + math.max(0, stack - info.stackCount)
+            end
+        end
+    end
+    return room
 end
 
 -- Whether `quantity` of the item `link` has room in the bags: space on a stack already carried, a
@@ -177,7 +201,10 @@ local function hasRoom(link, quantity)
     family = Kit.IsNumber(family) and family or 0
     if stack > 1 then
         local have = C_Item.GetItemCount(link)
-        if Kit.IsNumber(have) and have > 0 and (stack - have % stack) % stack >= quantity then return true end
+        if Kit.IsNumber(have) and have > 0
+            and ((stack - have % stack) % stack >= quantity or roomOnStacks(link, stack) >= quantity) then
+            return true
+        end
     end
     if bit.band(family, KEY_FAMILY) > 0 then
         local free = C_Container.GetContainerNumFreeSlots(Enum.BagIndex.Keyring)
@@ -207,7 +234,7 @@ local function takeable(slot)
     local link = GetLootSlotLink(slot)
     if not Kit.IsText(link) or hasRoom(link, quantity) then return true end
     bagsFull()
-    showWindow()
+    needWindow()
     return false
 end
 
@@ -302,6 +329,7 @@ end
 
 local function reset()
     active, stopped, sounded, waited = false, false, false, 0
+    needed, fromItem = false, false
     wipe(taken)
     wipe(queue)
     retry:Cancel()
@@ -344,7 +372,8 @@ module.OnEnable = function(self)
     self:On("LOOT_READY", function(_, isAutoLoot)
         if module.db.speed == "instant" then start(isAutoLoot) end
     end)
-    self:On("LOOT_OPENED", function(_, isAutoLoot)
+    self:On("LOOT_OPENED", function(_, isAutoLoot, isFromItem)
+        fromItem = isFromItem == true
         -- Entry point for the "window" speed, and a second chance for "instant" because the
         -- client does not always fire LOOT_READY. start() tops up an active session, and checks
         -- wanted() itself for a new one.
@@ -367,13 +396,14 @@ module.OnEnable = function(self)
             if _G[name] and message == _G[name] then
                 stopped = true
                 retry:Cancel()
-                if name == "ERR_INV_FULL" or name == "ERR_ITEM_MAX_COUNT" then bagsFull() end
-                showWindow()
+                if name == "ERR_INV_FULL" then bagsFull() end
+                needWindow()
                 return
             end
         end
+        if ERR_ITEM_MAX_COUNT and message == ERR_ITEM_MAX_COUNT then needWindow() end
     end)
-    self:On("LOOT_BIND_CONFIRM", showWindow)
+    self:On("LOOT_BIND_CONFIRM", needWindow)
     self:On("LOOT_CLOSED", reset)
 end
 

@@ -41,6 +41,7 @@ Settings = {
   RegisterAddOnCategory = function(cat) SETTINGS.addon = cat end,
   RegisterProxySetting = function(cat, variable, kind, name, default, get, set)
     return { variable = variable, kind = kind, name = name, default = default, GetValue = get, SetValue = set,
+      SetCommitOrder = function(self, order) self.order = order end,
       NotifyUpdate = function(self) self.notified = (self.notified or 0) + 1 end }
   end,
   RegisterInitializer = function(cat, init) element(cat, init) end,
@@ -67,6 +68,10 @@ function CreateSettingsButtonInitializer(name, buttonText, click, tooltip) retur
 MinimalSliderWithSteppersMixin = { Label = { Right = 2 }, Event = { OnValueChanged = 1, OnInteractStart = 2, OnInteractEnd = 3 } }
 -- Blizzard_SharedXML/Shared/Slider/MinimalSlider.lua: a formatter for one of the slider's labels.
 function CreateMinimalSliderFormatter(label, fn) return { label = label, fn = fn } end
+-- Blizzard's Edit Mode window, for the checks that need one (as EditModeManagerFrame): always this same one, as
+-- Core/Mover.lua hooks the first it sees and only that.
+EDIT_MANAGER = { IsEditModeActive = function() return true end, ShowSystemSelections = function() end,
+  HideSystemSelections = function() end }
 EventRegistry = { callbacks = {} }
 function EventRegistry:RegisterCallback(event, fn) self.callbacks[event] = self.callbacks[event] or {}; table.insert(self.callbacks[event], fn) end
 function EventRegistry:TriggerEvent(event, ...) for _, fn in ipairs(self.callbacks[event] or {}) do fn(...) end end

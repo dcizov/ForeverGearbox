@@ -61,6 +61,36 @@ check(plan and got[plan], "leveling sources: with the specialization it is")
 KNOWN = {}
 got = read(165, { [2149] = true, [plan or 0] = true })
 check(got[plan or 0], "leveling sources: one you have learned already always counts")
+do -- a plan seen at a merchant this character can't buy from
+  local id, item
+  for spell, row in pairs(ns.RecipeSources) do
+    if row[1] == 165 and row[5] and not ns.RecipeSpecs[spell] and not ns.RecipeCooldowns[spell] then id, item = spell, row[5] break end
+  end
+  local plans = su.db.recipePlans
+  su.db.vendor, su.db.shops, su.db.recipePlans = {}, {}, { ["Recipe " .. id] = { 100, 1, item } }
+  got = read(165, { [2149] = true })
+  check(got[id] and got[id].learn.kind == "merchant", "leveling sources: a plan seen at a merchant can be bought")
+  su.db.shops = { [1] = { name = "Theirs", mapID = 1, x = 0, y = 0, items = { [item] = true }, sides = { Nobody = true } } }
+  got = read(165, { [2149] = true })
+  check(not got[id], "leveling sources: not when only the other side's merchant sells it")
+  su.db.recipePlans = plans
+end
+do -- something changed while the recipes were being read: that read is not kept
+  local info, reads, forget = C_TradeSkillUI.GetRecipeInfo, 0, true
+  C_TradeSkillUI.GetRecipeInfo = function(id)
+    reads = reads + 1
+    if forget then forget = false; SkillUp.Forget() end
+    return info(id)
+  end
+  SkillUp.Forget()
+  local list = SkillUp.Recipes()
+  check(list and #list > 0 and SkillUp.ReadKey() == SkillUp.ListKey(), "leveling sources: a read overtaken by a change still serves its plan")
+  reads = 0; SkillUp.Recipes()
+  check(reads > 0, "leveling sources: but the next plan reads again")
+  reads = 0; SkillUp.Recipes()
+  check(reads == 0, "leveling sources: an undisturbed read is kept")
+  C_TradeSkillUI.GetRecipeInfo = info
+end
 C_TradeSkillUI, C_Spell.GetSpellName, C_SpellBook.IsSpellKnown = saved.T, saved.name, saved.known
 SkillUp.Forget()
 
@@ -84,6 +114,13 @@ SkillUp.LearnMerchant()
 check(su.db.vendor[9101] == 50 and SkillUp.KnownSeller(9101), "leveling sources: a merchant with plenty of it is a source")
 check(su.db.vendor[9102] == nil and not SkillUp.KnownSeller(9102), "leveling sources: one with 2 in stock is none")
 check(su.db.vendor[9103] == nil and not SkillUp.KnownSeller(9103), "leveling sources: nor one that takes another currency")
+do -- Auctionator remembers merchants' prices too, whatever their stock
+  local vendorPrice = ns.Auctionator.VendorPrice
+  ns.Auctionator.VendorPrice = function() return 60 end
+  check(SkillUp.MerchantPrice(9102) == nil and SkillUp.MerchantPrice(9109) == 60,
+    "leveling sources: no merchant price where only a few were seen; one from a merchant never met counts")
+  ns.Auctionator.VendorPrice = vendorPrice
+end
 NPC, VENDOR = 502, { { id = 9102, price = 60, stack = 1, max = 5 } }
 SkillUp.LearnMerchant()
 NPC, VENDOR = 501, { { id = 9102, price = 40, stack = 1, max = 5, left = 1 } }
@@ -101,6 +138,7 @@ do
   SIDE = "Alliance"
   check(here and here.npcID == 503 and SkillUp.NearestMerchant(9104) == nil and not SkillUp.KnownSeller(9104),
     "leveling sources: a merchant met on the other side is no stop")
+  check(su.db.vendor[9104] == 10 and SkillUp.MerchantPrice(9104) == nil, "leveling sources: nor is its price one to plan with")
   fire("MERCHANT_SHOW")
   check(SkillUp.NearestMerchant(9104) ~= nil, "leveling sources: one met on both sides is")
   SIDE = "Horde"
@@ -123,12 +161,22 @@ fire("AUCTION_HOUSE_CLOSED"); fire("MERCHANT_CLOSED"); runTimers()
 -- One character's route is not another's --------------------------------------------------------------
 
 do
-  local mine = ns.CharDB().modules
+  local mine, info = ns.CharDB().modules, C_TradeSkillUI.GetProfessionInfoBySkillLineID
+  C_TradeSkillUI.GetProfessionInfoBySkillLineID = function() return { skillLevel = 1, maxSkillLevel = 75 } end
   su.db.targets[197] = 150; su.db.routeNeed[197] = { steps = { { from = 1, to = 2, items = { [9105] = 4 } } } }
   check(SkillUp.RouteWanted() ~= nil, "leveling sources: the route's wants")
   ns.CharDB().modules = {}
   check(su.db.targets[197] == nil and SkillUp.RouteWanted() == nil, "leveling sources: another character has neither the target nor the wants")
   ns.CharDB().modules = mine
+  C_TradeSkillUI.GetProfessionInfoBySkillLineID = function() return { skillLevel = 0, maxSkillLevel = 0 } end
+  check(SkillUp.RouteWanted() == nil, "leveling sources: a profession you no longer have wants nothing")
+  local list, one = GetProfessions, GetProfessionInfo
+  GetProfessions = function() return nil, 7 end
+  GetProfessionInfo = function(i) return "Tailoring", 1, 1, 75, 1, 1, i == 7 and 197 or 0 end
+  check(SkillUp.RouteWanted() ~= nil and select(2, SkillUp.Skill(197)) == 75,
+    "leveling sources: one whose window wasn't opened yet does, by the professions book's skill")
+  GetProfessions, GetProfessionInfo = list, one
+  C_TradeSkillUI.GetProfessionInfoBySkillLineID = info
   su.db.targets[197], su.db.routeNeed[197] = nil, nil
 end
 

@@ -145,6 +145,15 @@ check(MacroFrameText._text == long, "editor: nothing added past the 255 characte
 MacroFrameText:SetText("#showtooltip\n/cast Feed Pet"); ns.Test.DrawerEditor.Refresh()
 check(not strip._shown, "editor: hidden for a macro that isn't a drawer")
 function GetCursorInfo() end
+do -- a drawer open while it is built again: its buttons show what they now are
+  runTimers()
+  local body, button = MACROS[121][3], box1.buttons[1]
+  root:Show(); box1:Show(); button:Show()
+  button.icon:SetTexture("stale")
+  fire("UPDATE_MACROS"); runTimers()
+  check(MACROS[121][3] == body and button.icon._texture ~= "stale", "an open drawer is redrawn once it was built again (" .. tostring(button.icon._texture) .. ")")
+  box1:Hide(); root:Hide()
+end
 -- Off: macros lose our click, so Plumber could take them back.
 MacroFrameText:SetText("#drawer\n#/cast spell:13165"); ns.Test.DrawerEditor.Refresh()
 local wasShown = strip._shown
@@ -165,6 +174,12 @@ LOADED.Plumber = true
 enable(dr); ns.SetLeftTo(dr, "Plumber", true); runTimers()
 check(ns.LeftTo(dr, "Plumber") and not MACROS[121][3]:find("/click FGB") and MACROS[127][3]:find("/click FGBDrawer1$"),
   "left to Plumber: its #plumber:drawer macros lose our click; a #drawer macro still opens ours")
+do -- Plumber's own click stays in what is left to it, and goes from what is ours
+  local W = ns.Drawers.WithClick
+  local body = "#plumber:drawer\n#/cast spell:1\n/click PLMR3\n/click FGBDrawer1"
+  check(W(body, nil) == "#plumber:drawer\n#/cast spell:1\n/click PLMR3" and W(body, 2) == "#plumber:drawer\n#/cast spell:1\n/click FGBDrawer2",
+    "left to Plumber: its own click line stays")
+end
 ns.SetLeftTo(dr, "Plumber", false); runTimers()
 check(MACROS[121][3]:find("/click FGBDrawer"), "taken back from Plumber: its macros are ours again")
 LOADED.Plumber = nil; ns.DB().leaveTo["ExtrasDrawers@Plumber"] = nil
@@ -265,7 +280,63 @@ do
   SPELLNAMES[13165] = "Aspect of the Hawk"; BOOK = { { id = 14319, name = "Aspect of the Hawk", sub = "Rank 3" } }
   fire("SPELLS_CHANGED"); runTimers()
   check(shownSpells() == "13165,13163,5118,13159", "ready-made drawers: a higher rank counts as knowing the spell (" .. shownSpells() .. ")")
+  -- What that button shows is the rank it casts, not the macro's rank 1. The two other modules that read
+  -- ranks on these events are off meanwhile, so only the drawers ask.
+  local others, subtextWas = {}, C_Spell.GetSpellSubtext
+  for _, id in ipairs({ "GearboxSpellRanks", "ExtrasBuffReminder" }) do
+    local m = GB.modules[id]
+    if m.enabled then others[#others + 1] = m; disable(m) end
+  end
+  C_Spell.GetSpellSubtext = function() end
+  local function hawk()
+    local n = tonumber(MACROS[at][3]:match("FGBDrawer(%d+)$"))
+    local box = _G["FGBDrawer" .. n]._refs.box
+    for _, b in ipairs(box.buttons) do if b._attr.type and b.action.id == 13165 then return b, box end end
+  end
+  do
+    local usableWas, cooldownWas, tipWas = C_Spell.IsSpellUsable, C_Spell.GetSpellCooldown, GameTooltip.SetSpellByID
+    local tip, asked, cooled = nil, {}, {}
+    GameTooltip.SetSpellByID = function(_, id) tip = id end
+    C_Spell.IsSpellUsable = function(id) asked[id] = true; return usableWas(id) end
+    C_Spell.GetSpellCooldown = function(id) cooled[id] = true; return cooldownWas(id) end
+    local button, box = hawk()
+    button._scripts.OnEnter(button)
+    check(tip == 14319, "drawers: the tooltip is the highest rank's (" .. tostring(tip) .. ")")
+    for _, b in ipairs(box.buttons) do b:Show() end
+    box:Hide(); box:Show(); box._scripts.OnShow(box)
+    check(asked[14319] and not asked[13165] and cooled[14319] and not cooled[13165], "drawers: mana and cooldown are the highest rank's")
+    check(asked[5118], "drawers: a spell the spellbook doesn't list keeps its own ID")
+    check(button._attr.spell == "Aspect of the Hawk", "drawers: and it still casts by name")
+    -- A new rank learned: the same button follows.
+    BOOK = { { id = 14319, name = "Aspect of the Hawk", sub = "Rank 3" }, { id = 14320, name = "Aspect of the Hawk", sub = "Rank 4" } }
+    fire("SPELLS_CHANGED"); runTimers()
+    button = hawk(); button._scripts.OnEnter(button)
+    check(tip == 14320, "drawers: a new rank learned, the tooltip follows (" .. tostring(tip) .. ")")
+    -- Rank text not loaded at first: asked for once, and right when it arrives.
+    local cachedWas, loadWas, subWas = C_Spell.IsSpellDataCached, C_Spell.RequestLoadSpellData, C_Spell.GetSpellSubtext
+    local requests, ready = 0, false
+    C_Spell.IsSpellDataCached = function(id) return id ~= 14320 or ready end
+    C_Spell.RequestLoadSpellData = function(id) if id == 14320 then requests = requests + 1 end end
+    C_Spell.GetSpellSubtext = function(id) return id == 14320 and ready and "Rank 4" or "" end
+    BOOK[2].sub = nil
+    fire("SPELLS_CHANGED"); runTimers(); fire("SPELLS_CHANGED"); runTimers()
+    local asks = requests
+    ready = true; fire("SPELL_DATA_LOAD_RESULT", 14320, true); runTimers()
+    button = hawk(); tip = nil; button._scripts.OnEnter(button)
+    check(asks == 1 and requests == 1 and tip == 14320, "drawers: a rank not loaded yet is asked for, and shown once it is (" .. asks .. ", " .. tostring(tip) .. ")")
+    C_Spell.IsSpellDataCached, C_Spell.RequestLoadSpellData, C_Spell.GetSpellSubtext = cachedWas, loadWas, subWas
+    C_Spell.IsSpellUsable, C_Spell.GetSpellCooldown, GameTooltip.SetSpellByID = usableWas, cooldownWas, tipWas
+  end
+  -- An unknown spell is left out, without the client's fallbacks for old names (the stubs have no IsPlayerSpell).
+  do
+    KNOWN[13159] = nil
+    fire("SPELLS_CHANGED"); runTimers()
+    check(shownSpells() == "13165,13163,5118", "drawers: known spells are told without IsPlayerSpell (" .. shownSpells() .. ")")
+    KNOWN[13159] = true
+  end
+  C_Spell.GetSpellSubtext = subtextWas
   BOOK, SPELLNAMES[13165] = bookWas, nameWas
+  for _, m in ipairs(others) do enable(m) end
   -- Poisons are items: made only with one in the bags.
   BAGS = {}; P.Take(P.Presets.ROGUE[1])
   check(total() == 3 and refused() == L.DRAWERS_SET_NO_ITEMS:format(L.DRAWERS_SET_POISONS), "ready-made drawers: no poisons carried, no macro")

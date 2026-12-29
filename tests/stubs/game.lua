@@ -167,7 +167,6 @@ C_SpellBook.GetNumSpellBookSkillLines = function() return 1 end
 C_SpellBook.GetSpellBookSkillLineInfo = function() return { itemIndexOffset = 0, numSpellBookItems = #BOOK } end
 C_SpellBook.GetSpellBookItemInfo = function(i)
   local b = BOOK[i]; if b then return { itemType = 1, spellID = b.id, name = b.name, subName = b.sub, isPassive = false } end end
-function IsPlayerSpell(id) return KNOWN[id] or false end
 C_Container = { GetItemCooldown = function() return 0, 0, 1 end }
 function GetCVarBool() return true end
 WRAPS = 0
@@ -396,7 +395,8 @@ Item = { CreateFromItemID = function() return { IsItemEmpty = function() return 
 provider = { list = {} }
 function provider:Flush() self.list = {} end
 function provider:InsertTable(t) for _, v in ipairs(t) do self.list[#self.list+1] = v end end
-function CreateDataProvider() return provider end
+function CreateDataProvider(t) if t then provider = setmetatable({ list = {} }, { __index = provider }); provider:InsertTable(t) end return provider end
+ScrollBoxConstants = ScrollBoxConstants or { RetainScrollPosition = true }
 initializer = nil
 -- A view's rows come from SetElementInitializer (one template) or SetElementFactory (a template
 -- per row: the factory picks one, and `initializer` runs its init on the row the check passes;
@@ -410,6 +410,7 @@ function CreateScrollBoxListLinearView() return { SetElementExtent = function() 
     end
   end } end
 ScrollUtil = { InitScrollBoxListWithScrollBar = function() end }
+function tContains(t, value) for _, v in pairs(t) do if v == value then return true end end return false end
 MenuUtil = { CreateContextMenu = function() end }
 
 -- Pet food, items, soft target, map, chat, cast bar, errors, loot rolls ------------------------
@@ -443,7 +444,9 @@ C_Item.GetItemCount = function(id, ...) return oldCount(id, ...) end
 -- Forever: ReagentsFromBankAllowed() is false, so crafting counts the bags only.
 ItemUtil = { GetCraftingReagentCount = function(id) return C_Item.GetItemCount(id, false, false, false, false) end }
 BAGS[2589] = 7
-C_TradeSkillUI = { GetRecipeInfo = function() return nil end, GetRecipeSchematic = function(spell) if spell == 3275 then return { recipeID = 1, outputItemID = 1251,
+function GetProfessions() end
+function GetProfessionInfo() end
+C_TradeSkillUI = { GetProfessionInfoBySkillLineID = function() return nil end, GetRecipeInfo = function() return nil end, GetRecipeSchematic = function(spell) if spell == 3275 then return { recipeID = 1, outputItemID = 1251,
   reagentSlotSchematics = { { required = true, quantityRequired = 2, reagents = { { itemID = 2589 } } } } } end end }
 C_CurrencyInfo = { GetCurrencyInfo = function() end, GetCurrencyLink = function() return nil end }
 -- Soft target.
@@ -591,8 +594,10 @@ C_UnitAuras = { GetAuraDataByIndex = function(_, i) return AURAS[i] end, GetBuff
 function GetNumTotemSlots() return 0 end
 function GetTotemInfo() end
 WEAPONBUFF = {}
-function GetWeaponEnchantInfo() local m, o = WEAPONBUFF[16], WEAPONBUFF[17]
-  return m ~= nil, m, 0, 0, o ~= nil, o, 0, 0 end
+-- WEAPONBUFF[slot]: milliseconds left, or true for one without an end.
+C_PaperDollInfo = C_PaperDollInfo or {}
+C_PaperDollInfo.GetTemporaryEnchantmentInfo = function(slot) local left = WEAPONBUFF[slot]
+  if left ~= nil then return { enchantID = 1, remainingTimeMs = left == true and 0 or left, chargesRemaining = 0, hasExpirationTime = left ~= true } end end
 C_Item.IsUsableItem = function(id) return not UNUSABLE or not UNUSABLE[id] end
 function GetInventoryItemID() end
 
@@ -870,6 +875,7 @@ local function watchIndex(id) for i, w in ipairs(WATCHES) do if w == id then ret
 C_QuestLog.GetNumQuestLogEntries = function() local n = 0; for _ in pairs(QUESTS) do n = n + 1 end; return n, n end
 C_QuestLog.IsOnQuest = function(id) return QUESTS[id] ~= nil end
 C_QuestLog.GetQuestDifficultyLevel = function(id) return QUESTS[id] and QUESTS[id].level or 0 end
+C_QuestLog.GetTitleForQuestID = function(id) return QUESTS[id] and QUESTS[id].title end
 C_QuestLog.IsQuestTrivial = function(id) return QUESTS[id] and QUESTS[id].trivial or false end
 C_QuestLog.IsComplete = function(id) return QUESTS[id] and QUESTS[id].complete or false end
 C_QuestLog.ReadyForTurnIn = function(id) return QUESTS[id] and QUESTS[id].complete or false end

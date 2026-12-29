@@ -263,7 +263,8 @@ end
 -- Materials still to get for `list`: the shopping list, and the sub-craft steps it adds. What the
 -- route's own steps make is taken off later needs (never off those of the step itself or before it); a material a known recipe makes is made when that
 -- costs less than buying it (or it can't be bought), its own materials added in its place, down to
--- MAX_MAKE levels.
+-- MAX_MAKE levels. Returns the list's rows, how many crafts each made item takes, those items with a
+-- maker's own made materials before it, and the step each is first needed at.
 local function shopping(input, list, prices)
     local market, makers = input.market, input.makers or {}
     local check = input.check or nothing
@@ -276,7 +277,8 @@ local function shopping(input, list, prices)
         end
     end
     local haveOf, bankOf, mailOf, toMake, making = {}, {}, {}, {}, {}
-    local need, order, alts, makeCrafts
+    local need, order, alts, makeCrafts, firstUse
+    local chain = {} -- the made items, each after those its maker uses
     local at -- itemID -> { [step index] = how many that step uses }
     local function have(id)
         if haveOf[id] == nil then haveOf[id] = market.Have(id, alts[id]) or 0 end
@@ -309,20 +311,44 @@ local function shopping(input, list, prices)
         at[id][index] = (at[id][index] or 0) + n
         alts[id] = alts[id] or reagent.alts
     end
+    -- Whether making `id` takes `target`, itself or through what is made for it.
+    local function takes(id, target)
+        for _, reagent in ipairs(makers[id].reagents or {}) do
+            if reagent[1] == target or (making[reagent[1]] and takes(reagent[1], target)) then return true end
+        end
+        return false
+    end
+    local function sortChain()
+        local seen = {}
+        chain = {}
+        local function visit(id)
+            if seen[id] then return end
+            seen[id] = true
+            for _, reagent in ipairs(makers[id].reagents or {}) do
+                if making[reagent[1]] then visit(reagent[1]) end
+            end
+            chain[#chain + 1] = id
+        end
+        for _, id in ipairs(toMake) do visit(id) end
+    end
     local function count()
-        need, order, alts, makeCrafts, at = {}, {}, {}, {}, {}
+        need, order, alts, makeCrafts, at, firstUse = {}, {}, {}, {}, {}, {}
+        sortChain()
         for index, step in ipairs(list) do
             if step.kind == "craft" then
                 for _, reagent in ipairs(step.recipe.reagents or {}) do add(reagent, reagent[2] * step.crafts, index) end
             end
         end
-        for _, id in ipairs(toMake) do
+        -- From the end of the chain back: all that uses an item is counted before the item itself.
+        for i = #chain, 1, -1 do
+            local id = chain[i]
             local maker = makers[id]
-            local n = math.ceil(missing(id) / (maker.made or 1) - 1e-9)
+            local n = need[id] and math.ceil(missing(id) / (maker.made or 1) - 1e-9) or 0
             makeCrafts[id] = n
             if n > 0 then
                 local first = math.huge -- made just before the first step that uses it
                 for index in pairs(at[id]) do first = math.min(first, index) end
+                firstUse[id] = first
                 for _, reagent in ipairs(maker.reagents or {}) do add(reagent, reagent[2] * n, first) end
             end
         end
@@ -343,12 +369,14 @@ local function shopping(input, list, prices)
         end
         return worth[id]
     end
+    local found = true
     for _ = 1, MAX_MAKE do
         count()
         check()
-        local found = false
+        found = false
         for _, id in ipairs(order) do
-            if makers[id] and not making[id] and missing(id) > 0 and worthMaking(id) then
+            -- (Not one made from itself in the end: two items that turn into each other.)
+            if makers[id] and not making[id] and missing(id) > 0 and worthMaking(id) and not takes(id, id) then
                 making[id] = true
                 toMake[#toMake + 1] = id
                 found = true
@@ -356,6 +384,7 @@ local function shopping(input, list, prices)
         end
         if not found then break end
     end
+    if found then count() end -- the last ones found, at the deepest level
     local rows = {}
     for _, id in ipairs(order) do
         local short, owed = missing(id), gap(id)
@@ -375,7 +404,7 @@ local function shopping(input, list, prices)
             check()
         end
     end
-    return rows, makeCrafts, making
+    return rows, makeCrafts, chain, firstUse
 end
 
 -- The route written out and costed: { steps (sub-crafts put in), shopping, spend, back (what merchants
@@ -385,19 +414,15 @@ local function costRoute(input, route, reached, prices)
     local check = input.check or nothing
     local list = steps(input, route, reached)
     check()
-    local rows, makeCrafts, making = shopping(input, list, prices)
-    -- Sub-crafts become steps of their own, just before the first step that uses what they make.
-    local before, placed = {}, {} -- step index -> items made just before it
-    for index, step in ipairs(list) do
-        if step.kind == "craft" then
-            for _, reagent in ipairs(step.recipe.reagents or {}) do
-                local id = reagent[1]
-                if making[id] and not placed[id] and (makeCrafts[id] or 0) > 0 then
-                    placed[id] = true
-                    before[index] = before[index] or {}
-                    table.insert(before[index], id)
-                end
-            end
+    local rows, makeCrafts, chain, firstUse = shopping(input, list, prices)
+    -- Sub-crafts become steps of their own, just before the first step that uses what they make; a
+    -- material made for another sub-craft comes before that one.
+    local before = {} -- step index -> items made just before it
+    for _, id in ipairs(chain) do
+        local index = firstUse[id]
+        if index and makeCrafts[id] > 0 then
+            before[index] = before[index] or {}
+            table.insert(before[index], id)
         end
     end
     local out = {}

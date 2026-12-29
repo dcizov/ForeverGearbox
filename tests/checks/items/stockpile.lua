@@ -42,6 +42,8 @@ sp.db.merchant = true
 do
   local shown, page, tab = MerchantFrame:IsShown(), MerchantFrame.page, MerchantFrame.selectedTab
   local oldNum, oldLink, oldUpdate = GetMerchantNumItems, GetMerchantItemLink, MerchantFrame_UpdateMerchantInfo
+  local oldBuyback = MerchantFrame_UpdateBuybackInfo
+  MerchantFrame_UpdateBuybackInfo = function() end
   local links = { "item:3030", "item:159" }
   GetMerchantNumItems = function() return #links end
   GetMerchantItemLink = function(i) return links[i] end
@@ -62,7 +64,7 @@ do
   MerchantFrame_UpdateMerchantInfo()
   check(marked(2) and not marked(1), "merchant marks: follow the merchant's page")
   MerchantFrame.selectedTab = 2
-  MerchantFrame_UpdateMerchantInfo()
+  MerchantFrame_UpdateBuybackInfo() -- on this tab the game calls only this one
   check(not marked(1) and not marked(2), "merchant marks: none on the buyback tab")
   MerchantFrame.selectedTab = 1
   MerchantFrame_UpdateMerchantInfo()
@@ -75,6 +77,7 @@ do
   MerchantItem1ItemButton, MerchantItem2ItemButton = nil, nil
   MerchantFrame.page, MerchantFrame.selectedTab = page, tab
   GetMerchantNumItems, GetMerchantItemLink, MerchantFrame_UpdateMerchantInfo = oldNum, oldLink, oldUpdate
+  MerchantFrame_UpdateBuybackInfo = oldBuyback
   MerchantFrame:SetShown(shown)
 end
 
@@ -109,7 +112,37 @@ do
   BUYS = {}; BAGS[3030] = 950; sp.db.wholeBundles = true
   Stockpile.BuyNow(); runTimers()
   check(#BUYS == 1 and BUYS[1].n == 200, "stockpile: Round Up to Bundles buys a whole bundle of 200")
+  -- A cap ends on a whole bundle too: gold for a bundle and a half buys one; for half a one, none.
+  local gold, price = MONEY, VENDOR[1].price
+  VENDOR[1].price = 100
+  BUYS = {}; BAGS[3030] = 400; MONEY = 150; Stockpile.BuyNow(); runTimers()
+  check(#BUYS == 1 and BUYS[1].n == 200, "stockpile: Round Up to Bundles with little gold buys whole bundles only")
+  BUYS = {}; BAGS[3030] = 400; MONEY = 50; Stockpile.BuyNow(); runTimers()
+  check(#BUYS == 0 and not Stockpile.IsBuying(), "stockpile: and none when it doesn't pay for one")
+  MONEY = gold
   sp.db.wholeBundles = false; BAGS[3030] = 0
+  -- The merchant closed with a lot on its way: it is still counted and reported.
+  BUYS = {}; Stockpile.BuyNow(); MerchantFrame:Hide(); fire("MERCHANT_CLOSED"); local lines = #log; runTimers()
+  check(#BUYS == 1 and #log == lines + 1 and log[#log]:find("1000", 1, true) and not Stockpile.IsBuying(),
+    "stockpile: closing the merchant mid-purchase still says what was bought")
+  -- Open again before it lands: the old purchase ends, the new visit buys on its own.
+  BUYS = {}; BAGS[3030] = 0; local auto = sp.db.autoBuy; sp.db.autoBuy = true
+  MerchantFrame:Show(); Stockpile.BuyNow(); fire("MERCHANT_CLOSED"); fire("MERCHANT_SHOW"); runTimers()
+  check(#BUYS == 1 and BAGS[3030] == 1000 and not Stockpile.IsBuying(), "stockpile: reopened at once, nothing is bought twice")
+  -- With lots left to buy and the first one slow: the new visit waits for it, then buys on its own limit.
+  local most, purse = VENDOR[1].max, MONEY
+  BUYS = {}; BAGS[3030] = 0; MONEY = 100 * 10000; sp.db.spendLimit = 2
+  VENDOR[1].max, VENDOR[1].price = 200, 10000 -- 1 gold for 200, a lot at a time
+  BuyMerchantItem = function(i, n)
+    local v, wait = VENDOR[i], #BUYS == 0 and 1.5 or 0.1
+    BUYS[#BUYS + 1] = { id = v.id, n = n }
+    C_Timer.After(wait, function() BAGS[v.id] = BAGS[v.id] + n end)
+  end
+  Stockpile.BuyNow(); fire("MERCHANT_CLOSED"); fire("MERCHANT_SHOW"); runTimers()
+  check(BAGS[3030] == 600 and not Stockpile.IsBuying(),
+    "stockpile: reopened during a slow purchase, the new visit buys for its own 2 gold after it (" .. BAGS[3030] .. ")")
+  BuyMerchantItem, VENDOR[1].max, MONEY, sp.db.spendLimit = oldBuy, most, purse, 0
+  sp.db.autoBuy = auto; VENDOR[1].price = price; BAGS[3030] = 0
 end
 
 -- Shopping List: short items go to Auctionator as a list, or are searched one by one at the house.

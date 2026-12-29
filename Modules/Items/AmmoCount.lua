@@ -262,39 +262,48 @@ local function merchantSlot(itemID)
         if GetMerchantItemID(index) == itemID then
             local info = C_MerchantFrame.GetItemInfo(index)
             if info and info.isPurchasable ~= false and not info.hasExtendedCost then
-                return index, math.max(info.stackCount or 1, 1), info.price or 0
+                return index, math.max(info.stackCount or 1, 1), info.price or 0, info.numAvailable
             end
         end
     end
 end
+
+local ARRIVED = 3 -- seconds after buying, when what came is counted
 
 local buyTimer = Kit.Timer(module)
 local function buyAmmo(tries)
     if not (module.db.buy and replaced.Running()) then return end
     local itemID = GetInventoryItemID("player", AMMO_SLOT)
     if not itemID then return end
-    local index, bundle, price = merchantSlot(itemID)
+    local index, bundle, price, available = merchantSlot(itemID)
     if not index then return end
     local amount = wantedAmmo(itemID, bundle)
     if amount <= 0 then return end
     local Stockpile = ns.Stockpile
     if Stockpile.Ready() then
-        local ok, reason = Stockpile.BuyNow({ [itemID] = amount })
+        local ok, reason = Stockpile.BuyNow({ [itemID] = amount }, true) -- exactly: nothing may spill
         if not ok and reason == "STOCKPILE_BUSY" and (tries or 0) < 10 then
             buyTimer:Start(1, function() buyAmmo((tries or 0) + 1) end)
         end
         return
     end
-    -- Stockpile is off: buy here, as much as the money allows, in lots the merchant accepts.
+    -- Stockpile is off: buy here, as much as the stock (-1: endless) and the money allow, in lots the
+    -- merchant accepts.
+    if Kit.IsNumber(available) and available >= 0 then amount = math.min(amount, available * bundle) end
     if price > 0 then amount = math.min(amount, math.floor(GetMoney() * bundle / price)) end
     local lot = math.max(1, GetMerchantItemMaxStack(index) or bundle)
-    local left = amount
+    local left, before = amount, C_Item.GetItemCount(itemID, false) or 0
     while left > 0 do
         local n = math.min(lot, left)
         BuyMerchantItem(index, n)
         left = left - n
     end
-    if amount > 0 then module:Print(L.AMMO_BOUGHT:format(amount)) end
+    if amount <= 0 then return end
+    -- What came, not what was asked for: full bags or an empty merchant send nothing.
+    Kit.After(module, ARRIVED, function()
+        local got = math.min(amount, (C_Item.GetItemCount(itemID, false) or 0) - before)
+        if got > 0 then module:Print(L.AMMO_BOUGHT:format(got)) end
+    end)
 end
 ns.Test.AmmoCount.Buy = buyAmmo
 ns.Test.AmmoCount.Wanted = wantedAmmo
@@ -333,7 +342,7 @@ update = function()
     if low then
         warning.text:SetText(L.AMMO_WARNING:format(count, noun(itemID)))
         warning:Show()
-        local again = module.db.soundWhen == "each" and lastCount ~= nil and count ~= lastCount
+        local again = module.db.soundWhen == "each" and lastCount ~= nil and count < lastCount
         if module.db.sound and (not warned or again) then playWarning() end
         warned, lastCount = true, count
     else

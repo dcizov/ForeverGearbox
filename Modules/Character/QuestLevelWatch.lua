@@ -13,7 +13,8 @@
 -- decided by comparing the watch list between passes, never by single QUEST_WATCH_LIST_CHANGED
 -- events: a tracker that sorts quests untracks and tracks them again to reorder them, all in one
 -- call, so the list is the same set by the time a pass looks. Quests ready to turn in and the quest
--- the map follows are never untracked.
+-- the map follows are never untracked. A quest whose level the client doesn't know yet (at login) is
+-- noted in `unsure` with who tracked it, and decided once its level is there.
 --
 -- Taint: AddQuestWatch and RemoveQuestWatch carry no restriction in Forever's QuestLogDocumentation
 -- (only AllowedWhenUntainted secret arguments: our quest IDs are plain numbers). Still, as quest
@@ -52,6 +53,7 @@ module.options = {
 local Q = C_QuestLog
 local MAX_WATCHES = Constants.QuestWatchConsts.MAX_QUEST_WATCHES
 local DELAY = 0.5 -- seconds: one pass after a burst of quest log events (tracker addons sort after 0.2)
+local NAMES = 10 -- the most quest names the Track Again button's tooltip lists
 local ZONE_WINDOW = 3 -- seconds after a zone change in which new tracked quests aren't the player's
 
 -- Another tracker's watch management (BetterTracker) does the same job; it can be switched on and
@@ -66,9 +68,12 @@ local replaced = ns.Replaces(module, {
 local last -- the watch list after our last pass (questID -> true), nil until the first one
 local sweep = true -- the next pass looks at every tracked quest, not only new ones
 local accepted = {} -- questID -> true: accepted since the last pass (the game tracks those itself)
+local unsure = {} -- questID -> "hand" or "game" (who tracked it): level not known at the last pass
 local levelUp -- PLAYER_LEVEL_UP's level, until UnitLevel catches up with it
 local waiting = false -- a pass is due after combat or once the map closes
 local zoneAt -- GetTime() of the last zone change
+local addedAt = {} -- questID -> GetTime() it was put on the list, since the last pass
+local byZone = {} -- questID -> true: put there by a zone change (a tracker addon), not by hand
 
 local function playerLevel()
     local level = UnitLevel("player")
@@ -139,13 +144,16 @@ local function pass()
 
     -- Who put each tracked quest there. New on the list and not just accepted: by hand.
     local candidates = {}
-    local byZone = zoneAt ~= nil and GetTime() - zoneAt <= ZONE_WINDOW
+    local zoneNow = zoneAt ~= nil and GetTime() - zoneAt <= ZONE_WINDOW
     for _, questID in ipairs(list) do
         local isNew = last ~= nil and not last[questID]
-        if isNew and not accepted[questID] and not byZone then
+        local byHand = isNew and not accepted[questID] and not zoneNow and not byZone[questID]
+        if byHand or (unsure[questID] == "hand" and not isNew) then
             paused[questID] = nil
-            if outOfRange(questID, level) then kept[questID] = true end
-        elseif not kept[questID] and (sweep or isNew or accepted[questID]) then
+            local out = outOfRange(questID, level)
+            if out then kept[questID] = true end
+            unsure[questID] = out == nil and "hand" or nil
+        elseif not kept[questID] and (sweep or isNew or accepted[questID] or unsure[questID]) then
             candidates[#candidates + 1] = questID
         end
     end
@@ -154,8 +162,10 @@ local function pass()
     local untracked, tracked = 0, 0
     for _, questID in ipairs(candidates) do
         local out = outOfRange(questID, level)
-        if out ~= nil then -- nil: level not known yet, looked at again at the next quest log update
-            accepted[questID] = nil
+        if out == nil then
+            unsure[questID] = "game"
+        else
+            unsure[questID], accepted[questID] = nil, nil
             if out and questID ~= super and not readyToTurnIn(questID) and Q.RemoveQuestWatch(questID) then
                 paused[questID] = true
                 untracked = untracked + 1
@@ -165,6 +175,9 @@ local function pass()
     -- Accepted but not tracked by the game (its auto-track is off): a later track is the player's.
     for questID in pairs(accepted) do
         if not watched[questID] then accepted[questID] = nil end
+    end
+    for questID in pairs(unsure) do
+        if not watched[questID] then unsure[questID] = nil end
     end
 
     -- Paused quests back in range go back on the list, lowest quest ID first, while there's room.
@@ -183,6 +196,8 @@ local function pass()
     end
 
     sweep = false
+    wipe(addedAt)
+    wipe(byZone)
     local _, now = watchList()
     last = now
     if untracked == 0 and tracked == 0 then return end
@@ -223,29 +238,66 @@ local function restoreAll(keep)
     end)
 end
 
+-- The button's tooltip: what it does, then how many quests are untracked now, and which.
+local function restoreTooltip()
+    local count, names = 0, {}
+    for questID in pairs(module.db.paused) do
+        if Q.IsOnQuest(questID) then
+            count = count + 1
+            names[#names + 1] = Q.GetTitleForQuestID(questID) -- nil while the client doesn't know it
+        end
+    end
+    if count == 0 then return L.QUESTLEVEL_RESTORE_DESC .. "\n\n" .. L.QUESTLEVEL_RESTORE_NONE end
+    table.sort(names)
+    local lines = { L.QUESTLEVEL_RESTORE_COUNT:format(count) }
+    for i = 1, math.min(#names, NAMES) do lines[#lines + 1] = names[i] end
+    local more = count - (#lines - 1)
+    if more > 0 and more < count then lines[#lines + 1] = L.QUESTLEVEL_RESTORE_MORE:format(more) end
+    return L.QUESTLEVEL_RESTORE_DESC .. "\n\n" .. table.concat(lines, "\n")
+end
+
 module.actions = {
-    { name = L.QUESTLEVEL_RESTORE, button = L.QUESTLEVEL_RESTORE_BUTTON, description = L.QUESTLEVEL_RESTORE_DESC,
+    { name = L.QUESTLEVEL_RESTORE, button = L.QUESTLEVEL_RESTORE_BUTTON, description = restoreTooltip,
       fn = function() restoreAll(true) end },
 }
 
 module.OnEnable = function(self)
     if not replaced.Enable() then return end
     last, sweep, waiting, levelUp, zoneAt = nil, true, false, nil, nil
-    accepted = {}
+    accepted, unsure = {}, {}
+    wipe(addedAt)
+    wipe(byZone)
     self:On("QUEST_ACCEPTED", function(_, questID)
         if type(questID) == "number" then accepted[questID] = true end
         queue()
     end)
-    self:On("QUEST_WATCH_LIST_CHANGED", queue)
+    -- Whose doing it was is noted now: in a fight or with the map open the pass comes much later.
+    self:On("QUEST_WATCH_LIST_CHANGED", function(_, questID, added)
+        if added and questID then
+            addedAt[questID] = GetTime()
+            byZone[questID] = zoneAt ~= nil and GetTime() - zoneAt <= ZONE_WINDOW or nil
+        end
+        queue()
+    end)
     self:On("QUEST_LOG_UPDATE", queue)
     self:On("QUEST_REMOVED", queue)
-    local function onZone()
+    self:On("QUEST_DATA_LOAD_RESULT", function()
+        if next(unsure) then queue() end
+    end)
+    local function zoneChanged()
         zoneAt = GetTime()
+        -- A tracker addon may have heard of the change before us.
+        for questID, at in pairs(addedAt) do
+            if zoneAt - at < 0.1 then byZone[questID] = true end
+        end
+    end
+    local function onZone()
+        zoneChanged()
         queue()
     end
     self:On("ZONE_CHANGED_NEW_AREA", onZone)
     self:On("PLAYER_ENTERING_WORLD", function()
-        zoneAt = GetTime()
+        zoneChanged()
         requestSweep()
     end)
     self:On("PLAYER_LEVEL_UP", function(_, level)

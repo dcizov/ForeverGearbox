@@ -119,6 +119,45 @@ BAGS[2589] = nil; FREE[2] = { 1, 1 }; LOOTSLOTS = { true, true }; LOOTED = {}
 fire("LOOT_READY", true); check(#LOOTED == 1, "instant loot: a free quiver slot is no room for cloth"); fire("LOOT_CLOSED")
 FREE[2] = { 1, 0 }; LOOTSLOTS = { true, true }; LOOTED = {}
 fire("LOOT_READY", true); paced(); check(#LOOTED == 2, "instant loot: a free bag slot is room"); fire("LOOT_CLOSED")
+-- Several part-filled stacks: their room counts together.
+do
+  local slots, info, have = C_Container.GetContainerNumSlots, C_Container.GetContainerItemInfo, BAGS[2589]
+  FREE = {}; BAGS[2589] = 40
+  C_Container.GetContainerNumSlots = function(b) return b == 0 and 4 or 0 end
+  C_Container.GetContainerItemInfo = function() return { itemID = 2589, stackCount = 10 } end
+  LOOTSLOTS = { true, true }; LOOTED = {}
+  fire("LOOT_READY", true); paced(); fire("LOOT_CLOSED")
+  check(#LOOTED == 2, "instant loot: four half stacks have room")
+  C_Container.GetContainerItemInfo = function() return { itemID = 2589, stackCount = 20 } end
+  LOOTSLOTS = { true, true }; LOOTED = {}
+  fire("LOOT_READY", true); paced(); fire("LOOT_CLOSED")
+  check(#LOOTED == 1, "instant loot: full ones don't")
+  C_Container.GetContainerNumSlots, C_Container.GetContainerItemInfo, BAGS[2589] = slots, info, have
+  FREE = { [2] = { 1, 0 } }
+end
+-- A bind question before LOOT_OPENED: the window stays; a unique item you have doesn't stop the rest.
+do
+  local group, method, stacks = IsInGroup, LOOTMETHOD, SLOTINFO
+  SLOTINFO = {}; LOOTSLOTS = { true }; LOOTED = {}; LOCKED = { [1] = true }
+  fire("LOOT_READY", true); fire("LOOT_BIND_CONFIRM", 1); fire("LOOT_OPENED", true)
+  check(LootFrame._alpha == 1, "instant loot: the window stays while a bind question waits")
+  fire("LOOT_CLOSED"); LOCKED = nil
+  LOOTSLOTS = { true }; LOOTED = {}; fire("LOOT_READY", true)
+  check(LootFrame._alpha == 0, "instant loot: and hides again for the next loot"); fire("LOOT_CLOSED")
+  ERR_ITEM_MAX_COUNT = ERR_ITEM_MAX_COUNT or "You can't carry any more of those items."
+  SLOTINFO = { { 2, 0, 0 }, { 2, 0, 0 }, { 2, 0, 0 } }; LOOTSLOTS = { true, true, true }; LOOTED = {}; SOUNDS = {}
+  fire("LOOT_READY", true); fire("UI_ERROR_MESSAGE", 3, ERR_ITEM_MAX_COUNT); paced()
+  check(#LOOTED == 3 and #SOUNDS == 0 and LootFrame._alpha == 1, "instant loot: a unique item you have doesn't stop the rest")
+  fire("LOOT_CLOSED")
+  -- In a group, a lockbox of yours is nobody's roll.
+  IsInGroup = function() return true end; LOOTMETHOD = Enum.LootMethod.Group
+  SLOTINFO = { { 1, 1, 3, cloth } }; FREE = { [2] = { 1, 0 } }
+  LOOTSLOTS = { true }; LOOTED = {}; fire("LOOT_READY", true); fire("LOOT_OPENED", true, false); paced(); fire("LOOT_CLOSED")
+  check(#LOOTED == 0, "instant loot: a corpse's good item is left for the roll")
+  LOOTSLOTS = { true }; LOOTED = {}; fire("LOOT_READY", true); fire("LOOT_OPENED", true, true); paced(); fire("LOOT_CLOSED")
+  check(#LOOTED == 1, "instant loot: out of your own lockbox it is taken")
+  IsInGroup, LOOTMETHOD, SLOTINFO = group, method, stacks
+end
 -- The reagent bag (bag 5) takes materials only (GetItemInfo's 17th answer).
 do
   local info, material = C_Item.GetItemInfo, true

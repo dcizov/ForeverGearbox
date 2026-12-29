@@ -91,6 +91,8 @@ Module names (saved-data keys) and their files:
   it; `advanced = true` lists it (and the options under it) only while the module's own Show Advanced Options is on;
   `editMode = true` also lists it in the module's Edit Mode dialog (a click on its box; Core/Mover.lua)
   for options about the frame's look and layout.
+- Actions (buttons): `{ name, button, description, fn }`; `description` may be a function returning the
+  tooltip's text, asked each time it shows (Track Quests by Level's count).
 - Color rows: `colorRows = { { key, name, default, get, set }, ... }` with colors as "RRGGBB";
   each becomes Blizzard's color swatch row under Enable (Threat Plates has the example).
   Mark as advanced what most players never change: exact sizes, sides, per-alert tuning. A module's

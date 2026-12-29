@@ -215,6 +215,8 @@ local function addColor(category, module, row, parents)
         setting = Settings.RegisterProxySetting(category, var, Settings.VarType.String, row.name, "FF" .. row.default,
             waiting(module, var, function() return "FF" .. row.get() end,
                 function(value) Model.SetColor(module, row, tostring(value):sub(-6):upper()) end))
+        -- Defaults sets settings in this order: colors after the options that change them (a color set).
+        if setting.SetCommitOrder then setting:SetCommitOrder(1) end
         Pages.settings[var] = setting
         keep(module, setting)
         Pages.colors[module] = Pages.colors[module] or {}

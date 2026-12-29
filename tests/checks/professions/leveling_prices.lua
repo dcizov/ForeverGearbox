@@ -28,6 +28,11 @@ check(SkillUp.AuctionPrice(1) == nil, "leveling prices: an auction price older t
 su.db.maxAge = 0
 check(SkillUp.AuctionPrice(1) ~= nil, "leveling prices: Max Age 0 keeps every price")
 su.db.maxAge = 7; SEEN[1] = time()
+su.db.listings[8] = { { 30, 4 }, { 40, 1 }, seenAt = time() }
+check(SkillUp.AuctionPrice(8) == 30 and select(2, SkillUp.Price(8)) == "auction", "leveling prices: without a scan's price, the cheapest listing a search found")
+su.db.listings[8].seenAt = time() - 8 * DAY
+check(SkillUp.AuctionPrice(8) == nil, "leveling prices: unless that search is too old")
+su.db.listings[8] = nil
 
 -- A merchant's price: one seen at MERCHANT_SHOW wins over Auctionator's.
 VENDOR[1] = 90; su.db.vendor[1] = 80
@@ -99,6 +104,10 @@ results = {}
 for i = 1, 50 do results[i] = { unitPrice = 100 - i, quantity = 1, numOwnerItems = 0 } end
 SkillUp.OnCommodityResults(nil, 4)
 check(#su.db.listings[4] == 40 and su.db.listings[4][1][1] == 60, "leveling prices: at most 40 listings, the cheapest of the first 40")
+check(select(4, SkillUp.ListingCost(4, 100)) == nil, "leveling prices: more were listed than kept: not said to be 40")
+results = { results[1], results[2] }
+SkillUp.OnCommodityResults(nil, 4)
+check(select(4, SkillUp.ListingCost(4, 100)) == 2, "leveling prices: all kept: their number is said")
 results = {}
 SkillUp.OnCommodityResults(nil, 5)
 check(su.db.listings[5] == nil, "leveling prices: an empty answer still loading is not stored")

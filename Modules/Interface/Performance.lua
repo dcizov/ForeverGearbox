@@ -213,6 +213,7 @@ end
 -- Edit Mode change callback: show and un-fade while Edit Mode is open.
 local function onEditMode(active)
     editing = active and true or false
+    if not module.enabled then return end -- turned off with Edit Mode open: this comes after OnDisable
     update()
     fade()
 end

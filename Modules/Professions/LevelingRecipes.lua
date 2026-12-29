@@ -55,6 +55,11 @@ function SkillUp.Skill(line)
     if game and Kit.IsNumber(game.skillLevel) and game.skillLevel > 0 then
         return game.skillLevel, Kit.IsNumber(game.maxSkillLevel) and game.maxSkillLevel or nil
     end
+    -- That one can answer 0 until the profession's window was opened: the professions book then uses these.
+    for _, index in pairs({ GetProfessions() }) do
+        local _, _, rank, most, _, _, skillLine = GetProfessionInfo(index)
+        if skillLine == line and Kit.IsNumber(rank) and rank > 0 then return rank, Kit.IsNumber(most) and most or nil end
+    end
 end
 
 -- What racial and gear bonuses add to a profession's skill (a gnome's +15 Engineering): recipes turn
@@ -277,7 +282,7 @@ local function learnFor(id, name)
     end
     if module.db.plans then
         local plan = Kit.IsText(name) and module.db.recipePlans[name]
-        if plan then return { cost = plan[1] or 0, skill = plan[2] or 0, kind = "merchant", item = plan[3] } end
+        if plan and not SkillUp.OutOfReach(plan[3]) then return { cost = plan[1] or 0, skill = plan[2] or 0, kind = "merchant", item = plan[3] } end
         local best
         for i = 5, #(src or {}) do
             local item = src[i]
@@ -356,7 +361,8 @@ SkillUp.KeepPerProfession = keepFor
 -- The count SkillUp.Forget and the left-out recipes raise: a route made at another is stale.
 function SkillUp.Generation() return generation end
 -- The ListKey of the recipes last read, or nil.
-function SkillUp.ReadKey() return recipeCache and recipeCache.key end
+local readKey
+function SkillUp.ReadKey() return readKey end
 
 function SkillUp.Forget() recipeCache = nil; wipe(reads); generation = generation + 1 end
 
@@ -378,15 +384,22 @@ function SkillUp.Recipes(yield)
     if not (recipeCache and key and recipeCache.key == key) then
         recipeCache = key and reads[key] or nil
     end
-    if not (recipeCache and key and recipeCache.key == key) then
+    local read = recipeCache
+    if not read then
+        local gen = generation
         local list, makers, line = readRecipes(yield)
-        recipeCache = list and { key = key, list = list, makers = makers, line = line } or nil
-        if recipeCache and key then keepFor(reads, key, recipeCache) end
+        read = list and { key = key, list = list, makers = makers, line = line } or nil
+        -- Something it holds changed while it was being read (over several frames): good for this plan,
+        -- which is made again, but not kept.
+        if gen == generation then
+            recipeCache = read
+            if read and key then keepFor(reads, key, read) end
+        end
     end
-    if not recipeCache then return nil end
-    local line = recipeCache.line
-    local skill, most = SkillUp.Skill(line)
-    return recipeCache.list, recipeCache.makers, line, skill, most
+    readKey = read and read.key or nil
+    if not read then return nil end
+    local skill, most = SkillUp.Skill(read.line)
+    return read.list, read.makers, read.line, skill, most
 end
 
 function readRecipes(yield)

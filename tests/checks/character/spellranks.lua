@@ -8,7 +8,8 @@ local RANKNAMES = { [133] = "Fireball", [143] = "Fireball", [145] = "Fireball", 
 local RANKS = { [133] = "Rank 1", [143] = "Rank 2", [145] = "Rank 3", [3140] = "Rank 4", [168] = "Rank 1" }
 for id, name in pairs(RANKNAMES) do SPELLNAMES[id] = name end
 C_Spell.GetSpellSubtext = function(id) return RANKS[id] end
-ACTIONS = { [1] = { "spell", 133 }, [5] = { "spell", 133 }, [7] = { "spell", 168 }, [9] = { "macro", 3 } }
+ACTIONS = { [1] = { "spell", 133 }, [5] = { "spell", 133 }, [7] = { "spell", 168 }, [9] = { "macro", 3 },
+  [145] = { "spell", 133 }, [180] = { "spell", 133 } }
 function GetActionInfo(slot) local a = ACTIONS[slot]; if a then return a[1], a[2] end end
 local cursor, busy, placed = nil, false, 0
 C_Spell.PickupSpell = function(id) cursor = id end
@@ -24,10 +25,10 @@ disable(sr); enable(sr)
 check(placed == 0 and slot(1) == 133, "ranks: nothing changes when turned on (the bars as they are)")
 
 learn(143); fire("LEARNED_SPELL_IN_SKILL_LINE", 143, 1, false); runUntil(now + 1)
-check(slot(1) == 143 and slot(5) == 143 and placed == 2, "ranks: a new rank replaces the lower one on every button")
+check(slot(1) == 143 and slot(5) == 143 and slot(145) == 143 and slot(180) == 143 and placed == 4, "ranks: a new rank replaces the lower one on every button")
 check(slot(7) == 168 and ACTIONS[9][1] == "macro", "ranks: other spells and macros stay")
 local said = log[#log] or ""
-check(said:find("Fireball", 1, true) and said:find("2 buttons", 1, true), "ranks: says what changed: " .. said)
+check(said:find("Fireball", 1, true) and said:find("4 buttons", 1, true), "ranks: says what changed: " .. said)
 
 ACTIONS[5] = { "spell", 133 } -- the player puts rank 1 back on purpose
 ns.Test.SpellRanks.Update()

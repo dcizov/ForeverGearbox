@@ -46,3 +46,44 @@ COMBAT = true
 check(not M.Nudge(info, "LEFT") and info.module.db.x == 121, "mover: nothing moves in combat")
 COMBAT = false
 UIParent._center = oldCenter
+
+-- Blizzard's boxes put away while Edit Mode stays open: ours go too, and come back. The right-click
+-- menu's scale shows on the open dialog.
+do
+  local onScreen, menu, applied = nil, MenuUtil.CreateContextMenu, 0
+  local mod = GB.modules.ExtrasLootLog
+  EditModeManagerFrame = EDIT_MANAGER
+  local before = #FRAMES
+  local plain = CreateFrame("Frame", nil, UIParent)
+  assert(EM.Register(mod, plain, "Test", function() applied = applied + 1 end, function(on) onScreen = on end))
+  check(onScreen == true, "mover: a box for a frame registered while Edit Mode is open")
+  M.Select(plain)
+  local d = M.Dialog()
+  local picks = {}
+  MenuUtil.CreateContextMenu = function(_, build)
+    local root = { CreateTitle = function() end, CreateDivider = function() end,
+      CreateRadio = function(_, text, _, fn) picks[text] = fn end, CreateButton = function(_, text, fn) picks[text] = fn end }
+    build(nil, root)
+  end
+  local scale, updates = mod.db.scale, 0
+  for _, f in ipairs(FRAMES) do
+    local update = f._parent == d and f._shown and rawget(f, "update")
+    if update then f.update = function(...) updates = updates + 1; return update(...) end end
+  end
+  for i = before + 1, #FRAMES do
+    local up = FRAMES[i]._scripts and FRAMES[i]._scripts.OnMouseUp
+    if up then up(FRAMES[i], "RightButton") end
+  end
+  if picks["150%"] then picks["150%"]() end
+  check(mod.db.scale == 150 and applied == 1 and updates > 0, "mover: a scale from the menu shows on the open dialog (" .. updates .. ")")
+  mod.db.scale = scale
+  EditModeManagerFrame:HideSystemSelections()
+  check(onScreen == false and not d._shown, "mover: Blizzard's boxes put away, ours too")
+  EditModeManagerFrame:HideSystemSelections()
+  EditModeManagerFrame:ShowSystemSelections()
+  check(onScreen == true, "mover: and back with them")
+  EventRegistry:TriggerEvent("EditMode.Exit")
+  check(onScreen == false, "mover: gone when Edit Mode closes")
+  EM.Unregister(plain)
+  MenuUtil.CreateContextMenu, EditModeManagerFrame = menu, nil
+end

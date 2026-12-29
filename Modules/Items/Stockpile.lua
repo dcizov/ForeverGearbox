@@ -267,7 +267,7 @@ local REAGENTS = {
 
 local function knowsAny(use)
     for i = 2, #use do
-        if C_SpellBook.IsSpellKnown(use[i]) or IsPlayerSpell(use[i]) then return true end
+        if C_SpellBook.IsSpellKnown(use[i]) then return true end
     end
     return false
 end
@@ -352,6 +352,7 @@ local WAIT = 3    -- seconds to wait for a lot to appear in the bags before givi
 local POLL = 0.1  -- bag-count polling interval while waiting
 local GAP = 0.15  -- pause between lots
 
+local visit = 0 -- counts vendor visits: a purchase loop belongs to the one it started in
 local visitSpent = 0 -- copper spent at this vendor visit; spendLimit is per visit, reset on MERCHANT_SHOW
 local buyTimer = Kit.Timer(module)   -- purchase loop timer; Kit timers stop when the module disables
 local showTimer = Kit.Timer(module)  -- delay after MERCHANT_SHOW so the vendor's item list is populated
@@ -403,12 +404,13 @@ end
 -- vendor is open; an empty job list when nothing is short or sold here.
 -- `wanted` (itemID -> count to buy) defaults to the list's shortfalls; Ammo Count passes its own.
 -- Exactly the shortfall is planned; wholeBundles rounds it up to whole bundles (may overshoot the
--- target). Extended-cost items are never bought. Each item is planned from
+-- target), unless `exact` (Ammo Count filling a quiver). Extended-cost items are never bought. Each item is planned from
 -- the first vendor slot that sells it.
-function Stockpile.Plan(wanted)
+function Stockpile.Plan(wanted, exact)
     if not Stockpile.Ready() then return nil, "MODULE_OFF" end
     if not Stockpile.MerchantOpen() then return nil, "STOCKPILE_OPEN_VENDOR_FIRST" end
     local jobs, total = {}, 0
+    local whole = module.db.wholeBundles and not exact
     -- A copy: items are crossed off as a vendor slot is found for them.
     local left = {}
     for itemID, need in pairs(wanted or listWanted()) do
@@ -424,11 +426,11 @@ function Stockpile.Plan(wanted)
             price, bundle, available, extended = merchantInfo(index)
         end
         if price and not extended then
-            local amount = module.db.wholeBundles and math.ceil(need / bundle) * bundle or need
+            local amount = whole and math.ceil(need / bundle) * bundle or need
             if available >= 0 then amount = math.min(amount, available * bundle) end
             if amount > 0 then
                 jobs[#jobs + 1] = { itemID = itemID, index = index, bundle = bundle, price = price,
-                    amount = amount, lot = lotSize(index, bundle) }
+                    amount = amount, lot = lotSize(index, bundle), whole = whole }
                 total = total + costOf(amount, price, bundle)
                 wanted[itemID] = nil
             end
@@ -500,16 +502,18 @@ end
 -- `wanted` is nil) and prints a summary when done. Returns whether it started, plus a reason key
 -- when it didn't. The spend limit counts every purchase of the visit, the list and Ammo Count alike. The loop is a chain of timers:
 -- step() sends one lot, arrived() polls the bag count until it rises or WAIT passes. Closing the
--- vendor ends the loop at the next tick.
-function Stockpile.BuyNow(wanted)
+-- vendor ends the loop once the lot already paid for is in the bags (or WAIT passes).
+function Stockpile.BuyNow(wanted, exact)
     if buying then return false, "STOCKPILE_BUSY" end
-    local jobs, reason = Stockpile.Plan(wanted)
+    local jobs, reason = Stockpile.Plan(wanted, exact)
     if not jobs then return false, reason end
     if #jobs == 0 then return false, "STOCKPILE_NOTHING_MISSING" end
 
     local limit = module.db.spendLimit * 10000
     local spent, bought, skipped = 0, {}, {}
     local limitNoted = false
+    local thisVisit = visit
+    local function left() return visit ~= thisVisit or not Stockpile.MerchantOpen() end
     local j, job, waitStart, before = 1, nil, nil, nil
     buying = true
     stateChanged()
@@ -555,21 +559,22 @@ function Stockpile.BuyNow(wanted)
         job.done = (job.done or 0) + count
         local cost = math.min(job.pendingCost, costOf(count, job.price, job.bundle))
         spent = spent + cost
-        visitSpent = visitSpent + cost
+        if visit == thisVisit then visitSpent = visitSpent + cost end
     end
 
     -- Poll after a purchase. Waits until the whole lot is in the bags (a big lot can land in pieces
     -- over several polls), then moves on. After WAIT, whatever arrived is charged and the item ends
     -- there: bags full or the vendor refused, and buying again could double what is still on its way.
     arrived = function()
-        if not Stockpile.MerchantOpen() then return finish() end
         local got = Stockpile.Count(job.itemID) - before
         if got >= job.pending then
             charge(job.pending)
+            if left() then return finish() end
             if job.amount <= 0 then nextJob() end
             buyTimer:Start(GAP, guarded(step))
         elseif GetTime() - waitStart > WAIT then
             charge(got)
+            if left() then return finish() end
             nextJob(L.STOCKPILE_BAGS_FULL:format(Kit.ItemText(job.itemID)))
             buyTimer:Start(GAP, guarded(step))
         else
@@ -578,7 +583,7 @@ function Stockpile.BuyNow(wanted)
     end
 
     step = function()
-        if not Stockpile.MerchantOpen() then return finish() end
+        if left() then return finish() end
         job = job or jobs[j]
         if not job then return finish() end
         -- Vendor slots can shift (limited stock sold out, list refresh); skip a job whose slot no
@@ -593,7 +598,11 @@ function Stockpile.BuyNow(wanted)
         if job.price > 0 then
             local each = job.price / job.bundle
             local byGold = math.floor(GetMoney() / each)
-            local byLimit = limit > 0 and math.floor((limit - visitSpent) / each) or count
+            local byLimit = limit > 0 and math.floor((limit - visitSpent) / each) or math.huge
+            if job.whole then -- a cap ends on a whole bundle too
+                if byGold < job.amount then byGold = math.floor(byGold / job.bundle) * job.bundle end
+                if byLimit < job.amount then byLimit = math.floor(byLimit / job.bundle) * job.bundle end
+            end
             if byLimit < 1 then
                 -- Skip rather than stop: a cheaper item later may still fit. Note it only once.
                 nextJob(not limitNoted and L.STOCKPILE_LIMIT_REACHED:format(Kit.ItemText(job.itemID),
@@ -647,16 +656,23 @@ end
 
 -- Lifecycle --------------------------------------------------------------------------------------
 
+-- Says nothing when there is nothing to buy: an idle vendor visit shouldn't print anything. While a
+-- purchase of the visit before (or Ammo Count's) is still arriving, it waits for that.
+local function autoBuy()
+    if not module.db.autoBuy then return end
+    local _, reason = Stockpile.BuyNow()
+    if reason == "STOCKPILE_BUSY" then showTimer:Start(1, autoBuy) end
+end
+
 module.OnEnable = function(self)
     ns.ImportOnce("Stockpile", importOldLists)
     prepareList()
     self:On("MERCHANT_SHOW", function()
-        visitSpent = 0
+        visit, visitSpent = visit + 1, 0
         notify(CHANGE.MERCHANT_SHOW)
         -- 0.4 s gives the vendor list time to populate before planning.
         showTimer:Start(0.4, function()
-            -- Auto-buy ignores the failure reason: an idle vendor visit shouldn't print anything.
-            if module.db.autoBuy then Stockpile.BuyNow() end
+            autoBuy()
             stateChanged()
         end)
     end)

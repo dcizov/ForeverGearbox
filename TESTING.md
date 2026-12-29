@@ -183,12 +183,17 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   experience bonus): it shows too; from Nutritious food: nothing. With the Cozy Sleeping Bag and no
   Well-Rested: its icon; a click unrolls it, the tooltip says to rest inside a minute; once
   Well-Rested, gone; again near its end; not while the bag cools down or in a dungeon.
+- [ ] **C15j Track Quests by Level.** Log in with a quest far above your level tracked: it leaves the tracker within a
+  moment. Character page, mouse on Track Again: "Untracked now: N" and the quests' names; click it, look again: none.
+- [ ] **C15k Hunter aspects, weapon enchants.** Viper or Falcon up: no aspect icon. A temporary weapon enchant on, then
+  run out: its icon goes and comes back.
 - [ ] **C16 Drawer Macros.** A `#drawer` macro opens its flyout at the cursor: one line of
   action-bar-sized buttons in the same frame as your action bars, dividers between the buttons,
   framed on every side (nothing cut off at either end).
 - [ ] **C16b Ready-made drawers.** Drawer Macros settings: Pick Up at Ready-Made: Aspects (your class's
   drawers) puts a new character macro on the cursor. Drop it on an action bar, use it: only spells you
   know. Pick Up again: no second macro. Rogue: a poison from the drawer, then a click on the weapon.
+  Mouse on a spell with several ranks: the tooltip is your highest rank's; too little mana for it: dimmed.
 - [ ] **C17 Trinkets.** Turn it on (Character page). A bar with your two trinkets: a click uses
   one (also in combat), the cooldown sweeps. Right-click a slot: a menu of your bag trinkets and the
   other slot's, as one upward column of action-bar-sized buttons in the action bars' frame (framed on
@@ -237,6 +242,9 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   Copy From in the list offers them too while some are missing.
 - [ ] **D5b Ammo Count with Stockpile.** At an ammo vendor with buying on, the quiver fills through
   Stockpile (its spend limit and chat summary); with Stockpile off it still fills, on its own.
+- [ ] **D5c Refill.** Ammo Count at a vendor: the chat line's number is what came into the bags. Close the merchant while
+  it still buys: what was bought is still reported. The Stockpile list stays where you scrolled it.
+- [ ] **D5d Buyback.** With the merchant's marks showing, open the Buyback tab: no marks there; back: they are there.
 - [ ] **D6 Mailbox.** A Take Gold button (like Open All) at the right above the letters takes
   only gold; the waiting gold shows left of it.
 - [ ] **D7 Profession Leveling panel.** The panel's list starts level with the craft window's
@@ -260,6 +268,12 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   on top of the panel, also at 300; use it: gone after about a second, and the recipe's page counts down.
 - [ ] **D7e Small stock.** Visit a merchant with a small stock of a material, then hover that material in the panel:
   "Small stock at your last visit", the merchant, how many are left and the price.
+- [ ] **D7f Two-stage materials.** A route whose material is made from another made one (bolts for a lining): both
+  "make" steps are listed, the first stage first, and the shopping list covers both.
+- [ ] **D7g Trip.** Follow the trip to the auction house, buy, then empty the mailbox: the pin moves on when the mailbox
+  closes. A class trainer's window doesn't move it past the profession trainer.
+- [ ] **D7h Right after login.** Before opening any profession, open a merchant that sells what a route needs: Stockpile
+  still wants it. Profession Cooldowns says each "ready" once.
 - [ ] **D7c Leveling merchants.** Open a merchant with a small stock of a material (a number on its icon): the
   route doesn't send you there for it. On a character of the other side: no stop at the first one's merchants.
 
@@ -288,6 +302,8 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   them), ours dim or hide the same within a moment; they still pick and drag.
 - [ ] **F5 Buff Reminder size.** Its Edit Mode box keeps one size (three buttons) whatever shows;
   the buttons are all one size. Over an action bar with Icon Padding 3 it is as wide as three of its buttons.
+- [ ] **F6 Scale and hidden boxes.** With one of ours picked, right-click it and choose 150 %: the dialog's Scale follows.
+  Click an action bar and start Quick Keybind Mode from its dialog: Blizzard's boxes and ours go, and come back together.
 - [ ] **F3 Both places.** Changing Lines in Loot Feed's Edit Mode dialog shows the new value on its
   settings page, and the other way round.
 

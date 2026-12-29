@@ -22,7 +22,7 @@ local ROW_HIGHLIGHT = "Interface\\FriendsFrame\\UI-FriendsFrame-HighlightBar-Blu
 local GREY = ns.Kit.Colors.gray
 local ICON = "Interface\\Icons\\INV_Misc_Bag_10_Green"
 
-local window, list, provider, summary
+local window, list, summary
 local view = "latest" -- "latest" or "items"
 
 local function qualityColor(quality)
@@ -54,8 +54,8 @@ end
 local function refresh()
     if not (window and window:IsShown()) then return end
     summary:SetText(summaryText())
-    provider:Flush()
-    provider:InsertTable(rows())
+    -- A new provider, not Flush: an empty list for a moment would scroll back to the top.
+    list:SetDataProvider(CreateDataProvider(rows()), ScrollBoxConstants.RetainScrollPosition)
     window.empty:SetShown(#History.records == 0)
 end
 
@@ -192,8 +192,7 @@ local function build()
     lines:SetElementExtent(ROW_HEIGHT)
     lines:SetElementInitializer("Button", initRow)
     ScrollUtil.InitScrollBoxListWithScrollBar(list, bar, lines)
-    provider = CreateDataProvider()
-    list:SetDataProvider(provider)
+    list:SetDataProvider(CreateDataProvider())
 
     window.empty = inset:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     window.empty:SetPoint("CENTER")

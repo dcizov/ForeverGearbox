@@ -111,6 +111,8 @@ do -- every kind of weapon, by its number in Enum.ItemWeaponSubclass: what goes 
 end
 WEAPONBUFF[16] = 30 * 60 * 1000; brRefresh(); rows = brRows()
 check(#rows == 1 and rows[1].row.key == "aspect", "buff reminder: a weapon with half an hour left is fine")
+WEAPONBUFF[16] = true; brRefresh(); rows = brRows()
+check(#rows == 1 and rows[1].row.key == "aspect", "buff reminder: a weapon enchant without an end is fine")
 WEAPONBUFF[16] = 2 * 60 * 1000; brRefresh(); rows = brRows()
 check(#rows == 2 and rows[1].row.label == "Main Hand" and rows[1].face.left._text == "2m"
   and rows[1].row.title == "Main Hand: 2 min left", "buff reminder: the minutes left in the corner of a weapon running out")
@@ -210,6 +212,18 @@ do
   INSTANCE = { true, "party", 0 }; brRefresh(); row = only()
   check(row and row.key == "aspectDungeon" and brRows()[1]._attr.spell == "Aspect of the Hawk", "aspect: Pack in a dungeon offers Hawk")
   INSTANCE = { false, "none", 0 }; brRefresh(); _, n = only(); check(n == 0, "aspect: Pack in the open world with nothing targeted, no row")
+
+  fire("READY_CHECK", "x", 30); brRefresh(); row = only()
+  check(not row or row.key ~= "aspectDungeon", "aspect: a ready check outside is no dungeon"); now = now + 60
+
+  -- Another Hunter's aspect isn't yours; Viper and Falcon are aspects too.
+  SPELLNAMES[20043], SPELLNAMES[415423], SPELLNAMES[469145] = "Aspect of the Wild", "Aspect of the Viper", "Aspect of the Falcon"
+  AURAS = { { name = "Aspect of the Wild", sourceUnit = "party1" } }; brRefresh(); row = only()
+  check(row and row.key == "aspect" and brRows()[1]._attr.unit == "player", "aspect: another Hunter's Wild leaves you without one")
+  for _, name in ipairs({ "Aspect of the Viper", "Aspect of the Falcon" }) do
+    AURAS = { { name = name, sourceUnit = "player" } }; brRefresh(); _, n = only()
+    check(n == 0, "aspect: " .. name .. " counts as one")
+  end
 
   AURAS = { { name = "Aspect of the Hawk", sourceUnit = "player" } }; brRefresh()
   _, n = only(); check(n == 0, "aspect: Hawk on, alone in the open world, no row")

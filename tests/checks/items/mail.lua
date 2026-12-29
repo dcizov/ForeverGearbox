@@ -38,6 +38,9 @@ PENDING = false; runUntil(now + 0.2)
 check(#TAKEN == 2 and not coin._shown, "mailbox: done when no gold is left (nothing to take, button hidden)")
 -- Open All, items by hand.
 TakeInboxItem(2, 1); MAIL[2].items = {}
+-- Bags full, but Open All never ran: the button only hid (another tab).
+FREESLOTS = 0
+do local lines = #log; OpenAllMail:StopOpening(); check(#log == lines, "mailbox: no word about full bags when Open All didn't run") end
 -- Bags full: Open All stops; a word about the items left.
 FREESLOTS = 0; OpenAllMail:StartOpening(); OpenAllMail:StopOpening()
 local warned = false

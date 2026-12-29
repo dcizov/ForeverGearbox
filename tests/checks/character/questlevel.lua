@@ -51,6 +51,24 @@ fire("ZONE_CHANGED_NEW_AREA"); C_QuestLog.AddQuestWatch(8); fire("QUEST_WATCH_LI
 check(not watched(8) and ql.db.paused[8] and not ql.db.kept[8], "quest level: put back on a zone change is untracked")
 now = now + 10
 
+-- A zone change in a fight: the pass comes long after, and still knows it wasn't the player.
+ql.db.paused[8] = nil
+COMBAT = true; fire("ZONE_CHANGED_NEW_AREA"); C_QuestLog.AddQuestWatch(8); fire("QUEST_WATCH_LIST_CHANGED", 8, true); settle()
+now = now + 20; COMBAT = false; fire("PLAYER_REGEN_ENABLED"); gameEvent("PLAYER_REGEN_ENABLED"); settle()
+check(not watched(8) and not ql.db.kept[8], "quest level: put back on a zone change in combat is untracked after it")
+C_QuestLog.AddQuestWatch(8); fire("QUEST_WATCH_LIST_CHANGED", 8, true); fire("ZONE_CHANGED_NEW_AREA"); settle()
+check(not watched(8) and not ql.db.kept[8], "quest level: also when the tracker heard of the zone first")
+now = now + 10
+COMBAT = true; C_QuestLog.AddQuestWatch(8); fire("QUEST_WATCH_LIST_CHANGED", 8, true); fire("ZONE_CHANGED_NEW_AREA"); settle()
+now = now + 20; COMBAT = false; fire("PLAYER_REGEN_ENABLED"); gameEvent("PLAYER_REGEN_ENABLED"); settle()
+check(not watched(8) and not ql.db.kept[8], "quest level: and when both came in a fight")
+now = now + 10
+COMBAT = true; C_QuestLog.AddQuestWatch(8); fire("QUEST_WATCH_LIST_CHANGED", 8, true); now = now + 5; fire("ZONE_CHANGED_NEW_AREA"); settle()
+now = now + 20; COMBAT = false; fire("PLAYER_REGEN_ENABLED"); gameEvent("PLAYER_REGEN_ENABLED"); settle()
+check(watched(8) and ql.db.kept[8], "quest level: tracked by hand in a fight, before a zone change, stays")
+C_QuestLog.RemoveQuestWatch(8); ql.db.kept[8] = nil; ql.db.paused[8] = true
+fire("QUEST_WATCH_LIST_CHANGED", 8, false); settle()
+
 -- Level up: red quests come back once in range (6 at 30 needs 26+; 8 at 29 needs 25+).
 LEVEL = 24; fire("PLAYER_LEVEL_UP", 25); settle()
 check(watched(8) and not ql.db.paused[8] and not watched(6), "quest level: back in range after a level-up, others wait")
@@ -97,6 +115,57 @@ check(watched(3) and watched(9) and ql.db.kept[3] and next(ql.db.paused) == nil,
 ns.SetOption(ql, "trivial", true); C_QuestLog.RemoveQuestWatch(3); ql.db.kept[3] = nil; ql.db.paused[3] = true
 disable(ql)
 check(watched(3) and next(ql.db.paused) == nil, "quest level: off tracks paused quests again")
+
+-- A level the client doesn't know at login: decided once it is there, by who tracked the quest.
+LEVEL = 20
+QUESTS = { [1] = { level = 20 }, [2] = { level = 0 }, [3] = { level = 0 } }; WATCHES = { 1, 2, 3 }; SUPERTRACK = nil
+enable(ql); settle(); now = now + 10
+check(watched(2) and watched(3), "quest level: an unknown level leaves the quest tracked")
+QUESTS[2].level, QUESTS[3].level = 30, 21
+fire("QUEST_DATA_LOAD_RESULT", 2, true); settle()
+check(not watched(2) and ql.db.paused[2], "quest level: untracked once its level is known")
+check(watched(3), "quest level: and one in range stays")
+QUESTS[4] = { level = 0 }; C_QuestLog.AddQuestWatch(4); fire("QUEST_WATCH_LIST_CHANGED", 4, true); settle()
+QUESTS[4].level = 30; fire("QUEST_LOG_UPDATE"); settle()
+check(watched(4) and ql.db.kept[4], "quest level: tracked by hand before its level was known stays")
+fire("PLAYER_ENTERING_WORLD"); settle(); now = now + 10
+check(watched(4), "quest level: after a sweep too")
+QUESTS[5] = { level = 0 }; C_QuestLog.AddQuestWatch(5); fire("QUEST_ACCEPTED", 5); settle()
+C_QuestLog.RemoveQuestWatch(5); fire("QUEST_WATCH_LIST_CHANGED", 5, false); settle()
+C_QuestLog.AddQuestWatch(5); fire("QUEST_WATCH_LIST_CHANGED", 5, true); settle()
+QUESTS[5].level = 30; fire("QUEST_LOG_UPDATE"); settle()
+check(watched(5) and ql.db.kept[5], "quest level: untracked and tracked by hand meanwhile counts as by hand")
+
+-- Decided once: a followed quest whose level came late is treated like any other followed one.
+QUESTS[7] = { level = 0 }; SUPERTRACK = 7; C_QuestLog.AddQuestWatch(7); fire("QUEST_ACCEPTED", 7); settle()
+QUESTS[7].level = 30; fire("QUEST_LOG_UPDATE"); settle()
+SUPERTRACK = nil; fire("QUEST_LOG_UPDATE"); settle()
+check(watched(7), "quest level: a late level is decided once, not at every quest update")
+C_QuestLog.RemoveQuestWatch(7); QUESTS[7] = nil
+
+-- The button's tooltip on the settings page: how many are untracked now, and which.
+local tip
+for _, page in pairs(ns.Test.SettingsPages.pages) do
+  for _, init in ipairs(page.elements) do
+    if init.kind == "button" and init.data.name == ns.L.QUESTLEVEL_RESTORE then tip = init.data.tooltip end
+  end
+end
+local function lines() local t = {}; for line in (tip() .. "\n"):gmatch("(.-)\n") do t[#t + 1] = line end return t end
+QUESTS[2].title = "Zeta"; QUESTS[6] = { level = 30, title = "Alpha" }; ql.db.paused[6] = true
+ql.db.paused[99] = true -- no longer in the log
+local t = lines()
+check(t[1] == ns.L.QUESTLEVEL_RESTORE_DESC and t[3] == "Untracked now: 2" and t[4] == "Alpha" and t[5] == "Zeta" and #t == 5,
+  "quest level: the tooltip counts and names the untracked quests")
+QUESTS[6].title = nil
+check(lines()[3] == "Untracked now: 2" and lines()[5] == "and 1 more", "quest level: a name not known yet is only counted")
+QUESTS[2].title = nil
+check(lines()[3] == "Untracked now: 2" and #lines() == 3, "quest level: no names known, only the count")
+for i = 101, 112 do QUESTS[i] = { level = 30, title = "Q" .. i }; ql.db.paused[i] = true end
+check(#lines() == 14 and lines()[3] == "Untracked now: 14" and lines()[14] == "and 4 more", "quest level: ten names at most")
+ql.actions[1].fn(); settle()
+check(tip():find(ns.L.QUESTLEVEL_RESTORE_NONE, 1, true) and not tip():find("Untracked now", 1, true),
+  "quest level: none after Track Again")
+disable(ql)
 
 UnitLevel, WorldMapFrame._shown = savedLevel, mapShown
 QUESTS, WATCHES, SUPERTRACK = {}, {}, nil

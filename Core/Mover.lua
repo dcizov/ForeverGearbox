@@ -46,6 +46,7 @@ Kit.EditMode = EditMode
 
 local registered = {} -- frame -> { module, label, apply, onChange, box }
 local active = false
+local away = false -- Blizzard's own boxes are put away though Edit Mode is open
 local refreshDialog -- the settings dialog, below
 
 function EditMode.IsActive()
@@ -100,6 +101,7 @@ local function showMenu(info)
             end, function()
                 module.db.scale = value
                 Kit.Call(info.apply)
+                refreshDialog() -- its Scale slider
             end)
         end
         root:CreateDivider()
@@ -107,6 +109,7 @@ local function showMenu(info)
             module.db.x, module.db.y = nil, nil
             module.db.scale = nil
             Kit.Call(info.apply)
+            refreshDialog()
         end)
     end)
 end
@@ -486,6 +489,7 @@ end
 -- Blizzard's Edit Mode loads after us on Forever, so the hooks go in once its manager exists: from
 -- Register and from Edit Mode opening.
 local hooked = false
+local setEditModeOpen -- below
 local function install()
     local manager = EditModeManagerFrame
     if hooked or not manager then return end
@@ -495,6 +499,17 @@ local function install()
         if type(manager[name]) == "function" then
             hooksecurefunc(manager, name, function()
                 pick(nil)
+            end)
+        end
+    end
+    -- Blizzard puts its boxes away and back without leaving Edit Mode (while a window opened from it shows):
+    -- ours go along. Leaving and entering call these too, just before the events below.
+    for name, on in pairs({ ShowSystemSelections = true, HideSystemSelections = false }) do
+        if type(manager[name]) == "function" then
+            hooksecurefunc(manager, name, function()
+                away = not on
+                if not on then pick(nil) end
+                setEditModeOpen(on)
             end)
         end
     end
@@ -520,7 +535,7 @@ function EditMode.Register(module, frame, label, apply, onChange)
         end)
     end
     info.module, info.label, info.apply, info.onChange, info.live = module, label, apply, onChange, true
-    if active or EditMode.IsActive() then show(info, true) end
+    if active or (EditMode.IsActive() and not away) then show(info, true) end
     return true
 end
 
@@ -561,7 +576,7 @@ local watcher -- the event frame, below
 
 local GLOW_EVERY = 0.25 -- seconds between looks at Blizzard's boxes while Edit Mode is open
 
-local function setEditModeOpen(on)
+function setEditModeOpen(on)
     active = on
     if watcher then
         if on then watcher:RegisterEvent("GLOBAL_MOUSE_DOWN") else watcher:UnregisterEvent("GLOBAL_MOUSE_DOWN") end

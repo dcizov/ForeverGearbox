@@ -157,8 +157,10 @@ local function onZone()
     local name, _, _, _, _, _, _, id = GetInstanceInfo()
     if not Kit.IsNumber(id) then return end
     if current and current.id == id then return end -- a loading screen inside the same dungeon
-    local found = entriesOf(id)
-    local last = found[#found]
+    local last -- your own: another character's copy is not one you can go back into
+    for _, entry in ipairs(entriesOf(id)) do
+        if entry.char == me then last = entry end
+    end
     if last and not last.reset then
         current, created = last, false -- back into the copy you left
         return
