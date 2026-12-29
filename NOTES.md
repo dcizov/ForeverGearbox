@@ -24,6 +24,18 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-29: DoT Kill Prediction: immune mobs, and channels counted twice
+With checks; not verified in game.
+- Seen in game: a Serpent Sting on a Toxic Horror (immune) kept its stripes and skull. No fitting UNIT_COMBAT outcome came in the
+  time a cast is waited for, so that alone doesn't tell an immunity.
+- A timed DoT must now tick: without a hit of its school by its first tick (ns.DotTicks, from SpellEffect, plus the longest
+  flight and 0.5 s) it is taken out. A reported IMMUNE to its ticks does the same. The kind of mob is remembered per character
+  (`immune`, NPC ID and spell name): there the spell shows only once it has ticked, which also clears the mark.
+- Only for spells whose ticks the game has been seen to report (`ticks`, per character): a hit of its school when a tick was due.
+  Until a spell has ticked once like that, a silent immunity still counts.
+- Known limit: another player's or a pet's hit of the same school can pass for a tick. The log counts `castsNeverTicked`.
+- A channel's own cast event was timed as a second DoT in combat, so Drain Life and Mind Flay counted twice.
+
 ### 2026-12-29: Buff Reminder: a Mage's mana gem, a Paladin's Oath of Light
 With checks; not verified in game. Spells, gems and the Oath from the client's tables (build 1.60.1.71542).
 - **Mana Gem** (`gem`, in a group by default): none of the four carried, a click conjures the best one known (each rank has a

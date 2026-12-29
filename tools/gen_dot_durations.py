@@ -6,7 +6,8 @@ SpellEffect (only an aura put on the enemy target, ImplicitTarget 6, that deals 
 or drains health, EffectAura 3 or 53: no heals, mana drains or area effects around the caster),
 SpellMisc (DurationIndex, SchoolMask, Speed) and SpellDuration (milliseconds). DoT Kill Prediction
 times a DoT from the cast with it where the game hides enemy auras from addons (in combat), and tells
-by its school and flight speed whether a miss the game reports was that cast's.
+by its school and flight speed whether a miss the game reports was that cast's, and by the time between
+its ticks (SpellEffect, EffectAuraPeriod) whether it took hold at all.
 
 Usage: python3 tools/gen_dot_durations.py BUILD [SkillLineAbility.csv Spell.csv SpellMisc.csv SpellDuration.csv SpellEffect.csv]
 The CSV files are optional: wago.tools refuses Python's own client, so fetch them with curl
@@ -33,9 +34,12 @@ for r in table("Spell"):
         dots.add(spell)
 
 # An aura on the enemy target that deals damage (3, PERIODIC_DAMAGE) or drains health (53, PERIODIC_LEECH).
-harmful = {int(r["SpellID"]) for r in table("SpellEffect")
-           if r["Effect"] == "6" and r["EffectAura"] in ("3", "53") and r["ImplicitTarget_0"] == "6"}
-dots &= harmful
+ticks = {}
+for r in table("SpellEffect"):
+    if r["Effect"] == "6" and r["EffectAura"] in ("3", "53") and r["ImplicitTarget_0"] == "6":
+        spell, period = int(r["SpellID"]), int(r["EffectAuraPeriod"]) / 1000
+        ticks[spell] = max(period, ticks.get(spell, 0))
+dots &= set(ticks)
 
 lengths = {int(r["ID"]): int(r["Duration"]) for r in table("SpellDuration")}
 
@@ -66,6 +70,8 @@ out += ["}", "-- [spell ID] = its school mask (1 physical, 2 holy, 4 fire, 8 nat
 out += [f"    [{i}] = {schools[i]}," for i in sorted(schools)]
 out += ["}", "-- [spell ID] = yards a second it flies; the others arrive at once", "ns.DotSpeeds = {"]
 out += [f"    [{i}] = {num(speeds[i])}," for i in sorted(speeds)]
+out += ["}", "-- [spell ID] = seconds between its ticks", "ns.DotTicks = {"]
+out += [f"    [{i}] = {num(ticks[i])}," for i in sorted(durations) if ticks[i] > 0]
 out.append("}")
 open("Data/DotDurations.lua", "w").write("\n".join(out) + "\n")
 print(len(durations), "durations")

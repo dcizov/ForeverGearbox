@@ -410,6 +410,75 @@ do
     "dotkill: and the fight is learned from as one Corruption that ran 9 s")
   dk.db.ratios = {}
 
+  -- An immune mob the game says nothing about: the DoT never ticks.
+  local keepGUID, kind = UnitGUID, 7132
+  function UnitGUID(u) if u == "target" then return "Creature-0-93-1-7-" .. kind .. "-0000ABCD" end return keepGUID(u) end
+  local function wait(s) now = now + s; fire("UNIT_HEALTH", "target") end
+  dk.db.ticks, dk.db.immune = {}, {}
+  fresh(); cast(1978); wait(6)
+  check(left(20 * 9 / 15), "dotkill: no tick, but this spell's ticks were never seen reported: kept")
+  kind = 1; fresh(); cast(1978); wait(3.8); combat("WOUND", 1); check(not dk.db.ticks["Serpent Sting"], "dotkill: a swing is no tick")
+  combat("WOUND", 8); wait(4)
+  check(left(20 * 7.2 / 15) and dk.db.ticks["Serpent Sting"] == true, "dotkill: a Serpent Sting that ticks stays")
+  kind = 7132; fresh(); cast(1978); wait(4.4)
+  check(DK.Left() > 0, "dotkill: a far Serpent Sting's first tick is waited for")
+  combat("WOUND", 1); wait(0.2)
+  check(left(0) and not d.holder._shown, "dotkill: no tick by then: the mob is immune, stripes and skull gone")
+  check(dk.db.immune[7132] and dk.db.immune[7132]["Serpent Sting"], "dotkill: and its kind is remembered")
+  fresh(); cast(1978)
+  check(left(0) and not d.holder._shown, "dotkill: the next one of that kind shows nothing at all")
+  wait(5); check(left(0), "dotkill: nor later")
+  kind = 2; fresh(); cast(1978); check(left(20), "dotkill: another kind of mob counts as before")
+  kind = 7132; fresh(); cast(1978); wait(3.5); combat("WOUND", 8)
+  check(left(20 * 11.5 / 15) and dk.db.immune[7132] == nil, "dotkill: a tick after all clears the mark")
+  -- Recasts: on a mob it ticks on there is nothing to wait for; an immune one stays immune.
+  cast(1978); wait(6); check(left(20 * 9 / 15), "dotkill: a recast on a mob it ticked on needs no new proof")
+  fresh(); cast(1978); wait(1.5); cast(1978); wait(4.6)
+  check(left(0), "dotkill: a second sting on an immune mob goes too, and the first doesn't come back")
+  fire("PLAYER_REGEN_ENABLED"); dk.db.immune = {}
+  -- A resisted recast before the first tick: the first one still has to tick.
+  dk.db.ticks.Corruption, dk.db.ratios = true, {}
+  fresh(); cast(172); now = now + 1; cast(172); combat("RESIST", 32)
+  check(left(40 * 11 / 12), "dotkill: a resisted recast gives the unproven one back")
+  wait(3.4); check(DK.Left() > 0, "dotkill: which gets time for its next tick")
+  wait(0.2); check(left(0), "dotkill: and goes without one")
+  -- "Immune" to its ticks, long after the cast.
+  dk.db.immune = {}
+  fresh(); cast(1978); wait(3); combat("IMMUNE", 0); combat("IMMUNE", 1)
+  check(DK.Left() > 0, "dotkill: an immunity of another or no school isn't the sting's")
+  combat("IMMUNE", 8)
+  check(left(0) and dk.db.immune[7132], "dotkill: the mob is immune to the ticks: gone and remembered")
+  dk.db.immune = {}
+  fresh(); cast(172); combat("IMMUNE", 32)
+  check(dk.db.immune[7132] and dk.db.immune[7132].Corruption, "dotkill: a reported immunity is remembered too")
+  dk.db.immune = {}
+  fresh(); cast(172); combat("RESIST", 32); check(next(dk.db.immune) == nil, "dotkill: a resist is no immunity")
+  -- An initial hit is no tick.
+  dk.db.ticks.Immolate = true
+  fresh(); cast(348); combat("WOUND", 4); wait(3.6)
+  check(left(0), "dotkill: Immolate's initial hit doesn't stand for its first tick")
+  -- A never-ticked cast teaches nothing, and a hidden GUID only costs the memory.
+  dk.db.immune, dk.db.ratios = {}, {}
+  C_DamageMeter.GetCombatSessionSourceFromType = function() return { combatSpells = { { spellID = 172, totalAmount = 30 } } } end
+  fresh(); fire("PLAYER_REGEN_ENABLED")
+  cast(172); wait(1); cast(172); wait(3.6); fire("PLAYER_REGEN_ENABLED")
+  check(dk.db.ratios.Corruption == nil, "dotkill: a DoT that never ticked isn't learned from")
+  kind = "x"; fresh(); cast(172); wait(3.6)
+  check(left(0), "dotkill: an unknown kind of mob: the missing tick still takes it out")
+  UnitGUID = keepGUID
+  dk.db.ticks, dk.db.immune, dk.db.ratios = {}, {}, {}
+
+  -- A channel has a cast event too, before or after its own: counted once.
+  local keepInfo = UnitChannelInfo
+  function UnitChannelInfo() return "Mind Flay", "", 1, now * 1000, (now + 3) * 1000, false, false, 15407 end
+  fresh(); fire("UNIT_SPELLCAST_CHANNEL_START", "player"); cast(15407)
+  check(left(30), "dotkill: a channel in combat counts once (" .. DK.Left() .. ")")
+  fresh(); cast(15407); fire("UNIT_SPELLCAST_CHANNEL_START", "player")
+  check(left(30), "dotkill: also when its cast event comes first (" .. DK.Left() .. ")")
+  UnitChannelInfo = keepInfo
+  fire("UNIT_SPELLCAST_CHANNEL_STOP", "player")
+  check(left(0), "dotkill: and ends with the channel")
+
   -- Another target meanwhile: the outcome is no longer this cast's.
   fresh(); cast(172); fire("PLAYER_TARGET_CHANGED"); cast(348); combat("RESIST", 32)
   check(left(20), "dotkill: a new target forgets the casts on the old one")
@@ -417,6 +486,7 @@ do
   for id, seconds in pairs(ns.DotDurations) do
     if not (seconds and ns.DotSchools[id]) then check(false, "dotkill: a school for every DoT (" .. id .. ")") end
   end
+  check(ns.DotTicks[1978] == 3 and ns.DotTicks[172] == 3, "dotkill: time between ticks from the game's tables")
   check(ns.DotSchools[172] == 32 and ns.DotSchools[772] == 1 and ns.DotSpeeds[1978] == 40 and not ns.DotSpeeds[172],
     "dotkill: schools and flight speeds from the game's tables")
 end
@@ -448,7 +518,7 @@ check(not d.holder._shown, "dotkill: target frame option off")
 ns.SetOption(dk, "targetFrame", true)
 
 disable(dk)
-dk.db.ratios = {}; dk.db.durations = {}
+dk.db.ratios = {}; dk.db.durations = {}; dk.db.ticks = {}; dk.db.immune = {}
 C_Spell.GetSpellDescription, C_UnitAuras.GetUnitAuras = oldDesc, oldAuras
 UnitHealth, UnitCanAttack, UnitGUID = oldHealth, oldAttack, oldGUID
 C_DamageMeter.GetCombatSessionSourceFromType = oldMeter
