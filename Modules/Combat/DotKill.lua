@@ -26,7 +26,12 @@
 -- secret are skipped.
 --
 -- A cast counts on the target only when UNIT_SPELLCAST_SENT named it (a [@focus] or mouseover cast
--- names another mob; an unreadable name is taken as the target). Channels (Drain Life, Drain Soul,
+-- names another mob; an unreadable name is taken as the target). One that missed, was resisted or met an
+-- immune mob is taken out again: UNIT_COMBAT names the outcome and its school (only the amount is secret),
+-- not whose it was, so the first one that fits right after the cast (or once a bolt or arrow can have
+-- arrived) counts as the cast's. What the failed cast had replaced runs on. A white swing in the same
+-- instant as a bleed can be taken for the bleed's outcome. An immune mob the game says nothing about
+-- still counts. Channels (Drain Life, Drain Soul,
 -- Mind Flay) count while you channel them: their total over the channel's own start and end
 -- (UnitChannelInfo: haste and pushback included), ended by UNIT_SPELLCAST_CHANNEL_STOP.
 --
@@ -103,9 +108,17 @@ local OUTSIDE = "CLAMPTOBLACKADDITIVE" -- a mask's wrap mode: nothing shows beyo
 local LINE_WIDTH = 2 -- where the damage starts; the other sides 1, in whole pixels
 local PLATE_INSET = 2 -- from a nameplate bar's edge: there the outline's corners fit in the bar's cut ones
 local FILL = "Interface\\Buttons\\WHITE8X8"
+-- UNIT_COMBAT's words for a cast that did nothing; true: only swings and shots, never a spell.
+local AVOIDED = { MISS = false, RESIST = false, IMMUNE = false, EVADE = false, REFLECT = false,
+    DODGE = true, PARRY = true, DEFLECT = true }
+local PHYSICAL = 1 -- school mask
+local BEFORE, AFTER = 0.1, 0.4 -- seconds around a cast in which its outcome comes
+local FAR = 41 -- yards: the longest flight waited for
 local sentGUID, sentName -- the last cast UNIT_SPELLCAST_SENT named, and its target name
 
 local tracked = {}   -- auraInstanceID (or "cast:"..name) -> { name, id, dot, direct, applied, duration, expires }
+local pending = {}   -- "cast:"..name -> { entry, replaced = { key -> entry }, at, till }: outcome not known yet
+local avoided       -- { action, school, at }: the last one on the target, which can come before the cast's event
 local targetGUID
 local fight, dirty = {}, {} -- name -> { count, expected }; names lost from sight this fight
 local displays = {}  -- "frame" / "plate" -> { holder, shade, window, skullBar }
@@ -188,13 +201,24 @@ local function credit(entry, untilT)
     fight[entry.name] = tally
 end
 
+-- Takes back what credit(entry, untilT) added.
+local function uncredit(entry, untilT)
+    local tally = fight[entry.name]
+    if not tally then return end
+    local ran = math.max(0, math.min(untilT, entry.expires) - entry.applied)
+    tally.count = tally.count - 1
+    tally.expected = tally.expected - entry.dot * math.min(1, ran / entry.duration) - (entry.direct or 0)
+    if tally.count <= 0 then fight[entry.name] = nil end
+end
+
 -- The target changed: auras still running are out of sight, their spells out of this fight.
 local function lostSight()
     local now = GetTime()
     for _, entry in pairs(tracked) do
         if entry.expires <= now then credit(entry, now) else dirty[entry.name] = true end
     end
-    wipe(tracked)
+    wipe(tracked); wipe(pending)
+    avoided = nil
 end
 
 local function learn(tries)
@@ -231,6 +255,7 @@ local function onCombatEnd()
         if UnitGUID("target") == targetGUID then fightOver(dead == true and "died" or "survived") end
     end
     local now = GetTime()
+    wipe(pending) -- what they replaced is in this fight's learning for good
     for _, entry in pairs(tracked) do
         credit(entry, now)
         -- what still ticks after combat isn't in this fight's meter: start it over
@@ -322,6 +347,54 @@ local function onSent(_, _, targetName, castGUID)
     if Kit.IsReadable(castGUID) and castGUID then sentGUID, sentName = castGUID, targetName end
 end
 
+-- Whether an outcome of this kind and school can be this spell's: a spell is never dodged or parried, and
+-- a pet's or party member's miss mostly has another school. 0, or nothing in our table: unknown.
+local function fits(spellID, school, meleeOnly)
+    local own = ns.DotSchools[spellID]
+    if not own then return true end
+    if meleeOnly and own ~= PHYSICAL then return false end
+    return not Kit.IsNumber(school) or school == 0 or bit.band(school, own) ~= 0
+end
+
+-- The cast did nothing: out of what's tracked, and what it had replaced runs on.
+local function takeBack(key, cast)
+    pending[key] = nil
+    if tracked[key] ~= cast.entry then return end
+    tracked[key] = nil
+    for old, entry in pairs(cast.replaced) do
+        uncredit(entry, cast.at)
+        tracked[old] = entry
+    end
+    dropEnded(GetTime())
+end
+
+-- UNIT_COMBAT on the target: the outcome of a cast still waiting for one.
+local function onOutcome(action, school)
+    if not (Kit.IsText(action) and targetGUID) then return end
+    local now, meleeOnly = GetTime(), AVOIDED[action]
+    if meleeOnly == nil and action ~= "WOUND" then return end
+    local key, cast -- the newest one it fits
+    for k, waiting in pairs(pending) do
+        if now > waiting.till then
+            pending[k] = nil
+        elseif fits(waiting.entry.id, school, meleeOnly) and (action == "IMMUNE" or not waiting.landed)
+            and not (cast and cast.at >= waiting.at) then
+            key, cast = k, waiting
+        end
+    end
+    if action == "WOUND" then
+        -- It hit, so a later miss is another's; its damage over time can still meet an immunity. A spell
+        -- without an initial hit says nothing here: that was a tick or someone else's.
+        if cast and (cast.entry.direct > 0 or ns.DotSchools[cast.entry.id] == PHYSICAL) then cast.landed = true end
+        return
+    end
+    avoided = { action = action, school = school, at = now }
+    if not cast then return end
+    avoided = nil
+    Kit.LogCount(module, "castsAvoided")
+    takeBack(key, cast)
+end
+
 local function onCast(_, _, castGUID, spellID)
     if not atTarget(castGUID) then return end
     if not (targetGUID and Kit.IsNumber(spellID) and UnitGUID("target") == targetGUID) then return end
@@ -334,15 +407,23 @@ local function onCast(_, _, castGUID, spellID)
     if not dot then return end
     local key, now = "cast:" .. name, GetTime()
     -- A recast replaces what ran of that spell, whether it was read from its aura or timed.
+    local replaced = {}
     for k, entry in pairs(tracked) do
         if entry.name == name and k ~= "channel" then
             credit(entry, now)
-            tracked[k] = nil
+            tracked[k], replaced[k] = nil, entry
         end
     end
     tracked[key] = { name = name, id = spellID, dot = dot, direct = direct, applied = now, duration = duration,
         expires = now + duration }
     logDot(tracked[key], "cast")
+    local speed = ns.DotSpeeds[spellID]
+    pending[key] = { entry = tracked[key], replaced = replaced, at = now, till = now + AFTER + (speed and FAR / speed or 0) }
+    if avoided and not speed and now - avoided.at <= BEFORE and fits(spellID, avoided.school, AVOIDED[avoided.action]) then
+        Kit.LogCount(module, "castsAvoided")
+        takeBack(key, pending[key])
+    end
+    avoided = nil
 end
 
 -- Channels: tracked from the channel's own times; "channel" is its key.
@@ -681,8 +762,12 @@ local function onTarget()
     update()
 end
 
--- UNIT_COMBAT on the target while DoTs are tracked: is the amount readable? (Troubleshooting Log)
-local function onHit(_, _, _, _, amount)
+-- UNIT_COMBAT on the target: a cast's outcome; and is the amount readable? (Troubleshooting Log)
+local function onHit(_, _, action, _, amount, school)
+    if next(pending) or (Kit.IsText(action) and AVOIDED[action] ~= nil) then
+        onOutcome(action, school)
+        update()
+    end
     if not (Kit.Logging() and next(tracked)) then return end
     Kit.LogCount(module, Kit.IsNumber(amount) and "hitsReadable" or "hitsSecret")
 end
@@ -755,6 +840,6 @@ end
 module.OnDisable = function()
     if ticker then ticker:SetScript("OnUpdate", nil); ticker:Hide() end
     sentGUID, sentName = nil, nil
-    wipe(tracked); wipe(fight); wipe(dirty); outcome = nil
+    wipe(tracked); wipe(pending); wipe(fight); wipe(dirty); outcome, avoided = nil, nil
     hide(displays.frame); hide(displays.plate)
 end

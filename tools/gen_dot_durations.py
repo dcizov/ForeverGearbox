@@ -4,8 +4,9 @@ public tables via wago.tools: SkillLineAbility (spells players learn), Spell (th
 pick the ones with damage over a duration: "$o1 ... over $d", or ticks "every $t1 sec ... $d"),
 SpellEffect (only an aura put on the enemy target, ImplicitTarget 6, that deals periodic damage
 or drains health, EffectAura 3 or 53: no heals, mana drains or area effects around the caster),
-SpellMisc (DurationIndex) and SpellDuration (milliseconds). DoT Kill Prediction times a DoT from
-the cast with it where the game hides enemy auras from addons (in combat).
+SpellMisc (DurationIndex, SchoolMask, Speed) and SpellDuration (milliseconds). DoT Kill Prediction
+times a DoT from the cast with it where the game hides enemy auras from addons (in combat), and tells
+by its school and flight speed whether a miss the game reports was that cast's.
 
 Usage: python3 tools/gen_dot_durations.py BUILD [SkillLineAbility.csv Spell.csv SpellMisc.csv SpellDuration.csv SpellEffect.csv]
 The CSV files are optional: wago.tools refuses Python's own client, so fetch them with curl
@@ -38,13 +39,16 @@ dots &= harmful
 
 lengths = {int(r["ID"]): int(r["Duration"]) for r in table("SpellDuration")}
 
-durations = {}
+durations, schools, speeds = {}, {}, {}
 for r in table("SpellMisc"):
     spell = int(r["SpellID"])
     if spell in dots and int(r["DifficultyID"]) == 0:
         ms = lengths.get(int(r["DurationIndex"]), 0)
         if 0 < ms <= 600000:
             durations[spell] = ms / 1000
+            schools[spell] = int(r["SchoolMask"])
+            if float(r["Speed"]) > 0:
+                speeds[spell] = float(r["Speed"])
 
 def num(v):
     return str(int(v)) if v == int(v) else f"{v:g}"
@@ -57,6 +61,11 @@ out = [
     "ns.DotDurations = {",
 ]
 out += [f"    [{i}] = {num(durations[i])}," for i in sorted(durations)]
+out += ["}", "-- [spell ID] = its school mask (1 physical, 2 holy, 4 fire, 8 nature, 16 frost, 32 shadow, 64 arcane)",
+        "ns.DotSchools = {"]
+out += [f"    [{i}] = {schools[i]}," for i in sorted(schools)]
+out += ["}", "-- [spell ID] = yards a second it flies; the others arrive at once", "ns.DotSpeeds = {"]
+out += [f"    [{i}] = {num(speeds[i])}," for i in sorted(speeds)]
 out.append("}")
 open("Data/DotDurations.lua", "w").write("\n".join(out) + "\n")
 print(len(durations), "durations")

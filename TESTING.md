@@ -89,6 +89,9 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
   target frame's and the nameplate's health bar turns dark for the damage still to come, shrinking
   as they tick; a skull left of each bar once the DoTs will finish it. After a few fights the dark
   part matches better (learned from the damage meter).
+- [ ] **C7b DoT Kill Prediction, casts that fail.** In a fight, cast a DoT on a mob some levels above you until one is
+  resisted or misses: its stripes go away at once (a Serpent Sting's when the arrow arrives). Recast a DoT that is still running: if the recast is
+  resisted, the old one's stripes stay. A DoT that lands stays, also with a pet or group members fighting beside you.
 - [ ] **C6 Threat Plates.** In a fight the bar shows your threat. Options > AddOns > ForeverGearbox > Combat,
   with Show Advanced Options on: under Enabled, nine color rows ("Tank: Aggro on you", ...) with a swatch each; a
   click opens the game's color picker and the plates change live, Cancel puts it back. Changing

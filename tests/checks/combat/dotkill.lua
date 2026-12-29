@@ -348,6 +348,79 @@ check(math.abs(DK.Left() - 30) < 1e-6, "dotkill: a channel's own aura isn't coun
 fire("UNIT_SPELLCAST_CHANNEL_STOP", "player")
 UnitChannelInfo = keepCh
 
+-- A cast that missed, was resisted or met an immune mob is taken out again (auras hidden, in combat).
+do
+  local n = 0
+  DESC[772], SPELLNAMES[772] = "Wounds the target causing them to bleed for 15 damage over 9 sec.", "Rend"
+  DESC[1978], SPELLNAMES[1978] = "Stings the target, causing 20 Nature damage over 15 sec.", "Serpent Sting"
+  dk.db.ratios = {}
+  C_Secrets = { ShouldAurasBeSecret = function() return true end }
+  local function cast(id) n = n + 1; fire("UNIT_SPELLCAST_SENT", "player", "", "m" .. n, id); fire("UNIT_SPELLCAST_SUCCEEDED", "player", "m" .. n, id) end
+  local function combat(action, school) fire("UNIT_COMBAT", "target", action, "", hidden, school) end
+  local function fresh() now = now + 60; TAURAS = {}; fire("PLAYER_TARGET_CHANGED") end
+  local function left(v) return math.abs(DK.Left() - v) < 1e-6 end
+
+  for _, action in ipairs({ "RESIST", "IMMUNE", "MISS", "EVADE", "REFLECT" }) do
+    fresh(); cast(172); local before = DK.Left(); combat(action, 32)
+    check(math.abs(before - 40) < 1e-6 and left(0) and not d.holder._shown, "dotkill: Corruption, then " .. action .. ": not counted")
+  end
+  fresh(); cast(172); combat("RESIST", 0)
+  check(left(0), "dotkill: nor when the game gives no school")
+  fresh(); combat("RESIST", 32); cast(172)
+  check(left(0), "dotkill: nor when the outcome comes just before the cast's event")
+  fresh(); combat("RESIST", 32); now = now + 1; cast(172)
+  check(left(40), "dotkill: a resist a second before is another cast's")
+  fresh(); cast(172); combat("RESIST", 4); combat("DODGE", 1); combat("MISS", 1); combat("DODGE", 0)
+  check(left(40), "dotkill: a pet's resisted Firebolt or missed swing is not Corruption's")
+  now = now + 1; combat("RESIST", 32)
+  check(left(40 * 11 / 12), "dotkill: nor is a resist a second later")
+  fresh(); cast(172); combat("WOUND", 32); combat("RESIST", 32)
+  check(left(0), "dotkill: a tick beside it doesn't say Corruption landed")
+
+  -- An initial hit says the cast landed; only an immunity can still stop the rest.
+  fresh(); cast(348); combat("WOUND", 4); combat("RESIST", 4)
+  check(left(20), "dotkill: Immolate hit, a later resist is another's")
+  combat("IMMUNE", 4)
+  check(left(0), "dotkill: but its burning can still meet an immune mob")
+
+  -- Bleeds: swings' outcomes count, the first one decides.
+  for _, action in ipairs({ "DODGE", "PARRY", "MISS" }) do
+    fresh(); cast(772); combat(action, 1)
+    check(left(0), "dotkill: Rend, then " .. action .. ": not counted")
+  end
+  fresh(); cast(772); combat("WOUND", 1); combat("MISS", 1)
+  check(left(15), "dotkill: Rend landed, the next swing's miss isn't its")
+
+  -- An arrow or bolt is waited for.
+  fresh(); cast(1978); now = now + 1.2; combat("MISS", 8)
+  check(left(0), "dotkill: Serpent Sting misses once the arrow arrives")
+  fresh(); cast(1978); now = now + 2; combat("MISS", 8)
+  check(left(20 * 13 / 15), "dotkill: not longer than it can fly")
+  fresh(); cast(1978); now = now + 0.2; cast(172); combat("RESIST", 32)
+  check(left(20 * 14.8 / 15), "dotkill: two casts out, the outcome goes to the one it fits")
+
+  -- A failed recast leaves the running DoT alone, and teaches nothing.
+  fresh(); fire("PLAYER_REGEN_ENABLED"); dk.db.ratios = {} -- a new fight
+  cast(172); now = now + 6; cast(172); combat("RESIST", 32)
+  check(left(20), "dotkill: a resisted recast leaves the running Corruption (" .. DK.Left() .. ")")
+  now = now + 3
+  C_DamageMeter.GetCombatSessionSourceFromType = function() return { combatSpells = { { spellID = 172, totalAmount = 30 } } } end
+  fire("PLAYER_REGEN_ENABLED")
+  check(dk.db.ratios.Corruption and math.abs(dk.db.ratios.Corruption.ratio - 1) < 1e-6 and dk.db.ratios.Corruption.weight == 1,
+    "dotkill: and the fight is learned from as one Corruption that ran 9 s")
+  dk.db.ratios = {}
+
+  -- Another target meanwhile: the outcome is no longer this cast's.
+  fresh(); cast(172); fire("PLAYER_TARGET_CHANGED"); cast(348); combat("RESIST", 32)
+  check(left(20), "dotkill: a new target forgets the casts on the old one")
+  C_Secrets = keepS
+  for id, seconds in pairs(ns.DotDurations) do
+    if not (seconds and ns.DotSchools[id]) then check(false, "dotkill: a school for every DoT (" .. id .. ")") end
+  end
+  check(ns.DotSchools[172] == 32 and ns.DotSchools[772] == 1 and ns.DotSpeeds[1978] == 40 and not ns.DotSpeeds[172],
+    "dotkill: schools and flight speeds from the game's tables")
+end
+
 -- A mob that dies after its DoTs ran out is "died", not "switched" when the next one is targeted.
 enable(tm)
 TAURAS = {}; fire("PLAYER_TARGET_CHANGED")

@@ -67,6 +67,8 @@
 --   ns.RecipeSpecs            [spellID] = the specialization the items that teach it ask for (the same file)
 --   ns.VendorPrices           [itemID] = what a merchant asks for one (Data/VendorPrices.lua)
 --   ns.DotDurations           [spellID] = each rank's duration, for DoT Kill Prediction (Data/DotDurations.lua)
+--   ns.DotSchools             [spellID] = its school mask (same file)
+--   ns.DotSpeeds              [spellID] = yards a second, only for one that flies (same file)
 --   ns.SkillUp                Profession Leveling: route, prices, trip and panel; RouteWanted for
 --                             Stockpile's Leveling Route section (Modules/Professions/Leveling*.lua)
 --   ns.LevelingPlan           the route planner, pure Lua (Modules/Professions/LevelingPlan.lua)

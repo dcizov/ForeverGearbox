@@ -24,6 +24,17 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-29: DoT Kill Prediction: a DoT that didn't land no longer counts
+With checks; not verified in game.
+- In combat auras are hidden and a DoT is timed from its cast, so a resisted, missed or immune one was shown in full and the
+  skull came too early. UNIT_COMBAT on the target names the outcome and its school (Forever's docs: only `amount` is
+  secret). The first outcome that fits the cast's school within 0.4 s takes the DoT out; a bolt or arrow is waited for as long as it
+  can fly 41 yards. After an initial hit only IMMUNE still does. The DoT a failed recast had replaced runs on, and
+  the failed cast stays out of the learning.
+- Data/DotDurations.lua also has ns.DotSchools and ns.DotSpeeds, from SpellMisc of the same build; the durations are unchanged.
+- Known limits: the event doesn't say whose outcome it was, so a white swing in the same instant can be taken for a bleed's; an
+  immune mob the game reports nothing about still counts. The Troubleshooting Log counts `castsAvoided`.
+
 ### 2026-12-29: Bug fixes across the addon (from a review of every module)
 All with checks; not verified in game.
 - **Buff Reminder**: known spells through C_SpellBook.IsSpellKnown only. The aspect group counts your own aspects only
