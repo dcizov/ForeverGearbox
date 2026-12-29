@@ -14,6 +14,9 @@
 --   * a Warlock's stones (`stones`), while there is a Soul Shard: a Healthstone to carry, a Soulstone
 --     to make and to put on someone, a Spellstone or Firestone for the weapon (one in the bags goes
 --     on the main hand like an oil, whatever `stones` says);
+--   * a mana gem for a Mage who carries none (`gem`): a click conjures the best one known;
+--   * a Paladin's Oath of Light (`oath`), an hour on one ally at a time, while nobody in the group has
+--     yours: on the group member you target, else on a tank (by role); with neither, no icon;
 --   * Camp Benefits (an hour of stats from a camp): with a campfire kit and a camp object in the bags,
 --     both ready, a click places the fire, then the object, then sits down by it;
 --   * a Hunter's pet with Growl on autocast in a dungeon group (it pulls mobs off the tank): a click
@@ -48,8 +51,8 @@
 -- readable by addons in combat on this client anyway, so all evaluation happens out of combat.
 -- The aspect used for the combat-start warning is therefore the last one read before the fight.
 --
--- Settings (module.db): enabled, weapons/food/elixirs/class/pet/stones/group/cleanse (where to
--- show: "never", "instance", "group", "always"), resurrect, xpFood/sleepingBag (while leveling, below the level cap: Well Fed must be
+-- Settings (module.db): enabled, weapons/food/elixirs/class/pet/stones/gem/group/cleanse (where to
+-- show: "never", "instance", "group", "always"), resurrect, oath, xpFood/sleepingBag (while leveling, below the level cap: Well Fed must be
 -- Nutritious food's, outdoors too; Well-Rested from the Cozy Sleeping Bag), soon, fury, aspects,
 -- dismiss, x/y/scale
 -- (Edit Mode position), and lastMain/lastOff/lastAura/lastAspect/lastImbue/lastArmor/lastBlessing/
@@ -77,6 +80,8 @@ local module = ns.Register("ExtrasBuffReminder", L.BUFFREM_DESC, {
     class = "always",
     pet = "always",     -- a Hunter's or Warlock's missing or dead pet
     stones = "group",   -- a Warlock's Healthstone, Soulstone and weapon stone
+    gem = "group",      -- a Mage's mana gem
+    oath = true,        -- a Paladin's Oath of Light, on nobody in the group
     group = "group",    -- buffs you can give party members who lack them
     resurrect = true,   -- dead group members, for a class that can resurrect
     cleanse = "always", -- what your class can remove from you and your party
@@ -101,10 +106,12 @@ local module = ns.Register("ExtrasBuffReminder", L.BUFFREM_DESC, {
     lastStone = 0,      -- the Warlock's weapon stone, as the rank-1 spell that makes it
     petDead = false,    -- the pet is dead, as last known: nothing says so once its body is gone
     growlBack = false,  -- Growl was on in a dungeon group: it belongs back on outside
+    oathOn = "",        -- GUID of who had your Oath of Light when last seen, and
+    oathUntil = 0,      -- GetServerTime() it lasts: someone out of sight still has it
     drunk = {},         -- elixirs and flasks you drank: their spell -> GetServerTime() of the last one
     own = {},           -- your own reminders in order: { spell = ID } or { item = ID }
 })
-module.perCharacter = { petDead = true, growlBack = true, drunk = true, own = true }
+module.perCharacter = { petDead = true, growlBack = true, oathOn = true, oathUntil = true, drunk = true, own = true }
 
 module.title = L.BUFFREM_TITLE
 module.category = "character"
@@ -123,6 +130,10 @@ local function hasPet()
 end
 local function isWarlock()
     return select(2, UnitClass("player")) == "WARLOCK"
+end
+
+local function isMage()
+    return select(2, UnitClass("player")) == "MAGE"
 end
 
 local function isWarrior()
@@ -161,6 +172,8 @@ module.options = {
     { key = "class", name = L.BUFFREM_CLASS, description = L.BUFFREM_CLASS_DESC, choices = WHERE },
     { key = "pet", name = L.BUFFREM_PET, description = L.BUFFREM_PET_DESC, choices = WHERE, shown = hasPet },
     { key = "stones", name = L.BUFFREM_STONES, description = L.BUFFREM_STONES_DESC, choices = WHERE, shown = isWarlock },
+    { key = "gem", name = L.BUFFREM_GEM, description = L.BUFFREM_GEM_DESC, choices = WHERE, shown = isMage },
+    { key = "oath", name = L.BUFFREM_OATH, description = L.BUFFREM_OATH_DESC, shown = isPaladin },
     { key = "growl", name = L.BUFFREM_GROWL, description = L.BUFFREM_GROWL_DESC, shown = isHunter },
     { key = "group", name = L.BUFFREM_GROUP, description = L.BUFFREM_GROUP_DESC, choices = WHERE, shown = givesBuffs },
     { key = "resurrect", name = L.BUFFREM_RESURRECT, description = L.BUFFREM_RESURRECT_DESC, shown = resurrects },
@@ -308,6 +321,10 @@ local MAKE_SPELLSTONE, MAKE_FIRESTONE = { 17728, 17727, 2362 }, { 17953, 17952, 
 local HEALTHSTONES = { 5512, 19004, 19005, 5511, 19006, 19007, 5509, 19008, 19009, 5510, 19010, 19011,
     9421, 19012, 19013 }
 local SOULSTONES = { 16896, 16895, 16893, 16892, 5232 } -- highest first; one 30 min cooldown for all
+-- A Mage's gems, one of a kind carried: the spells that make them, best first, and the gems (Ruby,
+-- Citrine, Jade, Agate). A Paladin's Oath of Light has one rank. (Same tables, build 1.60.1.71542.)
+local MAKE_GEM, GEMS = { 10054, 10053, 3552, 759 }, { 8008, 8007, 5513, 5514 }
+local OATH = 1328548
 -- What Demonic Sacrifice leaves on the Warlock, and the demons it comes from. Summoning any demon
 -- ends it, so the Warlock does without one on purpose; with the talent Demonic Pact only the
 -- sacrificed one ends it.
@@ -1137,6 +1154,17 @@ local function stoneRows(list)
     return math.huge
 end
 
+-- Mage: the best mana gem you know to make, while you carry none of any kind.
+local function gemRow(list)
+    for _, id in ipairs(GEMS) do
+        if C_Item.GetItemCount(id) > 0 then return end
+    end
+    local spell = firstKnown(MAKE_GEM)
+    if not spell then return end
+    list[#list + 1] = { key = "gem", spell = spell, icon = C_Spell.GetSpellTexture(spell), title = L.BUFFREM_GEM_ROW,
+        label = L.BUFFREM_GEM, text = spellName(spell), click = L.BUFFREM_STONE_MAKE_CLICK }
+end
+
 -- Whether the pet casts Growl by itself; nil when it has none or the game doesn't say.
 -- C_Spell.GetSpellAutoCast answers nothing for a spell it doesn't find, so the pet bar is asked too.
 local function growlOn(name)
@@ -1273,6 +1301,64 @@ local function groupRows(list)
             end
         end
     end
+end
+
+-- Paladin: who in the group has your Oath of Light, and its aura; true instead when it can't be told: whoever
+-- had it last is out of sight, and it still lasts.
+local function oathHolder(units, name)
+    local db, unsure = module.db, nil
+    -- The last one first: while they have it nobody else's auras are read (a raid has many).
+    local order = {}
+    for _, unit in ipairs(units) do
+        local guid = UnitGUID(unit)
+        if Kit.IsText(guid) and guid == db.oathOn then table.insert(order, 1, unit) else order[#order + 1] = unit end
+    end
+    for _, unit in ipairs(order) do
+        local have, complete = buffs(unit)
+        local on, guid = have[name], UnitGUID(unit)
+        if on and on.mine then
+            if Kit.IsText(guid) then
+                db.oathOn = guid
+                db.oathUntil = GetServerTime() + math.floor(timeLeft(on) or 3600)
+            end
+            return unit, on
+        end
+        local seen = complete and (unit == "player" or yes(UnitIsConnected, unit) and yes(UnitIsVisible, unit))
+        if not seen and Kit.IsText(guid) and guid == db.oathOn and GetServerTime() < db.oathUntil then unsure = true end
+    end
+    return unsure
+end
+
+-- Your Oath of Light is on nobody in the group, or running out: one row, on who has it, the member you
+-- target, or a tank. Never while someone has it: moving it is the player's choice. Returns seconds until
+-- it crosses "soon".
+local function oathRow(list)
+    local name = spellName(OATH)
+    if not name or not ownKnown(OATH, name) then return math.huge end
+    local units, soon = groupUnits(true), module.db.soon * 60
+    table.insert(units, 1, "player")
+    local holder, on = oathHolder(units, name)
+    if holder == true then return math.huge end
+    local left = timeLeft(on)
+    if holder and not (left and left <= soon) then return left and left - soon or math.huge end
+    local function can(unit) return unit == "player" or canTake(unit, {}, name) end
+    local unit = holder and can(holder) and holder
+    if not holder then
+        for i = 2, #units do -- not yourself
+            if yes(UnitIsUnit, units[i], "target") and can(units[i]) then unit = units[i] end
+        end
+        for i = 2, #units do
+            local role = not unit and UnitGroupRolesAssigned(units[i])
+            if Kit.IsText(role) and role == "TANK" and can(units[i]) then unit = units[i] end
+        end
+    end
+    if not unit then return math.huge end
+    local row = { key = "oath", spell = OATH, unit = unit, icon = C_Spell.GetSpellTexture(OATH), label = name, text = name,
+        title = holder and name or L.BUFFREM_OATH_ROW:format(name),
+        click = L.BUFFREM_CAST_ON_CLICK:format(UnitName(unit) or "") }
+    if holder then withTimeLeft(row, left) end
+    list[#list + 1] = row
+    return math.huge
 end
 
 -- The dead and what can be removed ------------------------------------------------------------------
@@ -1477,6 +1563,10 @@ local function wanted()
     if hasPet() and where(module.db.pet) then petRow(list) end
     if playerClass == "WARLOCK" and where(module.db.stones) then
         nextLook = math.min(nextLook, math.max(SOON_EVERY, stoneRows(list)))
+    end
+    if playerClass == "MAGE" and where(module.db.gem) then gemRow(list) end
+    if playerClass == "PALADIN" and module.db.oath and IsInGroup() then
+        nextLook = math.min(nextLook, GROUP_EVERY, math.max(SOON_EVERY, oathRow(list)))
     end
     if playerClass == "HUNTER" and module.db.growl then growlRow(list) end
     if playerClass == "WARRIOR" and module.db.stance then stanceRow(list) end

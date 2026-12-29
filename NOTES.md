@@ -24,6 +24,15 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-29: Buff Reminder: a Mage's mana gem, a Paladin's Oath of Light
+With checks; not verified in game. Spells, gems and the Oath from the client's tables (build 1.60.1.71542).
+- **Mana Gem** (`gem`, in a group by default): none of the four carried, a click conjures the best one known (each rank has a
+  name of its own; you can carry one of each).
+- **Oath of Light** (`oath`, on): 1328548, any ally, an hour, one at a time. In a group while nobody has yours: on the member you
+  target, else a tank by role, else no icon. Never offered elsewhere while someone has it; under the "soon" minutes it is
+  renewed on them. Who had it last is kept per character (`oathOn`, `oathUntil`), since a member out of sight can't be read.
+- To see in game: whether a member far away in the same zone can still be read, and that another Paladin's Oath names its caster.
+
 ### 2026-12-29: DoT Kill Prediction: a DoT that didn't land no longer counts
 With checks; not verified in game.
 - In combat auras are hidden and a DoT is timed from its cast, so a resisted, missed or immune one was shown in full and the

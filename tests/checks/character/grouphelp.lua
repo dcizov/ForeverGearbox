@@ -205,6 +205,73 @@ do
   stealth = false
 end
 
+-- A Mage's mana gem: conjured while none is carried.
+do
+  local bags = BAGS
+  start("MAGE", { [759] = "Conjure Mana Agate", [3552] = "Conjure Mana Jade" }); BAGS, br.db.gem = {}, "group"
+  check(rows() == "3552>nil*nil" and row().title == ns.L.BUFFREM_GEM_ROW and not row().clickOnly, "gem: none carried: conjure the best one known, by the key too")
+  KNOWN[10053], KNOWN[10054], SPELLNAMES[10053], SPELLNAMES[10054] = true, true, "Conjure Mana Citrine", "Conjure Mana Ruby"
+  check(rows() == "10054>nil*nil", "gem: a Mana Ruby once learned")
+  for _, id in ipairs({ 5514, 5513, 8007, 8008 }) do BAGS = { [id] = 1 }; check(rows() == "", "gem: any one carried is enough (" .. id .. ")") end
+  BAGS = {}; INGROUP, INSTANCE = false, { false, "none", 0 }; check(rows() == "", "gem: not alone by default")
+  br.db.gem = "always"; check(rows() == "10054>nil*nil", "gem: alone too when set to Always")
+  br.db.gem = "never"; INGROUP = true; check(rows() == "", "gem: never"); br.db.gem = "group"
+  KNOWN = {}; check(rows() == "", "gem: not before one is learned")
+  start("PRIEST", { [759] = "Conjure Mana Agate" }); check(rows() == "", "gem: only for a Mage")
+  BAGS = bags
+end
+
+-- A Paladin's Oath of Light: on one ally, while nobody has yours.
+do
+  local OATH, oldRole, roles = 1328548, UnitGroupRolesAssigned, {}
+  UnitGroupRolesAssigned = function(u) return roles[u] or "NONE" end
+  local function oath(source, left) return { { name = "Oath of Light", sourceUnit = source, expirationTime = now + (left or 3600), duration = 3600 } } end
+  local function fresh() start("PALADIN", { [OATH] = "Oath of Light" }); roles = {}; br.db.oathOn, br.db.oathUntil, br.db.oath = "", 0, true end
+  fresh(); check(rows() == "", "oath: no target, no tank: no guess")
+  roles.party2 = "TANK"; check(rows() == OATH .. ">party2*nil", "oath: on the tank")
+  check(row().title == ns.L.BUFFREM_OATH_ROW:format("Oath of Light") and row().click == ns.L.BUFFREM_CAST_ON_CLICK:format("Bo"), "oath: says on whom")
+  people.target = people.party1; check(rows() == OATH .. ">party1*nil", "oath: the member you target before the tank")
+  people.party1.far = true; check(rows() == OATH .. ">party2*nil", "oath: the tank when your target is out of range"); people.party1.far = nil
+  people.target = { guid = "X", name = "Stranger" }; check(rows() == OATH .. ">party2*nil", "oath: not on a stranger")
+  people.target = people.player; check(rows() == OATH .. ">party2*nil", "oath: nor offered on yourself"); people.target = nil
+  people.party2.dead = true; check(rows() == "", "oath: not on a dead tank"); people.party2.dead = nil
+
+  people.party1.help = oath("party2"); check(rows() == OATH .. ">party2*nil", "oath: another Paladin's isn't yours")
+  people.party1.help = oath("player"); people.target = people.party2
+  check(rows() == "", "oath: on someone already: not moved, whoever you target"); people.target = nil
+  local _, look = Needs.Wanted(); check(look <= 5, "oath: looked at again soon, range has no event")
+  people.party1.help = oath("player", 120)
+  check(rows() == OATH .. ">party1*nil" and row().left == 2, "oath: running out: renewed on who has it")
+  people.party1.far = true; check(rows() == "", "oath: not while they are out of range"); people.party1.far = nil
+  people.party1.help = nil; people.player.help = oath("player"); check(rows() == "", "oath: on yourself counts"); people.player.help = nil
+
+  -- Out of sight: who had it still has it, also after a /reload.
+  people.party1.help = oath("player"); rows(); people.party1.help, people.party1.away = nil, true
+  check(rows() == "", "oath: whoever had it is far away: they still have it")
+  disable(br); enable(br); check(rows() == "", "oath: also after a reload")
+  people.party1.away = nil; check(rows() == OATH .. ">party2*nil", "oath: back in sight without it: asked for")
+  people.party1.away = true; now = now + 3601; check(rows() == OATH .. ">party2*nil", "oath: nor longer than it lasts"); people.party1.away = nil
+  people.party1.help = oath("player"); rows(); people.party1 = nil
+  check(rows() == OATH .. ">party2*nil", "oath: they left the group: asked for")
+
+  -- While someone is known to have it, nobody else's auras are read.
+  fresh(); people.party2.help = oath("player"); rows()
+  local read, plain = {}, C_UnitAuras.GetAuraDataByIndex
+  C_UnitAuras.GetAuraDataByIndex = function(u, i, filter) if filter == "HELPFUL" then read[u] = true end return plain(u, i, filter) end
+  rows(); check(read.party2 and not read.party1, "oath: only the one who has it is looked at")
+  C_UnitAuras.GetAuraDataByIndex = plain
+  fresh(); roles.party1 = "TANK"; INSTANCE = { false, "none", 0 }; flagged.party1 = true; check(rows() == "", "oath: not where it would flag you for PvP"); flagged = {}
+  br.db.oath = false; check(rows() == "", "oath: can be turned off"); br.db.oath = true
+  INGROUP = false; check(rows() == "", "oath: not alone"); INGROUP = true
+  KNOWN = {}; fire("SPELLS_CHANGED"); check(rows() == "", "oath: not before it is learned")
+  br.db.oathOn, br.db.oathUntil = "", 0
+  UnitGroupRolesAssigned = oldRole
+end
+for who, want in pairs({ MAGE = "yn", PALADIN = "ny", PRIEST = "nn" }) do
+  class = who
+  check((option(br, "gem").shown() and "y" or "n") .. (option(br, "oath").shown() and "y" or "n") == want, "gem and oath: settings for a " .. who)
+end
+
 -- Settings: only for the classes they are for.
 for who, want in pairs({ PRIEST = "yy", PALADIN = "yy", SHAMAN = "yy", DRUID = "yy", MAGE = "ny", ROGUE = "nn", HUNTER = "nn", WARLOCK = "nn", WARRIOR = "nn" }) do
   class = who

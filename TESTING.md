@@ -176,6 +176,10 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
 - [ ] **C15i Debuffs to remove.** Priest, Paladin, Shaman, Druid or Mage, out of combat: a poison, disease, curse or magic
   effect you can remove, on you or a party member: an icon with its name; a click or the key removes it and it goes. One
   you can't remove: nothing.
+- [ ] **C15l Mana gem.** Mage, in a group, no mana gem in the bags: an icon that conjures the best one you know, gone once you
+  carry it. Use the gem in a fight: the icon is back after it.
+- [ ] **C15m Oath of Light.** Paladin, in a group: with a tank by role, or a member targeted, an icon that names them; a click casts
+  it and the icon goes. Target someone else: it stays away. The one with your Oath goes far away: no icon.
 - [ ] **C15d PvP flags.** Priest, Mage or Druid, outdoors, not flagged: no group buff icon for a flagged member; it comes
   once you are flagged too, or in a dungeon.
 - [ ] **C15b Warlock Stones.** On a Warlock in a group with a Soul Shard: icons to make a Healthstone and a
