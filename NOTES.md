@@ -24,6 +24,31 @@ Target: WoW Forever only (Interface 16001). See `SPEC.md` for scope. This log st
 
 ## Change log
 
+### 2026-12-29: DoT Kill Prediction: the opening shot, ticks on time, DoTs per mob
+With checks; not verified in game.
+- **Opening shot**: a sting cast out of combat lands in combat, where its aura can't be read, so it was never tracked (all 80
+  DoTs in the player's log were cast in combat). Every cast is timed at once now; a readable aura takes over, and a cast
+  without one after it must have landed goes.
+- **Ticks**: only a hit of the DoT's school when a tick is due proves it (0.2 s early to the longest flight and 0.5 s late, every
+  period; also in the rhythm of an unproven cast it replaced). For an arrow that window is still over half of a period, so
+  a pet's hit of the same school can pass now and then.
+- **No proof needed first**: a missing first tick counts from the first cast on (the `ticks` list of the entry below is gone).
+- **Per mob**: switching targets puts a mob's DoTs aside until you come back or combat ends, by GUID, or by nameplate where the
+  GUID is hidden. A cast belongs to the mob targeted when it was sent. Still kept out of learning.
+- **Bug**: hidden GUIDs were compared ("attempt to compare a secret string value", 338 times in the player's error log). No GUID
+  is compared now unless it can be read.
+
+### 2026-12-29: Threat Plates: mobs on your guardian, on an insecure tank, and covered names
+With checks; not verified in game. The player's log shows the colors at work in the fights before (threat 3 red, 0 blue).
+- A mob in a fight stayed Blizzard's red before your first hit when it was on a guardian of yours (a second hunter pet, no
+  unit token) or on a pet or member with aggro but not the most threat (status 2). Now the mob's target is asked with
+  UnitIsOwnerOrControllerOfUnit, and 2 counts as having it. Likely the "sometimes stays red" of 2026-12-19; `/threatplates why`
+  tells if it happens again. A tank sees such a mob on another tank in the off-tank color.
+- Where the game hides threat, the four layers lay over the mob's name and health numbers. They are drawn again above, with
+  the code DoT Kill Prediction had for it, now Kit.PlateTexts / CopyTexts / UpdateTexts. There the layers can still cover
+  that module's stripes; hidden threat hasn't been seen in a log yet.
+- A damage dealer's "on you" red is the same red Blizzard gives any hostile mob: alone, only blue on a pet's mob stands out.
+
 ### 2026-12-29: DoT Kill Prediction: immune mobs, and channels counted twice
 With checks; not verified in game.
 - Seen in game: a Serpent Sting on a Toxic Horror (immune) kept its stripes and skull. No fitting UNIT_COMBAT outcome came in the

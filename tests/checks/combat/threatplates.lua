@@ -28,7 +28,6 @@ function GetNumSubgroupMembers() return 0 end
 function GetNumGroupMembers() return 0 end
 function GetShapeshiftFormID() return FORM end
 BLIZZ = { 1, 0, 0 }
-CompactUnitFrame_UpdateHealthColor = function(frame) frame.healthBar:SetStatusBarColor(BLIZZ[1], BLIZZ[2], BLIZZ[3]) end
 disable(tp); enable(tp)
 
 local function shows(state) local r, g, b = TP.Color(state); local c = PLATE.healthBar._sbc
@@ -36,6 +35,8 @@ local function shows(state) local r, g, b = TP.Color(state); local c = PLATE.hea
 
 TSIT["player>nameplate1"] = 3; CompactUnitFrame_UpdateHealthColor(PLATE)
 check(shows("dpsAggro"), "threat plates: a damage dealer with aggro sees red")
+BLIZZ = { 1, 1, 0 }; CompactUnitFrame_UpdateHealthColor(PLATE)
+check(shows("dpsAggro"), "threat plates: painted again right after Blizzard's own color"); BLIZZ = { 1, 0, 0 }
 TSIT["player>nameplate1"] = 1; fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
 check(shows("dpsHigh"), "threat plates: high threat in orange")
 -- Group members' events: their targets repaint nothing, their threat all plates once per burst.
@@ -94,6 +95,30 @@ do
   CompactUnitFrame_UpdateHealthColor(PLATE)
   check(not shows("dpsNoaggro"), "threat plates: nobody's on it, no safe color")
 end
+-- Whoever has aggro without the most threat (2) has the mob too.
+do
+  TSIT = { ["pet>nameplate1"] = 2 }; COMBAT = true; THREAT.pet = {}
+  fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+  check(shows("dpsNoaggro"), "threat plates: a mob on your pet, though someone has more threat, the safe color")
+  TSIT["pet>nameplate1"] = 1; fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+  check(not shows("dpsNoaggro"), "threat plates: a pet that only comes close doesn't have it")
+  TSIT = {}; THREAT.pet = nil
+end
+-- A guardian of yours has the mob before your first hit: it's no pet unit, the mob's target tells.
+do
+  local oldExists = UnitExists
+  function UnitExists(u) if u == "nameplate1target" then return true end return oldExists(u) end
+  OWNED = { nameplate1target = "player" }
+  fire("UNIT_TARGET", "nameplate1")
+  check(shows("dpsNoaggro"), "threat plates: a mob on your guardian, the safe color")
+  OWNED = { nameplate1target = "party1" }; fire("UNIT_TARGET", "nameplate1")
+  check(not shows("dpsNoaggro"), "threat plates: on a stranger, Blizzard's color")
+  local oldIsUnit = UnitIsUnit
+  function UnitIsUnit(a, b) if a == "nameplate1target" then return b == "player" end return oldIsUnit(a, b) end
+  OWNED = { nameplate1target = "player" }; fire("UNIT_TARGET", "nameplate1")
+  check(not shows("dpsNoaggro"), "threat plates: on you is not on a guardian")
+  UnitIsUnit, UnitExists, OWNED = oldIsUnit, oldExists, nil
+end
 -- A 40-player raid: the unit found tanking a mob is asked first, so the rest isn't gone through again.
 do
   local was = { IsInRaid, GetNumGroupMembers, UnitThreatSituation, UnitExists }
@@ -118,11 +143,17 @@ TSIT = {}; COMBAT = false; CompactUnitFrame_UpdateHealthColor(PLATE)
 check(PLATE.healthBar._sbc[1] == 1 and PLATE.healthBar._sbc[2] == 0, "threat plates: a mob not fighting you keeps Blizzard's color")
 -- Hidden threat: four layers, each given the secret value, none of it read.
 local hiddenValue = {}; SECRET[hiddenValue] = true
+PLATE.name = mock(); PLATE.name:SetText("Toxic Horror"); PLATE.name:Show()
+PLATE.healthBar.Text, PLATE.healthBar.LeftText, PLATE.healthBar.RightText = false, false, false
 TSIT["player>nameplate1"] = hiddenValue; fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
 local layered
 for _, f in ipairs(FRAMES) do if f._parent == PLATE.healthBar and f.bars then layered = f end end
 check(layered and layered._shown and layered.bars[3]._value == hiddenValue and layered.bars[0]._value == hiddenValue,
   "threat plates: hidden threat shown through layers, never read")
+check(layered.texts[1] and layered.texts[1]._text == "Toxic Horror" and layered.texts[1]._shown ~= false and layered.textFrame._level > layered.bars[3]._level,
+  "threat plates: the name is drawn again above the layers")
+PLATE.name:SetText("Tainted Ooze"); CompactUnitFrame_UpdateHealthColor(PLATE)
+check(layered.texts[1]._text == "Tainted Ooze", "threat plates: and follows the plate to another mob")
 TSIT["player>nameplate1"] = 2; fire("UNIT_THREAT_LIST_UPDATE", "nameplate1")
 check(not layered._shown and shows("dpsAggro"), "threat plates: readable again, the layers go")
 -- Own colors and palettes.
@@ -146,7 +177,7 @@ check(tp.db.mode == "tank" and tp.db.colors.tankSecure == "00FF00" and tp.db.col
   "threat plates: took over ForeverThreatPlate's role and changed colors")
 check(noticeShown(tp, Lx.THREATPLATES_OLD) == true, "threat plates: waits while ForeverThreatPlate is loaded")
 disable(tp); LOADED.ForeverThreatPlate = nil; tp.db.mode = "auto"; tp.db.colors = {}
-COMBAT = false; TSIT = {}
+COMBAT = false; TSIT = {}; BLIZZ = nil
 THREAT.party1 = nil
 
 -- The colors: a color row per state on the Combat page, under Enable.

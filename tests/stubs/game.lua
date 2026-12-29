@@ -528,6 +528,7 @@ function IsAltKeyDown() return ALT end -- set ALT = true in a check to hold Alt
 C_PartyInfo = { GetLootMethod = function() return LOOTMETHOD or 0, LOOTMETHOD and 0 or nil end }
 Enum.LootMethod = { Masterlooter = 2 }
 function UnitIsUnit(a, b) return a == b end
+function UnitIsOwnerOrControllerOfUnit(owner, unit) return OWNED ~= nil and OWNED[unit] == owner end
 ERR_INV_FULL = "Inventory is full."
 SOUNDS = {}  -- sound IDs played, in order
 SKILL_RANK_UP = "Your skill in %s has increased to %d."
@@ -743,7 +744,8 @@ end
 C_NamePlate.GetNamePlates = function() local list = {}; for _, p in pairs(PLATES) do list[#list+1] = p end return list end
 local softPlate = C_NamePlate.GetNamePlateForUnit
 C_NamePlate.GetNamePlateForUnit = function(u) return PLATES[u] or softPlate(u) end
-function CompactUnitFrame_UpdateHealthColor() end
+-- BLIZZ: the color Blizzard picks. Modules hook this at login, so a check sets BLIZZ and never replaces it.
+function CompactUnitFrame_UpdateHealthColor(frame) if BLIZZ then frame.healthBar:SetStatusBarColor(unpack(BLIZZ)) end end
 function CompactUnitFrame_UpdateName() end
 local function described(u, key, fallback) local d = UNITS[u]; if d and d[key] ~= nil then return d[key] end return fallback end
 local plainIsPlayer, plainCanAttack, plainIsPVP, plainClass, plainLevel, plainName, plainGuild, plainGUID =

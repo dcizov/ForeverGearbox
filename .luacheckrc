@@ -61,7 +61,7 @@ read_globals = {
     "UnitAffectingCombat", "UnitCanAttack", "UnitCastingInfo", "UnitChannelInfo", "UnitClass", "UnitExists",
     "UnitFactionGroup", "UnitGUID", "UnitGroupRolesAssigned", "UnitHasIncomingResurrection", "UnitHealth", "UnitInVehicle",
     "UnitIsConnected", "UnitIsDead", "UnitIsDeadOrGhost", "UnitIsFeignDeath", "UnitIsGhost", "UnitIsGroupLeader", "UnitIsPVP",
-    "UnitIsPlayer", "UnitIsTapDenied", "UnitIsUnit", "UnitIsVisible", "UnitLevel", "UnitName", "UnitOnTaxi",
+    "UnitIsOwnerOrControllerOfUnit", "UnitIsPlayer", "UnitIsTapDenied", "UnitIsUnit", "UnitIsVisible", "UnitLevel", "UnitName", "UnitOnTaxi",
     "UnitPower", "UnitPowerMax", "UnitPowerType", "UnitRace", "UnitSelectionColor", "UnitThreatSituation", "UnitTokenFromGUID",
     "UnitXP", "UnitXPMax", "WorldFrame", "WorldMapFrame", "YELLOW_FONT_COLOR", "bit", "date",
     "debugprofilestop", "debugstack", "geterrorhandler", "hooksecurefunc", "issecretvalue",

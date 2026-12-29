@@ -19,11 +19,15 @@
 -- character): each aura's share that ran while you watched it (plus its initial hit) is the
 -- estimate; an aura lost from sight early (target changed) keeps its spell out of that fight.
 --
--- Where the game restricts auras (C_Secrets.ShouldAurasBeSecret; reading then raises; enemy auras
--- in combat) nothing is read: what's tracked runs on, and a DoT cast meanwhile is timed from the
--- cast, with its duration from the game's tables (Data/DotDurations.lua,
--- tools/gen_dot_durations.py), else the one its aura showed before. Single fields that come back
--- secret are skipped.
+-- Every cast is timed at once, with its duration from the game's tables (Data/DotDurations.lua,
+-- tools/gen_dot_durations.py), else the one its aura showed before: an opening shot is cast while auras can be
+-- read but lands in combat, where they can't (C_Secrets.ShouldAurasBeSecret; reading then raises; enemy auras in
+-- combat). Where they can, the aura itself takes over once it is there, and a cast that left none goes. Single
+-- fields that come back secret are skipped.
+--
+-- Per mob: switching targets puts a mob's DoTs aside (`mobs`, by GUID, or by nameplate where the game hides it) and
+-- coming back shows what is left. Only the target's hits are watched, so an unproven one gets time for its next
+-- tick then. All are forgotten when combat ends. A cast counts for the mob targeted when it was sent.
 --
 -- A cast counts on the target only when UNIT_SPELLCAST_SENT named it (a [@focus] or mouseover cast
 -- names another mob; an unreadable name is taken as the target). One that missed, was resisted or met an
@@ -35,10 +39,9 @@
 -- (UnitChannelInfo: haste and pushback included), ended by UNIT_SPELLCAST_CHANNEL_STOP.
 --
 -- Many immune mobs get no such report (a sting on a poison-immune elemental, 2026-12-29). So a timed DoT must
--- also tick: no hit of its school by the time of its first tick (ns.DotTicks) takes it out, and that kind of
--- mob is remembered (`immune`, by NPC ID): there the spell counts only once it has ticked, which also clears
--- the mark. Only for spells whose ticks the game has been seen to report (`ticks`), else all would vanish.
--- Someone else's hit of the same school can pass for a tick.
+-- also tick: no hit of its school when its first tick is due (ns.DotTicks, plus the longest flight) takes it
+-- out, and that kind of mob is remembered (`immune`, by NPC ID): there the spell counts only once it has ticked,
+-- which also clears the mark. Someone else's hit of the same school at that moment can pass for a tick.
 --
 -- Look: thin white stripes (Textures/DotStripes.tga) over that part of the health, a little
 -- darker, in a thin white outline that is thicker where the DoT damage starts. A mask cuts all of it to the bar's shape, as Blizzard's own overlays are:
@@ -75,13 +78,12 @@ local module = ns.Register("GearboxDotKill", L.DOTKILL_DESC, {
     skullSize = 100, -- percent
     ratios = {},    -- spell name -> { ratio, weight }
     durations = {}, -- spell name -> seconds, for timing from the cast when auras can't be read
-    ticks = {},     -- spell name -> true: the game reports its ticks
     immune = {},    -- NPC ID -> { spell name -> true }: it never ticked on this kind of mob
 })
 
 module.title = L.DOTKILL_TITLE
 module.category = "combat"
-module.perCharacter = { ratios = true, durations = true, ticks = true, immune = true }
+module.perCharacter = { ratios = true, durations = true, immune = true }
 local test -- the Test action: a sample skull and bar for a few seconds (defined below)
 module.actions = {
     { name = L.DOTKILL_TEST_NAME, button = L.DOTKILL_TEST_BUTTON, description = L.DOTKILL_TEST_DESC,
@@ -122,15 +124,17 @@ local PHYSICAL = 1 -- school mask
 local BEFORE, AFTER = 0.1, 0.4 -- seconds around a cast in which its outcome comes
 local FAR = 41 -- yards: the longest flight waited for
 local EARLY, LATE = 0.2, 0.5 -- seconds a tick may come before and after its time
-local sentGUID, sentName -- the last cast UNIT_SPELLCAST_SENT named, and its target name
+local sent = {} -- the last cast UNIT_SPELLCAST_SENT named: guid, other (it went to another mob), key (the target's)
 
 -- auraInstanceID (or "cast:"..name) -> { name, id, dot, direct, applied, duration, expires }. A timed one also
--- has tickBy (its first tick must have come by then) until it is proven, and is held (not shown) on a mob
--- remembered as immune.
+-- has start, flight, tickBy (its first tick must have come by then) until it is proven, before (the start of an
+-- unproven cast it replaced), and is held (not shown) on a mob remembered as immune.
 local tracked = {}
 local pending = {}   -- "cast:"..name -> { entry, replaced = { key -> entry }, at, till }: outcome not known yet
 local avoided       -- { action, school, at }: the last one on the target, which can come before the cast's event
-local targetGUID
+local hasEnemy = false -- an enemy is targeted
+local targetKey -- which mob it is: its GUID, or "plate:" and its nameplate's unit; nil when neither can be read
+local mobs = {} -- key -> tracked, of mobs you switched away from
 local fight, dirty = {}, {} -- name -> { count, expected }; names lost from sight this fight
 local displays = {}  -- "frame" / "plate" -> { holder, shade, window, skullBar }
 local ticker
@@ -222,14 +226,38 @@ local function uncredit(entry, untilT)
     if tally.count <= 0 then fight[entry.name] = nil end
 end
 
--- The target changed: auras still running are out of sight, their spells out of this fight.
-local function lostSight()
+-- The target changed: what still runs is put aside for when you come back, and its spells are out of this
+-- fight (nobody sees how long it ran). A channel ends with it.
+local function leaveTarget()
     local now = GetTime()
-    for _, entry in pairs(tracked) do
-        if entry.expires <= now then credit(entry, now) else dirty[entry.name] = true end
+    if tracked.channel then dirty[tracked.channel.name] = true; tracked.channel = nil end
+    for key, entry in pairs(tracked) do
+        if entry.expires <= now then
+            credit(entry, now)
+            tracked[key] = nil
+        else
+            dirty[entry.name] = true
+        end
     end
-    wipe(tracked); wipe(pending)
-    avoided = nil
+    if targetKey and next(tracked) then mobs[targetKey] = tracked end
+    tracked, avoided = {}, nil
+    wipe(pending)
+end
+
+-- What still runs on the mob now targeted.
+local function returnToTarget()
+    local now = GetTime()
+    for key, dots in pairs(mobs) do
+        for k, entry in pairs(dots) do
+            if entry.expires <= now then dots[k] = nil end
+        end
+        if not next(dots) then mobs[key] = nil end
+    end
+    if not (targetKey and mobs[targetKey]) then return end
+    tracked, mobs[targetKey] = mobs[targetKey], nil
+    for _, entry in pairs(tracked) do -- its ticks went unseen: wait for the next
+        if entry.tickBy then entry.tickBy = math.max(entry.tickBy, now + ns.DotTicks[entry.id] + LATE) end
+    end
 end
 
 local function learn(tries)
@@ -263,9 +291,10 @@ end
 local function onCombatEnd()
     if outcome then -- out of combat the target's state reads
         local dead = UnitIsDead("target")
-        if UnitGUID("target") == targetGUID then fightOver(dead == true and "died" or "survived") end
+        fightOver(dead == true and "died" or "survived")
     end
     local now = GetTime()
+    wipe(mobs)
     wipe(pending) -- what they replaced is in this fight's learning for good
     for _, entry in pairs(tracked) do
         credit(entry, now)
@@ -288,10 +317,10 @@ local function aurasReadable()
     return true
 end
 
--- Our debuffs on the target; none when they can't be read (restricted auras raise).
+-- Our debuffs on the target; nil when they can't be read (restricted auras raise).
 local function ourAuras()
     local ok, auras = pcall(C_UnitAuras.GetUnitAuras, "target", "HARMFUL|PLAYER")
-    return ok and type(auras) == "table" and auras or {}
+    return ok and type(auras) == "table" and auras or nil
 end
 
 -- UNIT_AURA on the target: start, refresh and end what we track.
@@ -306,12 +335,12 @@ local function dropEnded(now)
 end
 
 local function scanAuras()
-    if not targetGUID then return end -- no enemy targeted
-    local readable = aurasReadable()
-    logAuras(readable)
-    if not readable then return dropEnded(GetTime()) end -- running on; new casts timed (onCast)
+    if not hasEnemy then return end
+    local auras = aurasReadable() and ourAuras()
+    logAuras(auras)
+    if not auras then return dropEnded(GetTime()) end -- running on; new casts timed (onCast)
     local now, seen = GetTime(), {}
-    for _, aura in ipairs(ourAuras()) do
+    for _, aura in ipairs(auras) do
         local id, key = aura.spellId, aura.auraInstanceID
         local duration, expires = aura.duration, aura.expirationTime
         if Kit.IsNumber(id) and Kit.IsReadable(key) and key ~= nil and Kit.IsNumber(duration) and duration > 0
@@ -319,7 +348,9 @@ local function scanAuras()
             local name = C_Spell.GetSpellName(id)
             local dot, direct = parse(C_Spell.GetSpellDescription(id), duration, id)
             local channelled = tracked.channel and tracked.channel.name == name
-            if dot and dot > 0 and Kit.IsText(name, true) and not channelled then
+            local cast = Kit.IsText(name, true) and tracked["cast:" .. name]
+            local old = cast and expires - duration < cast.start - EARLY -- what a recast still in the air replaces
+            if dot and dot > 0 and Kit.IsText(name, true) and not channelled and not old then
                 seen[key] = true
                 module.db.durations[name] = duration
                 tracked["cast:" .. name] = nil -- the aura itself is readable after all
@@ -337,25 +368,37 @@ local function scanAuras()
         end
     end
     for key, entry in pairs(tracked) do
-        local fromCast = type(key) == "string"
-        if not seen[key] and not (fromCast and entry.expires > now) then
-            credit(entry, now)
+        -- A timed cast whose aura isn't there though it must have landed did nothing.
+        local waiting = key == "channel" or entry.landBy and now <= entry.landBy
+        if not seen[key] and not (waiting and entry.expires > now) then
+            if entry.landBy then dirty[entry.name] = true else credit(entry, now) end
             tracked[key] = nil
         end
     end
 end
 
--- A DoT cast while its aura can't be read: timed from the cast with the duration seen before.
--- Whether a cast went to the target: the name UNIT_SPELLCAST_SENT gave, where readable.
-local function atTarget(castGUID)
-    local name = castGUID ~= nil and castGUID == sentGUID and sentName or nil
-    if not Kit.IsText(name, true) then return true end
+-- Which mob the target is; nil when the game hides its GUID and it has no nameplate.
+local function mobKey()
+    local guid = UnitGUID("target")
+    if not Kit.IsReadable(guid) then
+        local plate = C_NamePlate.GetNamePlateForUnit("target")
+        local unit = plate and plate.UnitFrame and plate.UnitFrame.unit
+        return Kit.IsText(unit, true) and "plate:" .. unit or nil
+    end
+    return guid
+end
+
+-- Whether a cast sent at this name went to another mob than the target.
+local function atAnother(name)
+    if not Kit.IsText(name, true) then return false end
     local target = UnitName("target")
-    return not Kit.IsText(target, true) or name == target
+    return Kit.IsText(target, true) and name ~= target
 end
 
 local function onSent(_, _, targetName, castGUID)
-    if Kit.IsReadable(castGUID) and castGUID then sentGUID, sentName = castGUID, targetName end
+    if not (Kit.IsReadable(castGUID) and castGUID) then return end
+    sent.guid, sent.other = castGUID, atAnother(targetName)
+    sent.key = UnitCanAttack("player", "target") == true and mobKey() or nil
 end
 
 -- Whether an outcome of this kind and school can be this spell's: a spell is never dodged or parried, and
@@ -373,20 +416,19 @@ local function sameSchool(spellID, school)
     return own ~= nil and Kit.IsNumber(school) and bit.band(school, own) ~= 0
 end
 
--- The target's kind (its NPC ID); nil for players, pets and where the game hides it.
-local function targetKind()
-    local guid = UnitGUID("target")
-    return Kit.IsText(guid) and tonumber(guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")) or nil
+-- The kind of a mob (its NPC ID); nil for players, pets and where the game hides it.
+local function kindOf(key)
+    return key and tonumber(key:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")) or nil
 end
 
-local function isImmune(name)
-    local kind = targetKind()
+local function isImmune(name, key)
+    local kind = kindOf(key)
     local spells = kind and module.db.immune[kind]
     return type(spells) == "table" and spells[name] == true
 end
 
 local function setImmune(name, immune)
-    local kind, all = targetKind(), module.db.immune
+    local kind, all = kindOf(targetKey), module.db.immune
     if not kind then return end
     if immune then
         if type(all[kind]) ~= "table" then all[kind] = {} end
@@ -409,24 +451,31 @@ end
 local function dropTickless()
     local now = GetTime()
     for key, entry in pairs(tracked) do
-        if entry.tickBy and now > entry.tickBy and (entry.held or module.db.ticks[entry.name]) then
+        if entry.tickBy and now > entry.tickBy then
             neverTicked(key, entry)
         end
     end
 end
 
--- A hit on the target: the first tick of what waits for one. An initial hit, or a swing beside a bleed, comes
--- before a tick can.
+-- Whether a tick of this DoT is due: a period after it landed, or another one later. An unproven cast it replaced
+-- may have kept its own rhythm; an initial hit of the new one is none of its ticks.
+local function tickDue(entry, now)
+    local period = ns.DotTicks[entry.id]
+    local function fitsRhythm(start)
+        local ran = now - start
+        return ran >= period - EARLY and (ran + EARLY) % period <= EARLY + entry.flight + LATE
+    end
+    if fitsRhythm(entry.start) then return true end
+    return entry.before ~= nil and (entry.direct == 0 or now - entry.start > entry.flight + AFTER) and fitsRhythm(entry.before)
+end
+
+-- A hit on the target: the first tick of what waits for one.
 local function onTick(school)
     local now = GetTime()
     for _, entry in pairs(tracked) do
-        if entry.tickBy and sameSchool(entry.id, school) then
-            local due = now >= entry.applied + ns.DotTicks[entry.id] - EARLY
-            if due then module.db.ticks[entry.name] = true end
-            if due or (entry.direct == 0 and ns.DotSchools[entry.id] ~= PHYSICAL) then
-                entry.tickBy, entry.held, entry.proven = nil, nil, true
-                setImmune(entry.name, false)
-            end
+        if entry.tickBy and sameSchool(entry.id, school) and tickDue(entry, now) then
+            entry.tickBy, entry.held, entry.proven = nil, nil, true
+            setImmune(entry.name, false)
         end
     end
 end
@@ -448,7 +497,7 @@ end
 
 -- UNIT_COMBAT on the target: the outcome of a cast still waiting for one.
 local function onOutcome(action, school)
-    if not (Kit.IsText(action) and targetGUID) then return end
+    if not (Kit.IsText(action) and hasEnemy) then return end
     local now, meleeOnly = GetTime(), AVOIDED[action]
     if meleeOnly == nil and action ~= "WOUND" then return end
     local key, cast -- the newest one it fits
@@ -469,7 +518,7 @@ local function onOutcome(action, school)
     if not cast then
         if action == "IMMUNE" then -- to its ticks
             for k, entry in pairs(tracked) do
-                if entry.tickBy and sameSchool(entry.id, school) then return neverTicked(k, entry) end
+                if entry.tickBy and sameSchool(entry.id, school) and tickDue(entry, now) then return neverTicked(k, entry) end
             end
         end
         avoided = { action = action, school = school, at = now }
@@ -480,38 +529,55 @@ local function onOutcome(action, school)
     takeBack(key, cast)
 end
 
+-- A DoT cast: timed from the cast, on the mob it was sent at.
 local function onCast(_, _, castGUID, spellID)
-    if not atTarget(castGUID) then return end
-    if not (targetGUID and Kit.IsNumber(spellID) and UnitGUID("target") == targetGUID) then return end
-    if aurasReadable() then return end -- the aura itself will be read
+    if not Kit.IsNumber(spellID) then return end
+    local dots, mob = tracked, targetKey
+    if Kit.IsReadable(castGUID) and castGUID and castGUID == sent.guid then
+        if sent.other then return end
+        if sent.key and sent.key ~= targetKey then -- you switched targets during the cast
+            mob = sent.key
+            mobs[mob] = mobs[mob] or {}
+            dots = mobs[mob]
+        end
+    end
+    local here = dots == tracked
+    if here and not hasEnemy then return end
     local name = C_Spell.GetSpellName(spellID)
     if not Kit.IsText(name, true) then return end
-    if tracked.channel and tracked.channel.id == spellID then return end -- a channel's cast event: counted already
+    if here and tracked.channel and tracked.channel.id == spellID then return end -- a channel's cast event: counted already
     local duration = ns.DotDurations[spellID] or module.db.durations[name]
     if not Kit.IsNumber(duration) then return end
     local dot, direct = parse(C_Spell.GetSpellDescription(spellID), duration, spellID)
     if not dot then return end
     local key, now = "cast:" .. name, GetTime()
     -- A recast replaces what ran of that spell, whether it was read from its aura or timed.
-    local replaced, proven = {}, false
-    for k, entry in pairs(tracked) do
+    local replaced, proven, before = {}, false, nil
+    for k, entry in pairs(dots) do
         if entry.name == name and k ~= "channel" then
-            credit(entry, now)
-            tracked[k], replaced[k] = nil, entry
+            if here then credit(entry, now) end
+            dots[k], replaced[k] = nil, entry
             proven = proven or entry.proven
+            before = entry.before or entry.start
         end
     end
-    tracked[key] = { name = name, id = spellID, dot = dot, direct = direct, applied = now, duration = duration,
-        expires = now + duration }
-    logDot(tracked[key], "cast")
-    local speed, entry = ns.DotSpeeds[spellID], tracked[key]
+    local speed = ns.DotSpeeds[spellID]
     local flight = speed and FAR / speed or 0
-    pending[key] = { entry = entry, replaced = replaced, at = now, till = now + AFTER + flight }
-    entry.proven = proven -- what ran before has ticked: this mob isn't immune
+    local entry = { name = name, id = spellID, dot = dot, direct = direct, applied = now, duration = duration,
+        expires = now + duration, start = now, flight = flight, landBy = now + flight + AFTER,
+        proven = proven } -- what ran before has ticked: this mob isn't immune
+    dots[key] = entry
     if ns.DotTicks[spellID] and not proven then
+        entry.before = before
         entry.tickBy = now + flight + ns.DotTicks[spellID] + LATE
-        entry.held = isImmune(name) or nil
+        entry.held = isImmune(name, mob) or nil
     end
+    if not here then
+        dirty[name] = true -- nobody sees how long it runs
+        return
+    end
+    logDot(entry, "cast")
+    pending[key] = { entry = entry, replaced = replaced, at = now, till = entry.landBy }
     if avoided and not speed and now - avoided.at <= BEFORE and fits(spellID, avoided.school, AVOIDED[avoided.action]) then
         Kit.LogCount(module, "castsAvoided")
         takeBack(key, pending[key])
@@ -534,7 +600,7 @@ local function onChannel()
     end
     if old then credit(old, GetTime()) end
     tracked.channel = nil
-    if not targetGUID or UnitGUID("target") ~= targetGUID then return end
+    if not hasEnemy then return end
     local base = ns.DotDurations[spellID]
     local dot = base and parse(C_Spell.GetSpellDescription(spellID), base, spellID)
     if not (dot and dot > 0 and Kit.IsText(name, true)) then return end
@@ -627,30 +693,12 @@ local function keepLevel(d)
     d.window:SetFrameStrata("HIGH") -- after the holder's, which its children take on
 end
 
--- Copies the look and place of the texts on a nameplate's bar: name, health and percent.
+-- The texts on a nameplate's bar again: name, health and percent.
 local function attachTexts(d, plate, healthBar)
-    d.sources = plate and { plate.name, healthBar.Text, healthBar.LeftText, healthBar.RightText } or {}
+    d.sources = plate and Kit.PlateTexts(plate, healthBar) or {}
     d.textClip:ClearAllPoints()
     d.textClip:SetAllPoints(d.shade:GetStatusBarTexture())
-    for i = 1, 4 do
-        local source, copy = d.sources[i], d.texts[i]
-        if source then
-            if not copy then
-                copy = d.textFrame:CreateFontString(nil, "OVERLAY", "SystemFont_NamePlate")
-                copy:SetWordWrap(false)
-                copy:SetSmoothScaling(true) -- as Blizzard's, so both draw the letters alike
-                d.texts[i] = copy
-            end
-            local font, height = source:GetFontObject(), source:GetFontHeight()
-            if font then copy:SetFontObject(font) end
-            if Kit.IsNumber(height) and height > 0 then copy:SetTextHeight(height) end
-            copy:SetJustifyH(source:GetJustifyH())
-            copy:ClearAllPoints()
-            copy:SetAllPoints(source)
-        elseif copy then
-            copy:Hide()
-        end
-    end
+    Kit.CopyTexts(d.textFrame, d.sources, d.texts)
 end
 
 -- Lays the part over the health bar's fill and sizes its outline, in units of that bar rounded to whole
@@ -693,8 +741,7 @@ local function followMask(d)
     d.mask:SetAllPoints(theirs)
 end
 
--- Brings the copied texts up to date. A name, number or color may be secret: only passed on. The
--- plate's scale changes as it moves or becomes the target; where it can't be read there is no copy.
+-- Brings the copied texts up to date. The plate's scale changes as it moves or becomes the target; where it can't be read there is no copy.
 local function updateTexts(d)
     local first = d.sources[1]
     if not first then return d.textClip:Hide() end
@@ -706,19 +753,7 @@ local function updateTexts(d)
         d.textScale = theirs / ours
         d.textFrame:SetScale(d.textScale)
     end
-    for i = 1, 4 do
-        local source, copy = d.sources[i], d.texts[i]
-        if source then
-            local shown = source:IsShown()
-            if Kit.IsReadable(shown) and shown then
-                copy:SetText(source:GetText())
-                copy:SetTextColor(source:GetTextColor())
-                copy:Show()
-            else
-                copy:Hide()
-            end
-        end
-    end
+    Kit.UpdateTexts(d.sources, d.texts)
     d.textClip:Show()
 end
 
@@ -813,7 +848,7 @@ local function update()
     -- Died (UnitIsDead is never secret): what ran counts, the rest never will. Checked before
     -- anything else, so a mob that dies after its DoTs ran out isn't "switched" from later, and
     -- what it had running isn't kept out of learning as if lost from sight.
-    local dead = targetGUID and UnitIsDead("target")
+    local dead = hasEnemy and UnitIsDead("target")
     dead = Kit.IsReadable(dead) and dead == true
     if dead and (outcome or next(tracked)) then
         fightOver("died")
@@ -848,10 +883,13 @@ local function update()
 end
 
 local function onTarget()
-    if outcome and UnitGUID("target") ~= targetGUID then fightOver("switched") end
-    lostSight()
     -- Only an enemy: a friendly target never gets a DoT, and heals over time aren't counted.
-    targetGUID = UnitCanAttack("player", "target") == true and UnitGUID("target") or nil
+    local enemy = UnitCanAttack("player", "target") == true
+    local key = enemy and mobKey() or nil
+    if outcome and (key == nil or key ~= targetKey) then fightOver("switched") end
+    leaveTarget()
+    hasEnemy, targetKey = enemy, key
+    returnToTarget()
     for _, d in pairs(displays) do d.bar = nil end -- plates are reused: anchor again
     scanAuras()
     update()
@@ -922,7 +960,17 @@ module.OnEnable = function(self)
     self:OnUnit("UNIT_SPELLCAST_CHANNEL_START", { "player" }, function() onChannel(); update() end)
     self:OnUnit("UNIT_SPELLCAST_CHANNEL_UPDATE", { "player" }, function() onChannel(); update() end)
     self:OnUnit("UNIT_SPELLCAST_CHANNEL_STOP", { "player" }, function() onChannelStop(); update() end)
-    self:On("NAME_PLATE_UNIT_ADDED", function() for _, d in pairs(displays) do d.bar = nil end update() end)
+    self:On("NAME_PLATE_UNIT_REMOVED", function(_, unit) -- the token goes to another mob
+        local key = "plate:" .. unit
+        mobs[key] = nil
+        if targetKey == key then targetKey = nil end
+        if sent.key == key then sent.key = nil end
+    end)
+    self:On("NAME_PLATE_UNIT_ADDED", function()
+        if hasEnemy and not targetKey then targetKey = mobKey() end
+        for _, d in pairs(displays) do d.bar = nil end
+        update()
+    end)
     self:On("PLAYER_REGEN_ENABLED", onCombatEnd)
     self:OnUnit("UNIT_COMBAT", { "target" }, onHit)
     onTarget()
@@ -935,7 +983,8 @@ end
 
 module.OnDisable = function()
     if ticker then ticker:SetScript("OnUpdate", nil); ticker:Hide() end
-    sentGUID, sentName = nil, nil
+    wipe(sent); wipe(mobs)
+    hasEnemy, targetKey = false, nil
     wipe(tracked); wipe(pending); wipe(fight); wipe(dirty); outcome, avoided = nil, nil
     hide(displays.frame); hide(displays.plate)
 end

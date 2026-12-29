@@ -111,6 +111,62 @@ function Kit.BlendRatio(store, key, r, count, bounds)
     return true
 end
 
+-- Nameplate texts -------------------------------------------------------------------------------
+-- What lies over a nameplate's health bar covers its texts, at the bar's own level too (seen in game), so
+-- it draws them once more on a frame of its own above.
+
+---@param plate Frame the nameplate's UnitFrame
+---@param healthBar StatusBar
+---@return FontString[] name, health, left and right text (any may be missing)
+function Kit.PlateTexts(plate, healthBar)
+    return { plate.name, healthBar.Text, healthBar.LeftText, healthBar.RightText }
+end
+
+-- Gives `copies` (made on `frame` where missing) the look and place of `sources`.
+---@param frame Frame
+---@param sources FontString[]
+---@param copies FontString[]
+function Kit.CopyTexts(frame, sources, copies)
+    for i = 1, 4 do
+        local source, copy = sources[i], copies[i]
+        if source then
+            if not copy then
+                copy = frame:CreateFontString(nil, "OVERLAY", "SystemFont_NamePlate")
+                copy:SetWordWrap(false)
+                copy:SetSmoothScaling(true) -- as Blizzard's, so both draw the letters alike
+                copies[i] = copy
+            end
+            local font, height = source:GetFontObject(), source:GetFontHeight()
+            if font then copy:SetFontObject(font) end
+            if Kit.IsNumber(height) and height > 0 then copy:SetTextHeight(height) end
+            copy:SetJustifyH(source:GetJustifyH())
+            copy:ClearAllPoints()
+            copy:SetAllPoints(source)
+        elseif copy then
+            copy:Hide()
+        end
+    end
+end
+
+-- Brings the copies up to date. A name, number or color may be secret: only passed on.
+---@param sources FontString[]
+---@param copies FontString[]
+function Kit.UpdateTexts(sources, copies)
+    for i = 1, 4 do
+        local source, copy = sources[i], copies[i]
+        if source then
+            local shown = source:IsShown()
+            if Kit.IsReadable(shown) and shown then
+                copy:SetText(source:GetText())
+                copy:SetTextColor(source:GetTextColor())
+                copy:Show()
+            else
+                copy:Hide()
+            end
+        end
+    end
+end
+
 -- Spellbook -------------------------------------------------------------------------------------
 
 -- "Rank 4" -> 4, in any language (the number is the only digits). 0 when there is no rank.

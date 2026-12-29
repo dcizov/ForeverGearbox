@@ -92,14 +92,18 @@ creatures' plates, quest plate count and icon, chat button column, copy button, 
 - [ ] **C7b DoT Kill Prediction, casts that fail.** In a fight, cast a DoT on a mob some levels above you until one is
   resisted or misses: its stripes go away at once (a Serpent Sting's when the arrow arrives). Recast a DoT that is still running: if the recast is
   resisted, the old one's stripes stay. A DoT that lands stays, also with a pet or group members fighting beside you.
-- [ ] **C7c DoT Kill Prediction, immune mobs.** First let one Serpent Sting tick in a fight on an ordinary mob, in the fight
-  and not as the opening shot. Then sting an immune one (Toxic Horror) in a fight: stripes and skull go after about 4.5 s.
+- [ ] **C7c DoT Kill Prediction, immune mobs.** Sting an immune mob (Toxic Horror): stripes and skull go after about 4.5 s.
   Sting the next Toxic Horror: nothing shows at all. On ordinary mobs the stripes must stay until the sting ends.
+- [ ] **C7d DoT Kill Prediction, opening shot.** Open a fight with Serpent Sting: the stripes show at once and stay.
+- [ ] **C7e DoT Kill Prediction, several mobs.** Sting two mobs and switch between them: each shows its own stripes, shorter by the
+  time that passed. The same in a dungeon with enemy nameplates on, and no error in BugSack there.
 - [ ] **C6 Threat Plates.** In a fight the bar shows your threat. Options > AddOns > ForeverGearbox > Combat,
   with Show Advanced Options on: under Enabled, nine color rows ("Tank: Aggro on you", ...) with a swatch each; a
   click opens the game's color picker and the plates change live, Cancel puts it back. Changing
   Starting Colors updates the swatches; the page's Defaults puts them all back. `/threatplates`
   opens this page (its color/reset/status words are gone). No separate Threat Colors window.
+  As a hunter, send the pet at a mob and don't shoot: blue, also when the mob is on the second pet (the guardian). Take
+  it over: red. In a dungeon the mob names stay readable on the colored bars.
 - [ ] **C9 Loot Feed** (SpeedyAutoLoot's and RPGLootFeed's folders gone or disabled). Looting shows
   rows near the center: items, money, XP, reputation; repeats merge ("x7"). No loot, money or
   currency lines of yours in chat (Hide Loot in Chat); rolls and others' loot ("Ann receives

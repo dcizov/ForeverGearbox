@@ -13,7 +13,7 @@
 -- StatusBar can show it. Each plate then gets four bars over its health fill, one per threat
 -- level, each filling only when the hidden value reaches its level (min level - 0.5, max level),
 -- the higher ones on top, so the right color shows without the value ever being read. Blizzard's
--- target highlight and deselected dimming are drawn again above them.
+-- target highlight, deselected dimming and the bar's texts are drawn again above them.
 --
 -- Hooks CompactUnitFrame_UpdateHealthColor (remembers Blizzard's color, then applies ours). Events:
 -- NAME_PLATE_UNIT_ADDED/REMOVED, UNIT_THREAT_LIST_UPDATE, UNIT_THREAT_SITUATION_UPDATE (a group
@@ -149,19 +149,20 @@ end
 local function holds(unit, mob)
     if not known(UnitExists(unit)) or known(UnitIsUnit(unit, "player")) then return false end
     local status = known(UnitThreatSituation(unit, mob))
-    if status ~= nil then return status == 3, true end
+    if status ~= nil then return status >= 2, true end -- 2: has aggro too, though someone has more threat
     return known(UnitIsUnit(mob .. "target", unit)) == true
 end
 
 local lastTank = {} -- nameplate unit -> the unit found tanking it last
 
--- The group member or pet (not the player) securely tanking `mob`, asked of each through the
+-- The group member or pet (not the player) `mob` is on, asked of each through the
 -- threat API, else by the mob's target where that is readable: the threat of a pet (yours too)
 -- can be nil or secret while it is the one being hit, and before your first hit you aren't on
--- the mob's list either, so the plate would keep Blizzard's red.
+-- the mob's list either, so the plate would keep Blizzard's red. A guardian of yours has no unit of its
+-- own to ask for: there only the mob's target tells.
 local function otherTank(mob)
     -- The last one first: a raid is up to 80 units to ask, several times a second per plate. Only
-    -- one unit has status 3 on a mob, so while this one has it nobody else needs asking.
+    -- one unit has status 2 or 3 on a mob, so while this one has it nobody else needs asking.
     local last = lastTank[mob]
     if last then
         local still, sure = holds(last, mob)
@@ -178,12 +179,17 @@ local function otherTank(mob)
             if found("raid" .. i) then return "raid" .. i end
             if found("raidpet" .. i) then return "raidpet" .. i end
         end
-        return nil
+    else
+        if found("pet") then return "pet" end
+        for i = 1, GetNumSubgroupMembers() do
+            if found("party" .. i) then return "party" .. i end
+            if found("partypet" .. i) then return "partypet" .. i end
+        end
     end
-    if found("pet") then return "pet" end
-    for i = 1, GetNumSubgroupMembers() do
-        if found("party" .. i) then return "party" .. i end
-        if found("partypet" .. i) then return "partypet" .. i end
+    local target = mob .. "target"
+    if known(UnitExists(target)) and known(UnitIsUnit(target, "player")) == false
+        and known(UnitIsOwnerOrControllerOfUnit("player", target)) then
+        return target
     end
 end
 
@@ -283,6 +289,11 @@ local function layersOf(plate)
         holder.dim:SetAllPoints(top)
         copyArt(holder.dim, bar.deselectedOverlay)
     end
+    local clip = CreateFrame("Frame", nil, holder) -- the texts again, only where the layers are
+    clip:SetAllPoints(holder)
+    clip:SetFrameLevel(level + 7)
+    clip:SetClipsChildren(true)
+    holder.textFrame, holder.sources, holder.texts = clip, Kit.PlateTexts(plate, bar), {}
     holder:Hide()
     layers[plate] = holder
     return holder
@@ -306,6 +317,8 @@ local function showLayers(plate, value)
         holder.dim:SetShown(dim:IsShown())
         holder.dim:SetAlpha(dim:GetAlpha())
     end
+    Kit.CopyTexts(holder.textFrame, holder.sources, holder.texts) -- the nameplate options change their look
+    Kit.UpdateTexts(holder.sources, holder.texts)
     holder:Show()
 end
 

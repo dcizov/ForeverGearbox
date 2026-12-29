@@ -86,7 +86,8 @@ dk.db.durations = {} -- nothing seen before: the game's tables give 12 s
 check(ns.DotDurations and ns.DotDurations[172] == 12 and ns.DotDurations[348] == 15, "dotkill: durations from the game's tables")
 fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c1", 172)
 check(math.abs(DK.Left() - 40 * 2) < 1e-6 and d.holder._shown, "dotkill: auras restricted: timed from the cast, no aura read")
-now = now + 6; fire("UNIT_AURA", "target")
+now = now + 3; fire("UNIT_COMBAT", "target", "WOUND", "", 12, 32) -- its first tick
+now = now + 3; fire("UNIT_AURA", "target")
 check(math.abs(DK.Left() - 40) < 1e-6, "dotkill: counts down without reading the aura")
 -- A cast at another mob (a [@focus] or mouseover macro) doesn't count on the target.
 local oldName = UnitName
@@ -340,7 +341,7 @@ C_Secrets = keepS
 check(d.window._strata == "HIGH", "dotkill: the skull window is set HIGH when placed, after the holder")
 local keepCh = UnitChannelInfo
 function UnitChannelInfo() return "Mind Flay", "", 1, now * 1000, (now + 3) * 1000, false, false, 15407 end
-TAURAS = {}; fire("PLAYER_TARGET_CHANGED")
+now = now + 60; TAURAS = {}; fire("PLAYER_TARGET_CHANGED")
 fire("UNIT_SPELLCAST_CHANNEL_START", "player")
 TAURAS = { { spellId = 15407, auraInstanceID = 61, duration = 3, expirationTime = now + 3 } }
 fire("UNIT_AURA", "target")
@@ -414,12 +415,9 @@ do
   local keepGUID, kind = UnitGUID, 7132
   function UnitGUID(u) if u == "target" then return "Creature-0-93-1-7-" .. kind .. "-0000ABCD" end return keepGUID(u) end
   local function wait(s) now = now + s; fire("UNIT_HEALTH", "target") end
-  dk.db.ticks, dk.db.immune = {}, {}
-  fresh(); cast(1978); wait(6)
-  check(left(20 * 9 / 15), "dotkill: no tick, but this spell's ticks were never seen reported: kept")
-  kind = 1; fresh(); cast(1978); wait(3.8); combat("WOUND", 1); check(not dk.db.ticks["Serpent Sting"], "dotkill: a swing is no tick")
-  combat("WOUND", 8); wait(4)
-  check(left(20 * 7.2 / 15) and dk.db.ticks["Serpent Sting"] == true, "dotkill: a Serpent Sting that ticks stays")
+  dk.db.immune = {}
+  kind = 1; fresh(); cast(1978); wait(3.8); combat("WOUND", 8); wait(4)
+  check(left(20 * 7.2 / 15), "dotkill: a Serpent Sting that ticks stays")
   kind = 7132; fresh(); cast(1978); wait(4.4)
   check(DK.Left() > 0, "dotkill: a far Serpent Sting's first tick is waited for")
   combat("WOUND", 1); wait(0.2)
@@ -437,7 +435,7 @@ do
   check(left(0), "dotkill: a second sting on an immune mob goes too, and the first doesn't come back")
   fire("PLAYER_REGEN_ENABLED"); dk.db.immune = {}
   -- A resisted recast before the first tick: the first one still has to tick.
-  dk.db.ticks.Corruption, dk.db.ratios = true, {}
+  dk.db.ratios = {}
   fresh(); cast(172); now = now + 1; cast(172); combat("RESIST", 32)
   check(left(40 * 11 / 12), "dotkill: a resisted recast gives the unproven one back")
   wait(3.4); check(DK.Left() > 0, "dotkill: which gets time for its next tick")
@@ -454,7 +452,6 @@ do
   dk.db.immune = {}
   fresh(); cast(172); combat("RESIST", 32); check(next(dk.db.immune) == nil, "dotkill: a resist is no immunity")
   -- An initial hit is no tick.
-  dk.db.ticks.Immolate = true
   fresh(); cast(348); combat("WOUND", 4); wait(3.6)
   check(left(0), "dotkill: Immolate's initial hit doesn't stand for its first tick")
   -- A never-ticked cast teaches nothing, and a hidden GUID only costs the memory.
@@ -465,8 +462,82 @@ do
   check(dk.db.ratios.Corruption == nil, "dotkill: a DoT that never ticked isn't learned from")
   kind = "x"; fresh(); cast(172); wait(3.6)
   check(left(0), "dotkill: an unknown kind of mob: the missing tick still takes it out")
+  kind = 3; dk.db.immune = {}
+
+  -- Only a hit when a tick is due is a tick: a pet's Nature damage in between is not.
+  fresh(); cast(1978); combat("WOUND", 8); now = now + 2.5; combat("WOUND", 8); wait(2.1)
+  check(left(0) and dk.db.immune[3], "dotkill: hits before a tick can come don't stand for one")
+  dk.db.immune = {}
+  fresh(); cast(172); wait(3); combat("WOUND", 32); wait(3)
+  check(left(20), "dotkill: a tick on time does")
+  -- A second cast before the first tick: the DoT may tick on in the first one's rhythm.
+  fresh(); cast(172); wait(1.5); cast(172); wait(1.5); combat("WOUND", 32); wait(3)
+  check(left(40 * 7.5 / 12), "dotkill: a tick in the first cast's rhythm counts after a recast")
+  fresh(); cast(348); wait(2.9); cast(348); combat("WOUND", 4); wait(3.6)
+  check(left(0), "dotkill: a recast's initial hit is no tick of the first one")
+  dk.db.immune = {}
+
+  -- The opening shot: cast while auras can be read, landing in combat where they can't.
+  local hiddenAuras, shownAuras = C_Secrets, { ShouldAurasBeSecret = function() return false end }
+  fresh(); C_Secrets = shownAuras; cast(1978)
+  check(left(20), "dotkill: the opening shot counts from the cast")
+  C_Secrets = hiddenAuras; wait(0.8); fire("UNIT_AURA", "target")
+  check(left(20 * 14.2 / 15), "dotkill: and goes on once auras are hidden")
+  -- Where auras stay readable the aura takes over, and a cast without one goes.
+  fresh(); C_Secrets = shownAuras; cast(1978); now = now + 1
+  TAURAS = { { spellId = 1978, auraInstanceID = 70, duration = 15, expirationTime = now + 15 } }; fire("UNIT_AURA", "target")
+  check(left(20), "dotkill: its aura takes over, counted once")
+  now = now + 5; cast(1978); fire("UNIT_AURA", "target")
+  check(left(20), "dotkill: a recast in the air isn't undone by the old aura")
+  now = now + 1; TAURAS[1].expirationTime = now + 15; fire("UNIT_AURA", "target")
+  check(left(20), "dotkill: nor counted beside the renewed one")
+  fresh(); cast(1978); now = now + 1; fire("UNIT_AURA", "target")
+  check(left(20 * 14 / 15), "dotkill: no aura while the arrow flies")
+  now = now + 1; fire("UNIT_AURA", "target")
+  check(left(0), "dotkill: none after it must have landed: it did nothing")
+  C_Secrets = hiddenAuras
+
+  -- Switching targets: each mob keeps its own DoTs.
+  local mob = "A"
+  function UnitGUID(u) if u == "target" then return mob and "Creature-0-93-1-7-3-0000000" .. mob end return keepGUID(u) end
+  local function to(m) mob = m; fire("PLAYER_TARGET_CHANGED") end
+  now = now + 60; to("A"); cast(172); wait(3); combat("WOUND", 32)
+  to("B"); check(left(0) and not d.holder._shown, "dotkill: another mob shows none of the first one's DoTs")
+  cast(348); wait(3)
+  to("A"); check(left(20) and d.holder._shown, "dotkill: back on the first, what is left of its Corruption (" .. DK.Left() .. ")")
+  to("B"); check(left(20 * 12 / 15), "dotkill: and the second kept its Immolate")
+  wait(3); check(DK.Left() > 0, "dotkill: whose ticks nobody saw: it gets time for the next")
+  wait(0.6); check(left(0), "dotkill: and goes without one")
+  to("A"); wait(6); to("B"); to("A"); check(left(0), "dotkill: a DoT that ran out while you were away is gone")
+  dk.db.immune = {}
+  -- A cast finished after the switch belongs to the mob it was sent at.
+  now = now + 60; to("A"); fire("UNIT_SPELLCAST_SENT", "player", "", "sw1", 348); to("B")
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "sw1", 348)
+  check(left(0), "dotkill: a cast sent at the first mob isn't counted on the second")
+  to("A"); check(left(20), "dotkill: but on the first")
+  -- The fight is over: the others are dead or gone.
+  to("B"); fire("PLAYER_REGEN_ENABLED"); to("A"); check(left(0), "dotkill: nothing is kept past the fight")
+  -- No target in between.
+  now = now + 60; to("A"); cast(172); UnitCanAttack = function() return false end; to(nil)
+  check(left(0) and not d.holder._shown, "dotkill: no target, nothing shown")
+  UnitCanAttack = function() return true end; to("A"); check(left(40), "dotkill: the DoTs are there when you pick it again")
+  -- Hidden GUIDs (dungeons): never compared; a mob is told by its nameplate, while it has one.
+  local secretGUID = {}; SECRET[secretGUID] = true
+  local keepPlate, token = C_NamePlate.GetNamePlateForUnit, "nameplate4"
+  function UnitGUID(u) if u == "target" then return secretGUID end return keepGUID(u) end
+  C_NamePlate.GetNamePlateForUnit = function(u) if u == "target" and token then return { UnitFrame = { unit = token } } end end
+  now = now + 60; fire("PLAYER_TARGET_CHANGED"); cast(172)
+  check(left(40), "dotkill: a hidden GUID: DoTs count")
+  token = "nameplate5"; fire("PLAYER_TARGET_CHANGED"); check(left(0), "dotkill: another plate is another mob")
+  token = "nameplate4"; fire("PLAYER_TARGET_CHANGED"); check(left(40), "dotkill: back on the first plate")
+  token = "nameplate5"; fire("PLAYER_TARGET_CHANGED"); fire("NAME_PLATE_UNIT_REMOVED", "nameplate4")
+  token = "nameplate4"; fire("PLAYER_TARGET_CHANGED"); check(left(0), "dotkill: a plate given to another mob has none of its DoTs")
+  token = nil; fire("PLAYER_TARGET_CHANGED"); cast(172); check(left(40), "dotkill: without a plate the target's DoTs still count")
+  fire("PLAYER_TARGET_CHANGED"); check(left(0), "dotkill: but aren't kept")
+  C_NamePlate.GetNamePlateForUnit = keepPlate
   UnitGUID = keepGUID
-  dk.db.ticks, dk.db.immune, dk.db.ratios = {}, {}, {}
+  fire("PLAYER_REGEN_ENABLED")
+  dk.db.immune, dk.db.ratios = {}, {}
 
   -- A channel has a cast event too, before or after its own: counted once.
   local keepInfo = UnitChannelInfo
@@ -480,7 +551,10 @@ do
   check(left(0), "dotkill: and ends with the channel")
 
   -- Another target meanwhile: the outcome is no longer this cast's.
-  fresh(); cast(172); fire("PLAYER_TARGET_CHANGED"); cast(348); combat("RESIST", 32)
+  fresh(); cast(172)
+  local wasGUID = UnitGUID
+  function UnitGUID(u) if u == "target" then return "Creature-9" end return wasGUID(u) end
+  fire("PLAYER_TARGET_CHANGED"); cast(348); combat("RESIST", 32); UnitGUID = wasGUID
   check(left(20), "dotkill: a new target forgets the casts on the old one")
   C_Secrets = keepS
   for id, seconds in pairs(ns.DotDurations) do
@@ -518,7 +592,7 @@ check(not d.holder._shown, "dotkill: target frame option off")
 ns.SetOption(dk, "targetFrame", true)
 
 disable(dk)
-dk.db.ratios = {}; dk.db.durations = {}; dk.db.ticks = {}; dk.db.immune = {}
+dk.db.ratios = {}; dk.db.durations = {}; dk.db.immune = {}
 C_Spell.GetSpellDescription, C_UnitAuras.GetUnitAuras = oldDesc, oldAuras
 UnitHealth, UnitCanAttack, UnitGUID = oldHealth, oldAttack, oldGUID
 C_DamageMeter.GetCombatSessionSourceFromType = oldMeter
